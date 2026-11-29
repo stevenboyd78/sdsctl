@@ -1,12 +1,12 @@
 # v0.34.0 release scope — adaptive dashboards and portable displays
 
-Status: **Targeted for v0.34.0; not yet released**
+Status: **Released in [v0.34.0](https://github.com/stevenboyd78/sdsctl/releases/tag/v0.34.0)
+on November 25, 2026**
 
-This record defines the reviewed release boundary before an immutable tag is
-created. Passing source, pull-request, browser, image, or package checks does
-not prove publication or an installed public upgrade. Record the exact final
-commit, tag object, public artifact identities, and installed acceptance only
-after those separate gates complete.
+This record defines the reviewed release boundary and its completed immutable
+publication evidence. Source, pull-request, browser, image, and package checks
+were kept separate from publication and installed public-upgrade acceptance;
+the exact tag, artifacts, and workflow identities below close those gates.
 
 ## Identity and title
 
@@ -14,10 +14,15 @@ after those separate gates complete.
 - Release title: **sdsctl v0.34.0 — Adaptive dashboards and portable displays**.
 - Accepted source base before release preparation:
   `3e274469757a2ca34ed333b44e6335b873fbb102`.
-- Release-preparation commit: pending review and commit.
-- Final release commit and annotated tag object: pending.
-- Latest completed public release remains `v0.33.0` until every publication
-  and installed-release gate below passes.
+- Final release commit:
+  `61128c663ccd38380a1e39ee106489c0875182b8`.
+- Annotated `v0.34.0` tag object:
+  `fe5541bb1acc602f25103fc16d93ea888d343edb`.
+- Normal, non-prerelease GitHub Release:
+  [sdsctl v0.34.0 — Adaptive dashboards and portable displays](https://github.com/stevenboyd78/sdsctl/releases/tag/v0.34.0),
+  published at `2026-11-25T23:51:37Z`.
+- `v0.33.0` remains the prior release and rollback input; `v0.34.0` is the
+  latest completed public release.
 
 ## Included user-visible scope
 
@@ -257,3 +262,42 @@ trust material, update the isolated package, rerun role-specific preflight and
 interactive Menu/audio/mode verification, and restart only after acceptance.
 Do not delete credentials, recordings, App data, browser profiles, resources,
 or unrelated installations merely to make rollback succeed.
+
+## Published release and installed acceptance — November 25, 2026
+
+The immutable `v0.34.0` tag object
+`fe5541bb1acc602f25103fc16d93ea888d343edb` peels to exact release commit
+`61128c663ccd38380a1e39ee106489c0875182b8`. The following tag-triggered
+publication runs completed successfully:
+
+- PyPI publication: workflow run `45635949732`;
+- generic Docker Hub image publication: workflow run `45635949849`; and
+- Home Assistant App image publication: workflow run `45635950072`.
+
+The independently verified public artifacts are:
+
+- PyPI wheel `sds200-0.34.0-py3-none-any.whl`, SHA-256
+  `135c491094353e05c73a062ea667f6e7990c0aa46afbc0f2720445ad6d3584fc`;
+- PyPI source archive `sds200-0.34.0.tar.gz`, SHA-256
+  `8bde6a4bb1bf8766f67a3a3567530e02dfe29bdb8522acdec6789c8ae680070f`;
+- Docker Hub `theboyd78/sdsctl:0.34.0` amd64/arm64 OCI index
+  `sha256:1958e362a7b0bf520f481f22ffc32bb5f09e06f1b4214ee41b8b69f0401cb08a`,
+  with amd64 manifest
+  `sha256:8c56fec643f7983b38c9f9ae69326c31190aa1c35ca1fb5be817ee316d6879a9`
+  and arm64 manifest
+  `sha256:484548a1e9fece2fcd77509b58b99b1ebb5fd34f567a551c68a0341a8f292f33`;
+  and
+- GHCR `stevenboyd78/sds200-home-assistant:0.34.0` amd64/arm64 OCI index
+  `sha256:f859e0c8957b8f248e0fd6dfb87ec1be67b92e523a40959a43af915374f087e3`,
+  with amd64 manifest
+  `sha256:9df6cbc0c31dc0ba358825ad0597b210bc9fe5d7685f79514a5a727af1d1dd81`
+  and arm64 manifest
+  `sha256:7bd1d74ed908d971aaea4f6dd8cce6049c72c543fc1741a39e400365853c0567`.
+
+The public Python artifact and repository-managed App upgrade gates were
+accepted with runtime configuration and rollback inputs preserved before the
+normal, non-draft, non-prerelease GitHub Release was published. This closure
+does not expand the supported boundary: Python 3.15 support, firmware 1.27
+qualification, unattended authentication, the web Favorites editor and
+physical Favorites writes, broader scanner controls, and automatic deployment
+remain deferred.

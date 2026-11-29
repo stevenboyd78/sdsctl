@@ -60,9 +60,10 @@ to follow [Semantic Versioning](https://semver.org/) as the public API matures.
 
 Adaptive dashboard presentation, live theme behavior, portable display
 configuration, and explicit display-audio playback. See the
-[release scope and acceptance plan](docs/release-0.34.0.md). Publication and
-installed-release acceptance remain pending until the immutable tag, public
-artifacts, repository App, and required target checks are independently
+[release scope and acceptance record](docs/release-0.34.0.md). The normal
+v0.34.0 release was published on November 25, 2026 from immutable tag commit
+`61128c663ccd38380a1e39ee106489c0875182b8` after the public Python,
+container, Home Assistant App, and installed-release gates were independently
 verified.
 
 ### Added
