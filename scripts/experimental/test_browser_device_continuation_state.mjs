@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pausedContinuationRecord,classifyContinuationStartup,classifyContinuationStorage,createInitialInstallation} from
+import {pausedContinuationRecord,classifyContinuationStartup,classifyContinuationStorage,
+  createInitialInstallation,reviewPausedContinuationBuild} from
   '../../src/sds200/browser_assets/browser_device_continuation_state.mjs';
 
 const config={identity:'a'.repeat(64),epoch:'b'.repeat(64),build:'c'.repeat(64),
@@ -16,6 +17,7 @@ const selectedProbe={tabId:12,documentId:'document-1',ticket:'2'.repeat(64)};
 const proof={...selectedProbe,url:config.origin+'/device-display',displayOnly:true,
   deviceEnrolled:true,remainingSeconds:300};
 const stopped={mode:'administrator_required',sessionReady:false};
+const blockedBuildReview={mode:'administrator_required',sessionReady:false,migrationAllowed:false};
 const verifiedLater={mode:'verification_required',sessionReady:false};
 const result=()=>({binding:{...after.binding},session:{token,expires_in:300}});
 const clone=structuredClone;
@@ -267,6 +269,59 @@ test('clean paused status works offline with no reviewed server generation',()=>
   assert.deepEqual(classifyContinuationStartup(config,f.saved,offline),{mode:'paused',sessionReady:false});
   // Read-only offline status is not fresh review or consent to issue a session.
   rejects(()=>createInitialInstallation(config,f.saved,offline,f.clocks));
+});
+
+test('cross-build review binds only an exact clean pause and remains non-authorizing',()=>{
+  const sourceBuild='9'.repeat(64),saved={...pausedContinuationRecord(config),build:sourceBuild};
+  const prior=clone(saved),review=reviewPausedContinuationBuild(config,saved,before);
+  assert.deepEqual(review,{version:1,mode:'administrator_required',
+    reason:'cross_build_paused_state',sessionReady:false,migrationAllowed:false,
+    sourceBuild,targetBuild:config.build,binding:before.binding});
+  assert(Object.isFrozen(review)&&Object.isFrozen(review.binding));
+  assert.deepEqual(saved,prior);
+  const nullPrototype=Object.assign(Object.create(null),saved);
+  assert.deepEqual(reviewPausedContinuationBuild(config,nullPrototype,before),review);
+});
+
+const crossBuildChanges=[
+  ['same build',(saved,observed)=>[pausedContinuationRecord(config),observed]],
+  ['pending',(saved,observed)=>[{...saved,phase:'initial_pending',binding:before.binding,
+    intent:intent},observed]],
+  ['accepted',(saved,observed)=>[{...saved,phase:'accepted',binding:after.binding,
+    intent,cookieFingerprint},observed]],
+  ['extra key',(saved,observed)=>[{...saved,extra:true},observed]],
+  ['wrong identity',(saved,observed)=>[{...saved,identity:'8'.repeat(64)},observed]],
+  ['wrong epoch',(saved,observed)=>[{...saved,epoch:'8'.repeat(64)},observed]],
+  ['malformed source build',(saved,observed)=>[{...saved,build:'old'},observed]],
+  ['active native',(saved)=>[saved,after]],
+  ['wrong native identity',(saved,observed)=>[saved,{...observed,identity:'8'.repeat(64)}]],
+  ['wrong native epoch',(saved,observed)=>[saved,{...observed,epoch:'8'.repeat(64)}]],
+  ['unreviewed native',(saved,observed)=>[saved,{...observed,
+    binding:{...observed.binding,generation:null}}]],
+  ['extra native field',(saved,observed)=>[saved,{...observed,extra:true}]],
+  ['extra binding field',(saved,observed)=>[saved,{...observed,
+    binding:{...observed.binding,extra:true}}]],
+];
+for(const [label,change] of crossBuildChanges)test('cross-build review refuses '+label,()=>{
+  const source={...pausedContinuationRecord(config),build:'9'.repeat(64)},observed=clone(before);
+  const [saved,current]=change(clone(source),observed),prior=[clone(saved),clone(current)];
+  const result=reviewPausedContinuationBuild(config,saved,current);
+  assert.deepEqual(result,blockedBuildReview);assert(Object.isFrozen(result));
+  assert.deepEqual([saved,current],prior);
+});
+
+for(const field of ['version','identity','epoch','build','phase','binding','intent','cookieFingerprint'])
+test('cross-build review never invokes or adopts '+field+' accessors',()=>{
+  const source={...pausedContinuationRecord(config),build:'9'.repeat(64)};
+  Object.defineProperty(source,field,{get:()=>assert.fail('Accessor must not run'),enumerable:true});
+  assert.deepEqual(reviewPausedContinuationBuild(config,source,before),blockedBuildReview);
+});
+test('cross-build review rejects non-paused nested accessors without invoking them',()=>{
+  const binding=Object.defineProperty({},'fingerprint',{
+    get:()=>assert.fail('Nested accessor must not run'),enumerable:true});
+  const source={...pausedContinuationRecord(config),build:'9'.repeat(64),
+    phase:'initial_pending',binding,intent};
+  assert.deepEqual(reviewPausedContinuationBuild(config,source,before),blockedBuildReview);
 });
 
 test('unknown generation never qualifies accepted state or an initial session',()=>{

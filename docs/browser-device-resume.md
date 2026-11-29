@@ -1104,6 +1104,18 @@ identity or proof of safe cross-release cache migration. The complete graph is
 identical within this build; mixed graph/application upgrades remain a separate
 qualification gate.
 
+The pure continuation-state core now also exposes an inert cross-build review
+primitive. It recognizes only an exact version-3 clean paused record from a
+different valid build when the current installation identity and epoch match and
+the supplied native observation is freshly reviewed and still paused. The result
+is explicitly administrator-required, session-not-ready and migration-disallowed;
+it binds the source/target build digests and native revision but writes nothing.
+Same-build, pending, accepted, malformed, extra-field, mismatched and offline
+unreviewed inputs fail closed. This is deterministic review groundwork only. It
+is not wired to a page or installed workflow and does not migrate storage, issue
+a cookie, authenticate, resume, relax worker envelopes or qualify cross-release
+browser-cache behavior.
+
 Normal context is bound to a live owned Chromium ancestor, its exact managed
 command tail, canonical private registration and busy launcher lock. Chromium
 can flatten its process title; this path matches the known bundle and exact
