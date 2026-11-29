@@ -16,6 +16,7 @@ import pytest
 from . import test_supplemental_recording_app_candidate as candidates
 from . import test_supplemental_recording_app_recovery as recovery_tests  # noqa: F401
 from . import test_supplemental_recording_native_phase as direct_native
+from ._supplemental_fixture_clock import compressed_scheduler_time
 
 (
     layout,
@@ -292,7 +293,22 @@ def run(s, action, after=None):
         elif visited:
             (after or (lambda: direct_native.expire(s)))()
 
-    return s.driver.run(wait)
+    # These compositions verify service ordering, not scheduler latency.
+    # Stabilize only custody checks; phase polling and explicit synthetic
+    # expiry retain their existing clocks.
+    service_context = m.AppService._context
+
+    def stable_service_context(owner, *args, **kwargs):
+        with compressed_scheduler_time(
+            s.patch,
+            clock_module=m.operator.plans.clock,
+            witness=s.startup.clock,
+        ):
+            return service_context(owner, *args, **kwargs)
+
+    with s.patch.context() as patch:
+        patch.setattr(m.AppService, "_context", stable_service_context)
+        return s.driver.run(wait)
 
 
 def start(s):
