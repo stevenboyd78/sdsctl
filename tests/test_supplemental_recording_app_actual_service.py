@@ -151,6 +151,8 @@ def record_and_finalize(s, mapped, io, monkeypatch, *, lost_completion=False):
                 m.begin.worker_exit.reconcile.engine,
                 finalized,
             ),
+            clock_module=m.begin.plans.clock,
+            witness=s.startup.clock,
         ):
             finished = s.driver.finish_recording()
     if lost_completion:
