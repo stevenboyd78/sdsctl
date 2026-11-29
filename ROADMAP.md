@@ -21,10 +21,10 @@ fixes do not require a new milestone number. See the
 [milestone-to-release index](docs/release-tracking.md) for published history,
 partial publications and merged-but-unreleased work, and the
 [release policy](docs/releasing.md#0-choose-release-scope-and-version) for version
-selection. The [v0.34.0 release plan](docs/release-0.34.0.md) records the
-reviewed next-release boundary and remaining publication/installed-upgrade
-gates. The [v0.33.0 release record](docs/release-0.33.0.md) remains the latest
-completed public release and retains its explicit support limits.
+selection. The [v0.34.0 release record](docs/release-0.34.0.md) records its
+published boundary, immutable artifact identities, and installed-release
+acceptance. The [v0.33.0 release record](docs/release-0.33.0.md) remains the
+prior public release and retains its explicit support limits.
 
 Keep `Released in vX.Y.Z` links on the applicable completed items. A closed
 implementation or successful test is not itself a publication, and an
@@ -68,16 +68,23 @@ in the versioned release notes; these TUI checks do not qualify browser enrollme
 
 ## Current release
 
-### v0.34.0 release preparation
+### v0.34.0 release closure
 
-**Targeted for v0.34.0; not yet released.** The reviewed [release
-plan](docs/release-0.34.0.md) includes the universal Menu layout,
+**Released in [v0.34.0](https://github.com/stevenboyd78/sdsctl/releases/tag/v0.34.0)
+on November 25, 2026.** The reviewed [release
+record](docs/release-0.34.0.md) includes the universal Menu layout,
 deterministic live-data Matrix rain, selectable theme rotation, theme-specific
 live telemetry, the rebuilt Synthwave panorama, explicit native-LAN
 display-audio opt-in with Diagnostics consolidation, optional display-kiosk
 automatic audio, special-mode identity, optional display-only automatic
 Waterfall following, portable service manifests, and bounded
 recording/CI/audit fixes.
+
+The annotated tag peels to exact release commit
+`61128c663ccd38380a1e39ee106489c0875182b8`. The PyPI distributions,
+generic multi-platform image, Home Assistant App image, and installed-release
+gates were independently verified before the normal GitHub Release became
+Latest.
 
 The Menu reorganizes existing browser-local presentation controls and
 role-aware session actions without expanding a role or replacing manual
