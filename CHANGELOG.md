@@ -8,6 +8,10 @@ to follow [Semantic Versioning](https://semver.org/) as the public API matures.
 
 ### Added
 
+- Add an inert, non-authorizing cross-build browser-state review primitive for
+  exact clean paused continuation records. It binds source and target builds to
+  a fresh paused native observation while leaving migration, authentication,
+  cookies, storage writes, resume, and installed-display acceptance deferred.
 - Add a route-free Favorites browser-workspace appearance shell with a
   pre-paint Auto/Light/Dark selector, semantic responsive panels, reduced-motion
   and forced-colors fallbacks, and an exact packaged-asset allowlist. The shell

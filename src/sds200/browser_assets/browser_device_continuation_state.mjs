@@ -45,6 +45,35 @@ function record(value,config) {
   return copy(value);
 }
 
+const blockedBuildReview=()=>Object.freeze({mode:'administrator_required',sessionReady:false,
+  migrationAllowed:false});
+
+// Inert cross-build review only. This neither authorizes nor performs migration:
+// a future administrator-owned adapter must independently bind any reviewed
+// transition, preserve the old record, and prove the new paused record durably.
+export function reviewPausedContinuationBuild(settings,saved,observed) {
+  try {
+    const config=selection(settings);
+    const fields=['version','identity','epoch','build','phase','binding','intent','cookieFingerprint'];
+    if(saved===null||typeof saved!=='object'||Array.isArray(saved)||
+      ![Object.prototype,null].includes(Object.getPrototypeOf(saved))||
+      Reflect.ownKeys(saved).length!==fields.length)refuse();
+    const sourceValue={};
+    for(const field of fields) {
+      const descriptor=Object.getOwnPropertyDescriptor(saved,field);
+      if(!descriptor||descriptor.enumerable!==true||!Object.hasOwn(descriptor,'value'))refuse();
+      sourceValue[field]=descriptor.value;
+    }
+    if(!hex(sourceValue.build)||sourceValue.build===config.build||sourceValue.phase!=='paused'||
+      sourceValue.binding!==null||sourceValue.intent!==null||sourceValue.cookieFingerprint!==null)refuse();
+    const source=record(sourceValue,Object.freeze({...config,build:sourceValue.build}));
+    const current=native(observed,config,'paused');
+    return Object.freeze({version:1,mode:'administrator_required',
+      reason:'cross_build_paused_state',sessionReady:false,migrationAllowed:false,
+      sourceBuild:source.build,targetBuild:config.build,binding:current});
+  } catch {return blockedBuildReview();}
+}
+
 // Candidate bytes only. A future owned activation adapter must actually observe
 // the clean paused browser/native selection before persisting this schema.
 export function pausedContinuationRecord(settings) {
