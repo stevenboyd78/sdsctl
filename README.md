@@ -21,6 +21,29 @@ web dashboard, Home Assistant, containers, MQTT, or a typed Python API.
 > This project is alpha software. The public API may change before version 1.0.
 > It is not affiliated with or endorsed by Uniden.
 
+## Features and functions
+
+At a glance, `sdsctl` can:
+
+- Discover and control supported scanners over USB, plus SDS200 Ethernet
+- Monitor structured scanner state and model-aware capabilities
+- Use a responsive Textual terminal interface with semantic controls
+- Run one daemon-owned scanner, PSI, audio, recording, event, and Waterfall
+  runtime for local or explicitly authenticated private-network CLI/TUI clients
+- Use a loopback web dashboard or explicit authenticated native-TLS LAN mode
+- Publish bounded MQTT state, events, Home Assistant Discovery, and controls
+- Play live SDS200 network audio and create finalized WAV recordings
+- Run the Home Assistant App with Ingress, MQTT entities, first-party cards,
+  browser audio, recordings, and an optional media-source integration
+- Edit supported Favorites fields through exact review, backup, confirmation,
+  execution, rollback, and readback boundaries
+- Review and explicitly adopt supported RadioReference-assisted changes
+- Capture and replay sessions for hardware-independent development
+- Install and manage modular web, Home Assistant, and TUI themes
+
+The [Using sdsctl guide](https://github.com/stevenboyd78/sdsctl/wiki/Using-sdsctl)
+routes each task to its shortest workflow and detailed reference.
+
 ## Start here
 
 Choose the installation that matches where you want to run `sdsctl`:
@@ -97,27 +120,6 @@ Only probe networks you own or are authorized to scan. The
 [First Connection guide](https://github.com/stevenboyd78/sdsctl/wiki/First-Connection)
 covers USB permissions, multiple scanners, stable Linux device paths, SDS200
 Ethernet, profiles, expected success, and common failures.
-
-## What you can do
-
-- Discover and control supported scanners over USB, plus SDS200 Ethernet
-- Monitor structured scanner state and model-aware capabilities
-- Use a responsive Textual terminal interface with semantic controls
-- Run one daemon-owned scanner, PSI, audio, recording, event, and Waterfall
-  runtime for local or explicitly authenticated private-network CLI/TUI clients
-- Use a loopback web dashboard or explicit authenticated native-TLS LAN mode
-- Publish bounded MQTT state, events, Home Assistant Discovery, and controls
-- Play live SDS200 network audio and create finalized WAV recordings
-- Run the Home Assistant App with Ingress, MQTT entities, first-party cards,
-  browser audio, recordings, and an optional media-source integration
-- Edit supported Favorites fields through exact review, backup, confirmation,
-  execution, rollback, and readback boundaries
-- Review and explicitly adopt supported RadioReference-assisted changes
-- Capture and replay sessions for hardware-independent development
-- Install and manage modular web, Home Assistant, and TUI themes
-
-The [Using sdsctl guide](https://github.com/stevenboyd78/sdsctl/wiki/Using-sdsctl)
-routes each task to its shortest workflow and detailed reference.
 
 ## Supported scanners
 
