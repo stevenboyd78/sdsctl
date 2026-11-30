@@ -1,9 +1,10 @@
 # Python 3.15 qualification
 
-Python 3.15 support is **not yet claimed**. The package metadata, README badge,
-CI matrix and release containers continue to name Python 3.11 through 3.14.
-This record defines the bounded evidence required before those public contracts
-may change.
+Python 3.15 support is **not yet claimed**. The package metadata, README badge
+and release containers continue to name Python 3.11 through 3.14. Python 3.15
+is present in the pull-request and push CI matrices as a qualification gate,
+not as a public support declaration. This record defines the bounded evidence
+required before the remaining public contracts may change.
 
 ## Upstream baseline
 
@@ -60,6 +61,21 @@ reported as a project or dependency failure.
 This preflight establishes that compatible published artifacts can currently
 be selected. It does **not** prove imports, runtime behavior, native library
 availability, tests, browser behavior, packaging, containers or hardware.
+
+## Accepted compatibility-repair baseline
+
+The accepted `main` baseline at
+`845ef571484a936fbfd6e02c36eb83bd1bebc07c` includes the reviewed Python 3.15
+compatibility repairs. A clean CPython 3.15.2 environment passed dependency
+installation and `pip check`, Ruff, MyPy, documentation, distribution build,
+Twine and source-distribution checks. Post-repair targeted validation passed a
+586-test compatibility batch and the exact 93-test affected module.
+
+The complete serial suite was run before the final repairs, so its failures are
+not acceptance evidence for the repaired baseline. No complete post-repair
+Python 3.15 run has yet passed. Adding 3.15 to the automatically created full
+and browser-namespace CI matrices supplies that missing exact-candidate gate;
+the public support badge and classifiers remain unchanged until it is green.
 
 ## Runtime acceptance gates
 
@@ -127,18 +143,21 @@ interpreter. Preserve machine-readable logs and exact dependency versions.
    multi-architecture review; a readable `python:3.15-slim` tag alone is not
    sufficient evidence.
 
-8. Add Python 3.15 to the pull-request and push CI matrices and require a clean
-   automatically created run. Keep Python 3.11 through 3.14 until a separately
-   reviewed support-policy decision removes one.
+8. Add Python 3.15 to the pull-request and push CI matrices as a qualification
+   gate and require a clean automatically created run. Keep Python 3.11 through
+   3.14 until a separately reviewed support-policy decision removes one. The
+   matrix entry may precede the public support declaration specifically so the
+   declaration has exact-candidate CI evidence.
 
 ## Support-declaration boundary
 
 Only after every gate above is green on the exact candidate may one reviewed
-change update all of these surfaces together:
+change update the remaining public support surfaces together:
 
 - `pyproject.toml` classifiers;
 - README support badge and prose;
-- CI Python matrices;
+- CI Python matrices, except for the pre-declaration qualification entry
+  described in gate 8;
 - release and installation documentation;
 - container base tags and exact digests, if the release containers move; and
 - changelog/release notes.
