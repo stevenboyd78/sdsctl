@@ -130,10 +130,12 @@ def test_workflow_checks_actual_namespace_report_and_keeps_latest_full_suite():
     workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text()
     ordinary, namespace = workflow.split("  browser-namespace:\n", 1)
     namespace = namespace.split("  package:\n", 1)[0]
+    supported_matrix = 'python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]'
     assert "runs-on: ubuntu-latest" in ordinary
     assert "run: pytest --cov=sds200 --cov-report=term-missing" in ordinary
+    assert supported_matrix in ordinary
     assert "runs-on: ubuntu-22.04" in namespace
-    assert 'python-version: ["3.11", "3.12", "3.13", "3.14"]' in namespace
+    assert supported_matrix in namespace
     assert "sudo apt-get install --yes --no-install-recommends bubblewrap" in namespace
     assert "assert os.geteuid() != 0; os.close(os.pidfd_open(os.getpid()))" in workflow
     assert ('bwrap --unshare-pid --as-pid-1 --die-with-parent --bind / / '
