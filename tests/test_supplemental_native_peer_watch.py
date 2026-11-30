@@ -271,7 +271,9 @@ def test_original_custody_full_recollection_exec_and_cancel(custody, pair, binar
 
 
 @pytest.mark.parametrize("role", ["writer", "observer"])
-def test_original_peer_loss_stops_only_partner(custody, pair, binary, role, monkeypatch):
+def test_original_peer_loss_stops_only_partner(
+    custody, pair, binary, role, monkeypatch, subprocess_waitpid_reaping
+):
     with native(custody, binary) as watch:
         monkeypatch.setattr(m.os, "pidfd_open", lambda *_: pytest.fail("PID reopened"))
         custody.close()

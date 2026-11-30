@@ -371,16 +371,20 @@ def test_exception_cleanup_releases_waterfall_reservation(scanner: ResearchScann
 
 
 def test_idle_exclusion_prevents_concurrent_waterfall_start(scanner: ResearchScanner) -> None:
+    worker_timeout = 0.5
+
     def check() -> None:
         with pytest.raises(RuntimeError, match="reserved"):
             scanner.waterfall_session.subscribe()
         worker = threading.Thread(target=scanner.waterfall_session.mark_interrupted)
         worker.start()
-        worker.join(timeout=0.5)
+        worker.join(timeout=worker_timeout)
         assert not worker.is_alive(), "Receive callback must not block behind scanner I/O"
 
     scanner.on_execute = check
-    assert attempt().run(scanner, operator_ready=True, timeout=0.2).analysis_observed
+    # The transaction budget must outlive the bounded worker scheduling probe,
+    # otherwise a busy runner can consume the observation window after a valid ACK.
+    assert attempt().run(scanner, operator_ready=True, timeout=1.0).analysis_observed
 
 
 def test_existing_waterfall_is_not_stopped_by_research(scanner: ResearchScanner) -> None:
