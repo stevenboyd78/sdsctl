@@ -145,7 +145,9 @@ def test_cancel_before_launch_sends_no_process(directory, monkeypatch):
     assert not result(directory)["child_exit_confirmed"]
 
 
-def test_pidfd_open_failure_still_reaps_only_owned_child(directory, monkeypatch):
+def test_pidfd_open_failure_still_reaps_only_owned_child(
+    directory, monkeypatch, subprocess_waitpid_reaping
+):
     def fail(_pid):
         raise OSError("synthetic pidfd failure")
 

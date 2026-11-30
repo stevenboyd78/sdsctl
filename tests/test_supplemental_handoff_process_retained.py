@@ -45,7 +45,9 @@ def denied(call):
     assert len(os.listdir("/proc/self/fd")) == before
 
 
-def test_duplicate_never_reopens_pid_survives_original_close_and_real_exit(live, monkeypatch):
+def test_duplicate_never_reopens_pid_survives_original_close_and_real_exit(
+    live, monkeypatch, subprocess_waitpid_reaping
+):
     child, original = live
     monkeypatch.setattr(os, "pidfd_open", lambda *_: pytest.fail("numeric PID reopened"))
     with duplicate(original) as copy:

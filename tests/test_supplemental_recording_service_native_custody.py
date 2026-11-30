@@ -267,7 +267,9 @@ def test_outer_native_expiry_during_inspection_drops_partial_handles_without_ret
     assert all(os.fstat(fd) for fd in case.family.handles)
 
 
-def test_poll_survives_helper_init_engine_and_history_loss_without_worker_exit(case, monkeypatch):
+def test_poll_survives_helper_init_engine_and_history_loss_without_worker_exit(
+    case, monkeypatch, subprocess_waitpid_reaping
+):
     observer = case.capture()
     case.prepared.child.stdin.close()
     assert case.prepared.child.wait(timeout=3) == 0

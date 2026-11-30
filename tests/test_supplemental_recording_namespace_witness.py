@@ -176,7 +176,9 @@ def test_already_exited_init_cannot_mint_a_new_witness(mapped):
 
 
 @pytest.mark.parametrize("position", [1, 2, 3])
-def test_pidfd_open_failure_does_not_leak_partial_handles(mapped, monkeypatch, position):
+def test_pidfd_open_failure_does_not_leak_partial_handles(
+    mapped, monkeypatch, position, subprocess_waitpid_reaping
+):
     original, calls = m.os.pidfd_open, []
 
     def opening(pid):

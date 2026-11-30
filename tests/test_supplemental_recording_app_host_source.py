@@ -140,7 +140,12 @@ class OnlyReviewedDependencies(importlib.abc.MetaPathFinder):
         if fullname == "org":
             raise ModuleNotFoundError("Optional Jython module is unavailable", name="org")
         top = fullname.partition(".")[0]
-        if top in sys.stdlib_module_names or top == "sds200" or top.startswith(prefixes):
+        if (
+            top in sys.stdlib_module_names
+            or top == "_missing_stdlib_info"
+            or top == "sds200"
+            or top.startswith(prefixes)
+        ):
             return None
         dependencies.add(top)
         if top == "serial" and allow_serial:

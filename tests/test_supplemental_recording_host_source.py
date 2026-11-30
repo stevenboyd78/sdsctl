@@ -240,7 +240,12 @@ class OnlyHelperAndStdlib(importlib.abc.MetaPathFinder):
         if fullname == "org":
             raise ModuleNotFoundError("Optional Jython module is unavailable", name="org")
         top = fullname.partition(".")[0]
-        allowed = top in sys.stdlib_module_names or top == "sds200"
+        # Python 3.15 traceback imports this private stdlib helper, which is
+        # intentionally absent from sys.stdlib_module_names.
+        allowed = top in sys.stdlib_module_names or top in {
+            "_missing_stdlib_info",
+            "sds200",
+        }
         if not allowed and not top.startswith("supplemental_"):
             raise AssertionError("Unexpected helper dependency: " + fullname)
 sys.meta_path.insert(0, OnlyHelperAndStdlib())
