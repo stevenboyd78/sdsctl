@@ -86,11 +86,15 @@ interpreter. Preserve machine-readable logs and exact dependency versions.
 
    ```bash
    ruff check .
-   ruff format --check .
    mypy src/sds200
    python scripts/check_docs.py
    pytest --cov=sds200 --cov-report=term-missing
    ```
+
+   Record the resolved Ruff version with the qualification evidence. The
+   repository's accepted CI contract runs `ruff check .`; it does not enforce
+   `ruff format --check .`. Do not introduce a repository-wide formatter
+   migration as part of Python-version qualification.
 
 4. Run the complete browser namespace and deterministic screenshot gates with
    the same supported Node.js and real-Chrome requirements used by CI:

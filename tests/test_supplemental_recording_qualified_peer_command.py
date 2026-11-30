@@ -1231,12 +1231,15 @@ def joined(helper, monkeypatch, tmp_path, configured, request):
         stack.callback(stop_observer)
         observer_channel = None
         if plan_delivery and not retained_delivery:
-            assert transport.line(observer) == "connecting"
+            assert (
+                fixture_child_response_line(observer, phase="observer connecting")
+                == "connecting"
+            )
         if not retained_delivery:
             observer_channel = stack.enter_context(closing(final_server.accept()[0]))
             observer_channel.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
             observer_channel.setblocking(False)
-        assert transport.line(observer) == "ready"
+        assert fixture_child_response_line(observer, phase="observer ready") == "ready"
         read_identity = p.domains.process.read_identity
         observer_id = p.domains.process.process_identity(
             observer.pid,

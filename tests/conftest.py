@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -18,6 +19,17 @@ from sds200.configuration import (
 )
 
 from ._supplemental_failure_diagnostics import failure_locations
+
+
+@pytest.fixture
+def subprocess_waitpid_reaping(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep pidfd fault injection out of Python 3.15's child reaper.
+
+    Python 3.15 Popen.wait() may open its own pidfd. Tests that replace
+    os.pidfd_open to reject application PID rediscovery must not mistake that
+    standard-library cleanup for an sdsctl call.
+    """
+    monkeypatch.setattr(subprocess, "_CAN_USE_PIDFD_OPEN", False, raising=False)
 
 
 @pytest.hookimpl(hookwrapper=True)

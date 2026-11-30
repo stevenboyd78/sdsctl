@@ -145,7 +145,7 @@ def test_arm_runs_both_full_comparisons_again_then_cancel_stops_only_original_pe
 
 @pytest.mark.parametrize("role", m.peers.declarations.ROLES)
 def test_actual_peer_loss_stops_partner_without_reopening_any_target(
-    custody, pair, role, monkeypatch
+    custody, pair, role, monkeypatch, subprocess_waitpid_reaping
 ):
     watch = m.arm(custody, scope=m.SCOPE)
     try:
