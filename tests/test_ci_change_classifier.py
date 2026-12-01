@@ -10,6 +10,7 @@ from scripts.classify_ci_changes import (
     classify_paths,
     decide_scope,
     is_documentation_path,
+    is_favorites_path,
     main,
 )
 
@@ -47,12 +48,73 @@ def test_every_other_surface_remains_full_suite(path: str) -> None:
     assert not is_documentation_path(path)
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/sds200/favorites_editor.py",
+        "src/sds200/favorites_profile_preview_http.py",
+        "src/sds200/scanner_display_profile_favorites.py",
+        "src/sds200/web_assets/favorites-workspace.html",
+        "src/sds200/web_assets/favorites-appearance.js",
+        "tests/test_favorites_editor.py",
+        "tests/test_favorites_profile_preview_http.py",
+        "tests/test_scanner_display_profile_favorites.py",
+        "tests/fixtures/favorites/synthetic-favorites.hpd",
+        "docs/favorites-web-workspace.md",
+    ],
+)
+def test_favorites_surfaces_are_recognized(path: str) -> None:
+    assert is_favorites_path(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/sds200/web_auth.py",
+        "src/sds200/web_dashboard.py",
+        "src/sds200/browser_device_http.py",
+        "src/sds200/favorites.py",
+        "src/sds200/web_assets/dashboard.js",
+        "tests/test_web_auth.py",
+        "scripts/favorites_helper.py",
+        ".github/workflows/ci.yml",
+        "pyproject.toml",
+        "../src/sds200/favorites_editor.py",
+        "/tmp/favorites_editor.py",
+    ],
+)
+def test_shared_unknown_and_malformed_paths_are_not_favorites_scoped(path: str) -> None:
+    assert not is_favorites_path(path)
+
+
 def test_only_documentation_paths_select_the_bounded_scope() -> None:
     decision = classify_paths(["README.md", "docs/web-dashboard.md", "README.md"])
 
     assert not decision.full_suite
     assert decision.scope == "documentation"
     assert decision.changed_paths == ("README.md", "docs/web-dashboard.md")
+
+
+def test_only_favorites_paths_select_the_component_scope() -> None:
+    decision = classify_paths(
+        [
+            "src/sds200/favorites_editor.py",
+            "src/sds200/scanner_display_profile_favorites.py",
+            "src/sds200/web_assets/favorites-workspace.html",
+            "tests/test_favorites_editor.py",
+            "docs/favorites-web-workspace.md",
+        ]
+    )
+
+    assert not decision.full_suite
+    assert decision.scope == "favorites-web"
+    assert decision.changed_paths == (
+        "docs/favorites-web-workspace.md",
+        "src/sds200/favorites_editor.py",
+        "src/sds200/scanner_display_profile_favorites.py",
+        "src/sds200/web_assets/favorites-workspace.html",
+        "tests/test_favorites_editor.py",
+    )
 
 
 @pytest.mark.parametrize(
@@ -62,6 +124,8 @@ def test_only_documentation_paths_select_the_bounded_scope() -> None:
         ["src/sds200/web.py"],
         ["docs/web-dashboard.md", "tests/test_web_server.py"],
         ["docs/web-dashboard.md", ".github/workflows/ci.yml"],
+        ["src/sds200/favorites_editor.py", "src/sds200/web_auth.py"],
+        ["src/sds200/favorites_editor.py", "README.md"],
     ],
 )
 def test_empty_unknown_and_mixed_changes_fail_closed(paths: list[str]) -> None:
@@ -97,6 +161,24 @@ def test_missing_or_unusable_revisions_require_full_ci(
     decision = decide_scope(event="push", base=base, head=head, repo=tmp_path)
 
     assert decision.full_suite
+    assert decision.changed_paths == ()
+
+
+def test_unresolvable_revisions_require_full_ci(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init")
+
+    decision = decide_scope(
+        event="pull_request",
+        base="missing-base",
+        head="missing-head",
+        repo=repo,
+    )
+
+    assert decision.full_suite
+    assert decision.scope == "full"
+    assert decision.reason == "changed paths could not be determined safely"
     assert decision.changed_paths == ()
 
 
@@ -138,6 +220,97 @@ def test_git_diff_keeps_both_sides_of_runtime_to_documentation_rename(
     assert decision.changed_paths == ("docs/runtime.md", "src/runtime.py")
 
 
+def test_git_diff_keeps_favorites_to_shared_rename_in_full_scope(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.name", "CI classifier test")
+    _git(repo, "config", "user.email", "ci-classifier@example.invalid")
+    source = repo / "src" / "sds200" / "favorites_editor.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("value = 1\n", encoding="utf-8")
+    _git(repo, "add", "src/sds200/favorites_editor.py")
+    _git(repo, "commit", "-m", "base")
+    base = _git(repo, "rev-parse", "HEAD")
+
+    target = repo / "src" / "sds200" / "web_dashboard.py"
+    source.rename(target)
+    _git(repo, "add", "--all")
+    _git(repo, "commit", "-m", "cross subsystem boundary")
+    head = _git(repo, "rev-parse", "HEAD")
+
+    decision = decide_scope(event="pull_request", base=base, head=head, repo=repo)
+
+    assert decision.full_suite
+    assert decision.scope == "full"
+    assert decision.changed_paths == (
+        "src/sds200/favorites_editor.py",
+        "src/sds200/web_dashboard.py",
+    )
+
+
+def test_favorites_pull_request_is_targeted_but_push_is_always_full(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.name", "CI classifier test")
+    _git(repo, "config", "user.email", "ci-classifier@example.invalid")
+    source = repo / "src" / "sds200" / "favorites_editor.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("value = 1\n", encoding="utf-8")
+    _git(repo, "add", "src/sds200/favorites_editor.py")
+    _git(repo, "commit", "-m", "base")
+    base = _git(repo, "rev-parse", "HEAD")
+    source.write_text("value = 2\n", encoding="utf-8")
+    _git(repo, "add", "src/sds200/favorites_editor.py")
+    _git(repo, "commit", "-m", "favorites")
+    head = _git(repo, "rev-parse", "HEAD")
+
+    pull_request = decide_scope(
+        event="pull_request", base=base, head=head, repo=repo
+    )
+    push = decide_scope(event="push", base=base, head=head, repo=repo)
+
+    assert not pull_request.full_suite
+    assert pull_request.scope == "favorites-web"
+    assert push.full_suite
+    assert push.scope == "full"
+    assert push.changed_paths == ("src/sds200/favorites_editor.py",)
+
+
+def test_documentation_push_is_always_full(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.name", "CI classifier test")
+    _git(repo, "config", "user.email", "ci-classifier@example.invalid")
+    document = repo / "docs" / "favorites-web.md"
+    document.parent.mkdir()
+    document.write_text("# Initial\n", encoding="utf-8")
+    _git(repo, "add", "docs/favorites-web.md")
+    _git(repo, "commit", "-m", "base")
+    base = _git(repo, "rev-parse", "HEAD")
+    document.write_text("# Updated\n", encoding="utf-8")
+    _git(repo, "add", "docs/favorites-web.md")
+    _git(repo, "commit", "-m", "documentation")
+    head = _git(repo, "rev-parse", "HEAD")
+
+    pull_request = decide_scope(
+        event="pull_request", base=base, head=head, repo=repo
+    )
+    push = decide_scope(event="push", base=base, head=head, repo=repo)
+
+    assert not pull_request.full_suite
+    assert pull_request.scope == "documentation"
+    assert push.full_suite
+    assert push.scope == "full"
+    assert push.changed_paths == ("docs/favorites-web.md",)
+
+
 def test_cli_writes_stable_github_outputs(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -176,17 +349,27 @@ def test_ci_workflow_runs_the_classifier_before_any_selective_job() -> None:
     assert "github.event.pull_request.base.sha || github.event.before" in classify
     assert "github.event.pull_request.head.sha || github.sha" in classify
     assert "Require recognized validation scope" in classify
-    assert "true:full|false:documentation" in classify
+    assert "true:full|false:documentation|false:favorites-web" in classify
     assert "paths-ignore:" not in workflow
+    assert "Pytest Favorites subsystem" in test_job
+    assert "tests/test_favorites_*.py" in test_job
+    assert "tests/test_scanner_display_profile_favorites.py" in test_job
+    assert "tests/test_web_auth.py" in test_job
+    assert "tests/test_web_dashboard.py" in test_job
+    assert "tests/test_browser_device_http.py" in test_job
+    assert "needs.classify.outputs.scope == 'favorites-web'" in test_job
     for selective_job, expected_full_guards in ((test_job, 6), (namespace_job, 8)):
         assert "needs: classify" in selective_job
         pre_runner = selective_job.split("runs-on:", 1)[0]
         assert "if: needs.classify.outputs.full_suite" not in pre_runner
-        assert "Confirm bounded documentation-only scope" in selective_job
-        assert "if: needs.classify.outputs.full_suite == 'false'" in selective_job
         assert (
             selective_job.count("if: needs.classify.outputs.full_suite == 'true'")
             == expected_full_guards
         )
+    assert "Confirm bounded selective scope" in test_job
+    assert "if: needs.classify.outputs.full_suite == 'false'" in test_job
+    assert "bounded ${{ needs.classify.outputs.scope }} validation scope" in test_job
+    assert "Confirm bounded non-namespace scope" in namespace_job
+    assert "needs.classify.outputs.scope != 'full'" in namespace_job
     assert "needs: classify" in package
     assert "if: needs.classify.outputs.full_suite" not in package

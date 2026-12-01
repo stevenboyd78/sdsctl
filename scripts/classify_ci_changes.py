@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Fail-closed change classifier for the ordinary CI workflow.
 
-Only documentation-only changes may omit the expensive Python and browser-
-namespace matrices.  Every unknown, mixed, empty, or manually dispatched
-scope keeps the complete validation suite.
+Documentation-only changes may omit the expensive Python and browser-namespace
+matrices.  Pull requests confined to the dedicated Favorites subsystem may use
+its focused component and shared-boundary matrix.  Every push, unknown, mixed,
+empty, or manually dispatched scope keeps the complete validation suite.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ from pathlib import Path, PurePosixPath
 ZERO_SHA = "0" * 40
 DOCUMENTATION_TREES = frozenset({"docs", "wiki"})
 DOCUMENTATION_SUFFIXES = frozenset({".md", ".mdx", ".rst"})
+FAVORITES_DOC_PREFIX = "favorites"
+FAVORITES_ASSET_SUFFIXES = frozenset({".css", ".html", ".js"})
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,47 @@ def is_documentation_path(value: str) -> bool:
     return path.parts[0] in DOCUMENTATION_TREES
 
 
+def is_favorites_path(value: str) -> bool:
+    """Return whether *value* is confined to the dedicated Favorites surface."""
+
+    path = PurePosixPath(value)
+    if path.is_absolute() or not path.parts or ".." in path.parts:
+        return False
+    if (
+        len(path.parts) == 3
+        and path.parts[:2] == ("src", "sds200")
+        and path.name.startswith("favorites_")
+        and path.suffix == ".py"
+    ):
+        return True
+    if path.as_posix() == "src/sds200/scanner_display_profile_favorites.py":
+        return True
+    if (
+        len(path.parts) == 4
+        and path.parts[:3] == ("src", "sds200", "web_assets")
+        and path.name.startswith("favorites-")
+        and path.suffix in FAVORITES_ASSET_SUFFIXES
+    ):
+        return True
+    if (
+        len(path.parts) == 2
+        and path.parts[0] == "tests"
+        and path.name.startswith("test_favorites_")
+        and path.suffix == ".py"
+    ):
+        return True
+    if path.as_posix() == "tests/test_scanner_display_profile_favorites.py":
+        return True
+    if len(path.parts) >= 3 and path.parts[:3] == ("tests", "fixtures", "favorites"):
+        return True
+    return (
+        len(path.parts) == 2
+        and path.parts[0] == "docs"
+        and path.name.startswith(FAVORITES_DOC_PREFIX)
+        and path.suffix.lower() in DOCUMENTATION_SUFFIXES
+    )
+
+
 def classify_paths(paths: Sequence[str]) -> ScopeDecision:
     """Classify changed paths, defaulting every uncertain scope to full CI."""
 
@@ -47,6 +91,13 @@ def classify_paths(paths: Sequence[str]) -> ScopeDecision:
         return ScopeDecision(True, "full", "no changed paths were available")
 
     non_documentation = tuple(path for path in changed_paths if not is_documentation_path(path))
+    if non_documentation and all(is_favorites_path(path) for path in changed_paths):
+        return ScopeDecision(
+            False,
+            "favorites-web",
+            "all changed paths are confined to the Favorites subsystem",
+            changed_paths,
+        )
     if non_documentation:
         return ScopeDecision(
             True,
@@ -91,7 +142,22 @@ def decide_scope(*, event: str, base: str, head: str, repo: Path) -> ScopeDecisi
         return ScopeDecision(True, "full", "base or head revision is unavailable")
     if base == ZERO_SHA:
         return ScopeDecision(True, "full", "the push has no usable before revision")
-    return classify_paths(changed_paths(repo, base, head))
+    try:
+        paths = changed_paths(repo, base, head)
+    except (OSError, subprocess.CalledProcessError):
+        return ScopeDecision(
+            True,
+            "full",
+            "changed paths could not be determined safely",
+        )
+    if event == "push":
+        return ScopeDecision(
+            True,
+            "full",
+            "every pushed revision requires full CI",
+            tuple(sorted(set(paths))),
+        )
+    return classify_paths(paths)
 
 
 def write_github_output(path: Path, decision: ScopeDecision) -> None:
