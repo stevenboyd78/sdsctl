@@ -1,6 +1,6 @@
 # Build this monorepo image from the repository root:
 # docker build -f home-assistant/sds200/Dockerfile .
-FROM python:3.14-slim@sha256:656d12e70054d5fda18a045e2494c96701e9792dd1445f95b3d038df954f57e9 AS build
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
 
 WORKDIR /build
 
@@ -12,7 +12,7 @@ RUN python -m pip wheel \
     --wheel-dir /wheels \
     ".[web,mqtt]"
 
-FROM python:3.14-slim@sha256:656d12e70054d5fda18a045e2494c96701e9792dd1445f95b3d038df954f57e9
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
 ARG BUILD_VERSION=dev
 ARG BUILD_ARCH=unknown

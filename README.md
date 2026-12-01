@@ -5,7 +5,7 @@
 </p>
 
 [![CI](https://github.com/stevenboyd78/sdsctl/actions/workflows/ci.yml/badge.svg)](https://github.com/stevenboyd78/sdsctl/actions/workflows/ci.yml)
-![Python 3.11–3.14](https://img.shields.io/badge/python-3.11--3.14-blue)
+![Python 3.11–3.15](https://img.shields.io/badge/python-3.11--3.15-blue)
 ![Development status: alpha](https://img.shields.io/badge/status-alpha-orange)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
@@ -228,11 +228,14 @@ role-aware session actions; it does not expand a role or replace manual login.
 Native-LAN display audio remains explicit, authenticated, user-initiated, and
 default-off, and it is not a Home Assistant App option. Automatic kiosk audio
 requires separate display-only server, kiosk-profile, and browser preferences;
-an upgrade cannot enable it. The release includes bounded Favorites-workspace,
-Python 3.15, and firmware 1.27 qualification groundwork, but does not add a web
-Favorites editor or physical write, claim Python 3.15 runtime support or
-firmware 1.27 hardware qualification, provide unattended kiosk authentication,
-perform automatic service migration/deployment, or broaden scanner controls.
+an upgrade cannot enable it. Version 0.34.0 included bounded
+Favorites-workspace, Python 3.15, and firmware 1.27 qualification groundwork.
+The current source supports Python 3.11 through 3.15 after the complete
+exact-main qualification gates passed; this does not retroactively change the
+published v0.34.0 artifacts. The project still does not add a web Favorites
+editor or physical write, claim firmware 1.27 hardware qualification, provide
+unattended kiosk authentication, perform automatic service
+migration/deployment, or broaden scanner controls.
 See the
 [latest GitHub Release](https://github.com/stevenboyd78/sdsctl/releases/latest),
 [CHANGELOG.md](CHANGELOG.md), [ROADMAP.md](ROADMAP.md), and
