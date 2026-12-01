@@ -24,6 +24,8 @@ def present_favorites_web_summary(
     return {
         "workspace_id": summary.workspace_id,
         "source_label": summary.source_label,
+        "source_revision": summary.source_revision,
+        "read_only": summary.read_only,
         "revision": summary.revision,
         "dirty": summary.dirty,
         "undo_count": summary.undo_count,
