@@ -8,7 +8,7 @@ from sds200 import __version__
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_DIRECTORY = ROOT / ".github" / "workflows"
-PYTHON_BASE_DIGEST = "656d12e70054d5fda18a045e2494c96701e9792dd1445f95b3d038df954f57e9"
+PYTHON_BASE_DIGEST = "08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"
 APPROVED_ACTIONS = {
     "actions/checkout": (
         "3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -122,6 +122,22 @@ def test_current_status_matches_all_release_metadata() -> None:
     assert app_match.group(1) in {__version__, f"{__version__}-dev"}
 
 
+def test_python_315_public_support_surfaces_remain_synchronized() -> None:
+    project = tomllib.loads(_read("pyproject.toml"))["project"]
+    classifiers = project["classifiers"]
+    readme = _read("README.md")
+    ci = _read(".github/workflows/ci.yml")
+    release = _read(".github/workflows/release.yml")
+    supported_matrix = 'python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]'
+
+    assert "Programming Language :: Python :: 3.15" in classifiers
+    assert "![Python 3.11–3.15]" in readme
+    assert "python-3.11--3.15-blue" in readme
+    assert ci.count(supported_matrix) == 2
+    assert ci.count('python-version: "3.15"') == 1
+    assert release.count('python-version: "3.15"') == 1
+
+
 def test_every_external_workflow_action_uses_a_reviewed_immutable_commit() -> None:
     workflow_paths = sorted(WORKFLOW_DIRECTORY.glob("*.yml")) + sorted(
         WORKFLOW_DIRECTORY.glob("*.yaml")
@@ -155,7 +171,7 @@ def test_every_external_workflow_action_uses_a_reviewed_immutable_commit() -> No
 
 
 def test_container_bases_share_one_reviewed_multi_architecture_digest() -> None:
-    pinned_base = f"FROM python:3.14-slim@sha256:{PYTHON_BASE_DIGEST}"
+    pinned_base = f"FROM python:3.15-slim@sha256:{PYTHON_BASE_DIGEST}"
     expected = [f"{pinned_base} AS build", pinned_base]
 
     for relative_path in ("Dockerfile", "home-assistant/sds200/Dockerfile"):
@@ -246,7 +262,7 @@ def test_ci_and_release_workflows_share_the_measured_coverage_floor() -> None:
     assert _single_executable_index(release_executables, twine_command) < (
         _single_executable_index(release_executables, upload_action)
     )
-    assert 'python-version: "3.14"' in _read(".github/workflows/release.yml")
+    assert 'python-version: "3.15"' in _read(".github/workflows/release.yml")
 
     releasing = _read("docs/releasing.md")
     normalized_releasing = " ".join(releasing.replace("\\\n", " ").split())

@@ -3,6 +3,7 @@
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -69,6 +70,30 @@ def test_module_scoped_time_keeps_peer_process_clock_real(monkeypatch):
     assert policy.time is time and policy.time.monotonic() == 203.0
 
 
+def test_ordered_clock_windows_preserve_offset_without_spending_wall_time(monkeypatch):
+    @dataclass(frozen=True)
+    class Window:
+        before_ns: int
+        boottime_ns: int
+        after_ns: int
+
+    stable = Window(100, 1_000, 104)
+    clock = SimpleNamespace(read=lambda: None)
+    witness = SimpleNamespace(_last=stable, read=lambda: None)
+
+    with compressed_scheduler_time(
+        monkeypatch,
+        clock_module=clock,
+        witness=witness,
+        ordered_clock=True,
+    ):
+        first, second = clock.read(), witness.read()
+        assert stable.after_ns <= first.before_ns
+        assert first.after_ns <= second.before_ns
+        assert first.boottime_ns - first.before_ns == stable.boottime_ns - stable.before_ns
+        assert second.boottime_ns - second.after_ns == stable.boottime_ns - stable.after_ns
+
+
 @pytest.mark.parametrize(
     "clock,witness",
     [(SimpleNamespace(read=lambda: None), None), (None, object())],
@@ -81,5 +106,13 @@ def test_clock_and_witness_are_an_atomic_fixture_pair(monkeypatch, clock, witnes
             clock_module=clock,
             witness=witness,
         ),
+    ):
+        pass
+
+
+def test_ordered_clock_requires_atomic_clock_pair(monkeypatch):
+    with (
+        pytest.raises(AssertionError, match="ordered clock requires"),
+        compressed_scheduler_time(monkeypatch, ordered_clock=True),
     ):
         pass

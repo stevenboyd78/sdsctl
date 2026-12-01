@@ -60,7 +60,7 @@ short no-op step, preserving stable required-check names without installing the
 project or executing their expensive test suites.
 
 Any source, test, workflow, dependency, packaging, script, configuration, or
-mixed change runs the complete Python 3.11–3.14 and namespace matrices. Empty or
+mixed change runs the complete Python 3.11–3.15 and namespace matrices. Empty or
 unresolvable comparisons, new-branch pushes without a usable previous commit,
 and manual workflow dispatches also run the complete suite. Renames are examined
 as both a deletion and an addition so moving runtime code into a documentation
@@ -88,7 +88,7 @@ authenticate to a dashboard or replace real Chromium/display acceptance.
 
 On a compatible Debian/Ubuntu development machine, install `bubblewrap` with
 the system package manager. The tests may skip when these platform prerequisites
-are unavailable locally. Separate GitHub namespace jobs for Python 3.11–3.14
+are unavailable locally. Separate GitHub namespace jobs for Python 3.11–3.15
 install `bubblewrap` and require all four modules to execute without skips; a green
 result must not depend on silently omitting these checks. Reproduce this gate with:
 

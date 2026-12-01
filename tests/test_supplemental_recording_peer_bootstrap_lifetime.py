@@ -139,6 +139,9 @@ def joined(custody, pair, inputs, peer_processes, monkeypatch):
     with compressed_scheduler_time(
         monkeypatch,
         time_modules=COLLECTION_TIME_MODULES,
+        clock_module=stop.deadlines.links.plans.clock,
+        witness=custody.clock,
+        ordered_clock=True,
     ):
         watch = stop.arm(custody, scope=stop.SCOPE)
     bundles = dict(zip(("writer", "observer"), m.links.pair(), strict=True))

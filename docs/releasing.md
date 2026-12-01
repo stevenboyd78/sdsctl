@@ -104,7 +104,7 @@ not copy an unverified SHA from an issue or review. Dependabot continues to
 propose GitHub Actions updates, but each proposed commit and version comment
 still requires review.
 
-Each Dockerfile must preserve the readable `python:3.14-slim` tag and pin its
+Each Dockerfile must preserve the readable `python:3.15-slim` tag and pin its
 verified multi-architecture OCI index digest. Inspect the digest-form reference
 and confirm both `linux/amd64` and `linux/arm64` before accepting an update.
 Dependabot monitors the generic and Home Assistant Dockerfile roots separately.
@@ -115,11 +115,11 @@ not a transitive reproducibility lock. Do not replace them with a single-host
 lock design must cover every supported Python version, build isolation, optional
 extras, hashes, regeneration, and automated maintenance.
 
-Before extending the supported-Python badge, classifiers, CI matrix or release
-containers, complete the coordinated
+The supported-Python badge, classifiers, CI matrices, package/release
+interpreters and release containers must remain aligned with the accepted
 [Python 3.15 qualification](python-3.15-qualification.md). A permissive
-`requires-python` lower bound and successful dependency resolution are not a
-runtime support declaration.
+`requires-python` lower bound and successful dependency resolution alone are
+not a runtime support declaration.
 
 ## 2. Run validation
 

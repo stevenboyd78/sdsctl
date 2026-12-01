@@ -45,6 +45,12 @@ to follow [Semantic Versioning](https://semver.org/) as the public API matures.
 
 ### Changed
 
+- Declare CPython 3.15 support after clean pull-request and exact-main
+  qualification across the full Python and browser-namespace matrices. Align
+  the public badge, package classifier, package/release interpreters, and the
+  generic and Home Assistant container bases on one reviewed Python 3.15.2
+  multi-architecture OCI digest without changing the package version or
+  publishing artifacts.
 - Let daemon-backed dashboard and Mimic-SDS TUIs follow scanner-reported
   Waterfall mode with debounced automatic entry and return. The standard TUI
   retains its relative diagnostic waterfall, while Mimic-SDS uses a distinct

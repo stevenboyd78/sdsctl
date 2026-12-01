@@ -14,6 +14,7 @@ import pytest
 
 from . import test_supplemental_recording_startup_service as integration
 from ._supplemental_fixture_budget import integer_budget
+from ._supplemental_fixture_clock import compressed_scheduler_time
 
 m, launch = integration.startup, integration.m.launch
 (
@@ -94,9 +95,16 @@ def service_case(before_handoff, tmp_path, monkeypatch, request):
         # Expected pins precede publication; never trust a receipt/file/process
         # to invent a replacement pin. Host/runtime provenance remains synthetic.
         s.expected_input_digest = s.expected_inputs.sha256
-        s.input_publication = p.publish(
-            s.template.raw, s.template.sha256, s.expected_inputs.raw, s.expected_input_digest
-        )
+        # This broad startup composition verifies input ownership, not the
+        # production peer-publication deadline.  Direct provision tests retain
+        # the real clock and exercise the unchanged two-second safety budget.
+        with compressed_scheduler_time(monkeypatch, time_modules=(p,)):
+            s.input_publication = p.publish(
+                s.template.raw,
+                s.template.sha256,
+                s.expected_inputs.raw,
+                s.expected_input_digest,
+            )
         source = p.declarations.declaration_root(value["case"])
         s.peer_input_root = p.inputs.inputs_root(value["case"])
         s.root = tmp_path / ("sdsctl-recording-handoff-" + value["case"])

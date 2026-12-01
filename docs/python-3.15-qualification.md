@@ -1,10 +1,11 @@
 # Python 3.15 qualification
 
-Python 3.15 support is **not yet claimed**. The package metadata, README badge
-and release containers continue to name Python 3.11 through 3.14. Python 3.15
-is present in the pull-request and push CI matrices as a qualification gate,
-not as a public support declaration. This record defines the bounded evidence
-required before the remaining public contracts may change.
+Python 3.15 support is **qualified**, and this coordinated declaration adds it
+to the repository's public contracts. The package metadata, README badge, CI
+and release interpreters, and pinned release containers name Python 3.11
+through 3.15. This record preserves the bounded evidence that was required
+before those public contracts changed. It does not claim support for the
+free-threaded `3.15t` build.
 
 ## Upstream baseline
 
@@ -62,20 +63,33 @@ This preflight establishes that compatible published artifacts can currently
 be selected. It does **not** prove imports, runtime behavior, native library
 availability, tests, browser behavior, packaging, containers or hardware.
 
-## Accepted compatibility-repair baseline
+## Accepted compatibility and support evidence
 
-The accepted `main` baseline at
-`845ef571484a936fbfd6e02c36eb83bd1bebc07c` includes the reviewed Python 3.15
-compatibility repairs. A clean CPython 3.15.2 environment passed dependency
-installation and `pip check`, Ruff, MyPy, documentation, distribution build,
-Twine and source-distribution checks. Post-repair targeted validation passed a
-586-test compatibility batch and the exact 93-test affected module.
+The compatibility-repair baseline at
+`845ef571484a936fbfd6e02c36eb83bd1bebc07c` passed clean CPython 3.15.2
+dependency installation and `pip check`, Ruff, MyPy, documentation,
+distribution build, Twine, source-distribution checks, a 586-test
+compatibility batch, and the exact 93-test affected module.
 
-The complete serial suite was run before the final repairs, so its failures are
-not acceptance evidence for the repaired baseline. No complete post-repair
-Python 3.15 run has yet passed. Adding 3.15 to the automatically created full
-and browser-namespace CI matrices supplies that missing exact-candidate gate;
-the public support badge and classifiers remain unchanged until it is green.
+PR #389 then added Python 3.15 to both full CI matrices. Its reviewed
+replacement head `db31f226aa36f0657893dba5b5293186b671c65e` passed the complete
+Python 3.11 through 3.15 suites, all five browser-namespace jobs,
+documentation/package, Real-Chrome acceptance, screenshot repeatability,
+distribution checks, CodeQL, and both image validations. Accepted merge
+`f632464e0545a1db96752f5f1a3181fb645b03f5` repeated every required gate on
+exact `main` in CI `46433763305`, CodeQL `46433763443`, Docker Hub Image
+`46433763249`, and Home Assistant App Image `46433763380`. Publication jobs
+were correctly skipped and `main` had zero open code-scanning alerts.
+
+On November 30, 2026, the official `python:3.15-slim` OCI index resolved to
+`sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e`.
+The index identifies Python `3.15.2-slim-trixie` and includes reviewed
+`linux/amd64` manifest
+`sha256:3c5426211a36454d7a58b31e306cfefaac2c63b016e9f1a067b652ec602a4d15`
+and `linux/arm64/v8` manifest
+`sha256:33489dc4f32b745c71f67623ca7ed2537d47c48f5da513d850d6bdd2fcc7fb37`.
+Both repository Dockerfiles pin the shared index digest, not a mutable tag or
+an architecture-specific child manifest.
 
 ## Runtime acceptance gates
 
@@ -151,8 +165,8 @@ interpreter. Preserve machine-readable logs and exact dependency versions.
 
 ## Support-declaration boundary
 
-Only after every gate above is green on the exact candidate may one reviewed
-change update the remaining public support surfaces together:
+Every gate above is green on the accepted exact-main candidate. The coordinated
+public-support change therefore updates these remaining surfaces together:
 
 - `pyproject.toml` classifiers;
 - README support badge and prose;
@@ -162,11 +176,11 @@ change update the remaining public support surfaces together:
 - container base tags and exact digests, if the release containers move; and
 - changelog/release notes.
 
-`requires-python = ">=3.11"` already permits installation on newer Python
-versions. That broad lower bound is not evidence that Python 3.15 has been
-qualified. Until the coordinated support change lands, failures on 3.15 are
-useful qualification findings but not regressions against the published
-3.11–3.14 support contract.
+`requires-python = ">=3.11"` permits installation on newer Python versions,
+but the declaration rests on the accepted evidence above rather than that
+broad lower bound. Python 3.15 is now part of the published 3.11–3.15 support
+contract; free-threaded Python and future Python versions remain outside it
+until separately qualified.
 
 No production service, Raspberry Pi, Home Assistant instance, scanner, package
 index, container registry or release artifact is changed by this plan.

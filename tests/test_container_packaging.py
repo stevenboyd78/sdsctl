@@ -20,8 +20,8 @@ def test_generic_container_dockerfile_builds_with_mqtt_and_web_support() -> None
     dockerfile = _DOCKERFILE.read_text(encoding="utf-8")
 
     assert dockerfile.count(
-        "FROM python:3.14-slim@sha256:"
-        "656d12e70054d5fda18a045e2494c96701e9792dd1445f95b3d038df954f57e9"
+        "FROM python:3.15-slim@sha256:"
+        "08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"
     ) == 2
     assert '".[mqtt,web]"' in dockerfile
     assert '"sds200[mqtt,web]"' in dockerfile
