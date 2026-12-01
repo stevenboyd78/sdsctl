@@ -34,14 +34,16 @@ def test_shell_applies_appearance_before_styles_and_exposes_no_write_authority()
     source = _text("favorites-workspace.html")
 
     assert '<meta name="color-scheme" content="light dark">' in source
-    assert source.index('src="assets/favorites-appearance.js"') < source.index(
-        'href="assets/favorites-workspace.css"'
+    assert source.index('src="favorites-appearance.js"') < source.index(
+        'href="favorites-workspace.css"'
     )
     assert '<option value="auto">Auto</option>' in source
     assert '<option value="light">Light</option>' in source
     assert '<option value="dark">Dark</option>' in source
     assert 'body data-workspace-state="profiles-loading"' in source
-    assert 'src="assets/favorites-profiles.js" defer' in source
+    assert 'src="favorites-profiles.js" defer' in source
+    assert 'src="assets/' not in source
+    assert 'href="assets/' not in source
     assert 'src="/assets/' not in source
     assert 'href="/assets/' not in source
     assert "Read-only profile previews" in source

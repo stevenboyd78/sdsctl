@@ -48,14 +48,17 @@ def attach_favorites_profile_browser_routes(app: FastAPI) -> None:
             headers=dict(_HEADERS),
         )
 
+    @app.get("/favorites-appearance.js", include_in_schema=False)
     @app.get("/assets/favorites-appearance.js", include_in_schema=False)
     def favorites_appearance_script() -> Response:
         return _asset("favorites-appearance.js", "application/javascript")
 
+    @app.get("/favorites-profiles.js", include_in_schema=False)
     @app.get("/assets/favorites-profiles.js", include_in_schema=False)
     def favorites_profiles_script() -> Response:
         return _asset("favorites-profiles.js", "application/javascript")
 
+    @app.get("/favorites-workspace.css", include_in_schema=False)
     @app.get("/assets/favorites-workspace.css", include_in_schema=False)
     def favorites_workspace_stylesheet() -> Response:
         return _asset("favorites-workspace.css", "text/css")
