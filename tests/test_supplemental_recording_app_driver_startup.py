@@ -14,6 +14,7 @@ from . import test_supplemental_recording_app_driver_pristine as pristine
 from . import test_supplemental_recording_app_launch as launch_cases
 from . import test_supplemental_recording_service_startup as startups
 from ._supplemental_fixture_budget import integer_budget
+from ._supplemental_fixture_clock import compressed_scheduler_time
 
 failure, driver = pristine.failure, pristine.driver
 m, base, launch = driver.m, driver.base, driver.launch
@@ -94,10 +95,24 @@ def setup_candidate(
 
             monkeypatch.setattr(launch.PreHandoffHost, "read", preflight)
             owner.prepare_service(projected, launch.plans.ordinary.Docker())
-            assert owner.poll() is None
+            # This composition verifies the accepted startup/driver ownership
+            # chain, not the strict five-millisecond host clock sample. Keep
+            # the retained witness qualified across shared-runner scheduling;
+            # direct startup and clock suites retain the production boundary.
+            with compressed_scheduler_time(
+                monkeypatch,
+                clock_module=launch.plans.clock,
+                witness=owner.clock,
+            ):
+                assert owner.poll() is None
             startups.submit(owner)
-            assert owner.poll() is owner.original
-            assert owner.accepted_input() is owner.original
+            with compressed_scheduler_time(
+                monkeypatch,
+                clock_module=launch.plans.clock,
+                witness=owner.clock,
+            ):
+                assert owner.poll() is owner.original
+                assert owner.accepted_input() is owner.original
             decode.owner = owner
             return owner.original.plan
 

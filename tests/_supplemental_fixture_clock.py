@@ -12,6 +12,7 @@ import math
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from typing import Any
 
 
@@ -36,6 +37,24 @@ def _compressed_monotonic():
     return monotonic
 
 
+def _ordered_window_reader(stable: Any):
+    """Return fresh ordered windows without spending shared-runner wall time."""
+    current = stable
+
+    def read() -> Any:
+        nonlocal current
+        step = max(1, current.after_ns - current.before_ns)
+        current = replace(
+            current,
+            before_ns=current.before_ns + step,
+            boottime_ns=current.boottime_ns + step,
+            after_ns=current.after_ns + step,
+        )
+        return current
+
+    return read
+
+
 def install_compressed_scheduler_time() -> None:
     """Install the test clock in a disposable fixture child process."""
     time.monotonic = _compressed_monotonic()
@@ -48,6 +67,7 @@ def compressed_scheduler_time(
     time_modules: tuple[Any, ...] = (),
     clock_module: Any | None = None,
     witness: Any | None = None,
+    ordered_clock: bool = False,
 ) -> Iterator[None]:
     """Compress scheduler delay while preserving ordered synthetic timestamps.
 
@@ -56,9 +76,11 @@ def compressed_scheduler_time(
     When a composition also uses the retained host clock, both its direct read
     and the witness read return the already-qualified last window.  No clock
     state survives the bracket, so later explicit expiry tests still advance
-    and exercise the real guards.  ``time_modules`` limits the synthetic
-    monotonic view to named policy modules when another fixture thread or
-    child must retain the real process clock.
+    and exercise the real guards.  ``ordered_clock`` supplies fresh windows
+    with identical offset bounds when a composition compares two samples.
+    ``time_modules`` limits the synthetic monotonic view to named policy
+    modules when another fixture thread or child must retain the real process
+    clock.
     """
 
     with monkeypatch.context() as patch:
@@ -70,8 +92,11 @@ def compressed_scheduler_time(
             patch.setattr(time, "monotonic", _compressed_monotonic())
         if (clock_module is None) != (witness is None):
             raise AssertionError("clock module and witness must be supplied together")
+        if ordered_clock and clock_module is None:
+            raise AssertionError("ordered clock requires a clock module and witness")
         if clock_module is not None:
             stable = witness._last
-            patch.setattr(clock_module, "read", lambda: stable)
-            patch.setattr(witness, "read", lambda: stable)
+            read = _ordered_window_reader(stable) if ordered_clock else lambda: stable
+            patch.setattr(clock_module, "read", read)
+            patch.setattr(witness, "read", read)
         yield
