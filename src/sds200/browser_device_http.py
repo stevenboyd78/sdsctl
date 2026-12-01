@@ -198,6 +198,7 @@ class BrowserDeviceHTTP:
         devices: BrowserDeviceSessions, display_theme_paths: frozenset[str] = frozenset(),
         display_audio: bool = False,
         supplemental_demand: bool = False,
+        session_revoked: Callable[[bytes], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if type(display_audio) is not bool:
@@ -207,6 +208,7 @@ class BrowserDeviceHTTP:
             app, authentication=authentication, display_theme_paths=display_theme_paths,
             display_audio=display_audio,
             supplemental_demand=supplemental_demand,
+            session_revoked=session_revoked,
         )
         self._origin = authentication.origin
         self._devices = devices
