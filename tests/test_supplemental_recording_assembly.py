@@ -270,7 +270,11 @@ def run_observed(rig, trial, operator, *, success=True):
 
 @pytest.mark.parametrize("demand", (False, True))
 def test_real_native_process_recording_and_explicit_demand(rig, demand):
-    trial = rig.build()
+    # This composition verifies the full native process/API/acquisition/recording
+    # lifecycle rather than the worker's default ten-second readiness cutoff.
+    # Retain a finite bound while excluding a shared-runner pause after Ready;
+    # the dedicated refusal tests below keep the short exact timeout oracle.
+    trial = rig.build(ready_timeout=120)
     transitions = []
     unsubscribe = rig.manager.on_state(lambda state: transitions.append(state.active))
     observed = []

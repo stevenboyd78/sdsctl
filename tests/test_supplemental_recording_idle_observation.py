@@ -12,6 +12,7 @@ from threading import Event, Thread, current_thread
 import pytest
 
 from . import test_supplemental_recording_idle_candidate as resources
+from ._supplemental_fixture_clock import read_fixture_clock
 
 m, b, services = resources.m, resources.b, resources.services
 (
@@ -104,14 +105,7 @@ def fixture_observe_candidate(observe, monkeypatch):
     read = clock.read
 
     def sampled():
-        error = None
-        for _ in range(10):
-            try:
-                return read()
-            except clock.UnconfirmedClock as observed:
-                error = observed
-        assert error is not None
-        raise error
+        return read_fixture_clock(clock, read=read)
 
     with monkeypatch.context() as patch:
         patch.setattr(clock, "read", sampled)
@@ -271,10 +265,14 @@ def test_refused_or_interrupted_read_poison_owner_and_discard_original_worker(
         s.after_join = fail
 
     if isinstance(error, Exception):
-        resources.denied(lambda: at_idle(s, s.service.observe_candidate))
+        resources.denied(
+            lambda: fixture_observe_candidate(
+                lambda: at_idle(s, s.service.observe_candidate), monkeypatch
+            )
+        )
     else:
         with pytest.raises(type(error)):
-            at_idle(s, s.service.observe_candidate)
+            fixture_observe_candidate(lambda: at_idle(s, s.service.observe_candidate), monkeypatch)
     assert s.service.failed and s.service.closed and s.witness.closed
     assert s.candidate.reader.failed and s.candidate.closed and len(s.engine.sent) == 2
     pending = s.candidate.reader.pending

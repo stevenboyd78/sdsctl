@@ -19,7 +19,7 @@ import pytest
 
 from . import test_supplemental_recording_app_ready_qualification as readers
 from . import test_supplemental_recording_host_begin as begins
-from ._supplemental_fixture_clock import compressed_scheduler_time
+from ._supplemental_fixture_clock import compressed_scheduler_time, read_fixture_clock
 
 candidate, app, native, launch_case = (
     readers.candidate,
@@ -94,7 +94,7 @@ def _execution_boundaries(launch_case, tmp_path, monkeypatch, *, prepared, publi
             raise ValueError("PRIVATE uncertain " + name)
 
     def now():
-        return launch.plans.clock.read().boottime_ns / launch.plans.clock.NS
+        return read_fixture_clock(launch.plans.clock).boottime_ns / launch.plans.clock.NS
 
     normal = b.App(p.normal.pin, "running", p.normal_generation, True, False)
     stopped = b.App(p.normal.pin, "stopped")

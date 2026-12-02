@@ -12,6 +12,7 @@ import pytest
 from ._supplemental_fixture_clock import (
     compressed_scheduler_time,
     install_compressed_scheduler_time,
+    read_fixture_clock,
 )
 
 
@@ -52,6 +53,39 @@ def test_compressed_time_hides_external_pause_and_restores_sources(monkeypatch):
 
     assert time.monotonic() == 103.0
     assert clock.read() is direct and witness.read() is witnessed
+
+
+def test_fixture_clock_retries_only_complete_rejected_raw_samples():
+    class UnconfirmedClock(ValueError):
+        pass
+
+    expected = object()
+    calls = []
+
+    def read():
+        calls.append(None)
+        if len(calls) < 3:
+            raise UnconfirmedClock("descheduled")
+        return expected
+
+    clock = SimpleNamespace(read=read, UnconfirmedClock=UnconfirmedClock)
+    assert read_fixture_clock(clock) is expected
+    assert calls == [None, None, None]
+
+
+def test_fixture_clock_preserves_final_rejection():
+    class UnconfirmedClock(ValueError):
+        pass
+
+    errors = [UnconfirmedClock(str(index)) for index in range(10)]
+
+    def read():
+        raise errors.pop(0)
+
+    clock = SimpleNamespace(read=read, UnconfirmedClock=UnconfirmedClock)
+    with pytest.raises(UnconfirmedClock, match="9"):
+        read_fixture_clock(clock)
+    assert errors == []
 
 
 def test_module_scoped_time_keeps_peer_process_clock_real(monkeypatch):

@@ -23,6 +23,7 @@ import pytest
 
 from . import test_supplemental_recording_control as control_tests  # noqa: F401
 from . import test_supplemental_recording_service_cli_custody as old
+from ._supplemental_fixture_clock import read_fixture_clock
 
 NAME = "supplemental_recording_service_cli_channel"
 SPEC = importlib.util.spec_from_file_location(NAME, Path(old.m.__file__).with_name(NAME + ".py"))
@@ -42,6 +43,20 @@ config = json.loads(first)
 sys.path[:0] = [sys.argv[1], str(Path(sys.argv[1]).parent / "src")]
 import supplemental_recording_service_cli_channel as m
 m.ROOT_UID = os.geteuid()
+# This protocol test is not a raw five-millisecond clock-bracket oracle.  Keep
+# every returned sample subject to the production reader while tolerating a
+# shared-runner pause inside one discarded sample.
+raw_clock_read = m.clock.read
+def fixture_clock_read():
+    error = None
+    for _ in range(10):
+        try:
+            return raw_clock_read()
+        except m.clock.UnconfirmedClock as observed:
+            error = observed
+    assert error is not None
+    raise error
+m.clock.read = fixture_clock_read
 def identity(pid, cid):
     return m.processes.process_identity(pid, cid, Path(f"/proc/{pid}/stat").read_text(),
         f"0::/system.slice/docker-{cid}.scope\n")
@@ -223,6 +238,12 @@ def fixture_identity(pid, cid):
 
 @contextmanager
 def protocol(monkeypatch, *, plan=None, timer=None):
+    raw_clock_read = m.clock.read
+    monkeypatch.setattr(
+        m.clock,
+        "read",
+        lambda: read_fixture_clock(m.clock, read=raw_clock_read),
+    )
     borrowed_timer = timer is not None
     if plan is None:
         assert not borrowed_timer
