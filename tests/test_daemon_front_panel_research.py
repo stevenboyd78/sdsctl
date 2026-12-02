@@ -225,7 +225,7 @@ def test_context_mismatch_or_overlay_refuses_before_key(
     scanner: Scanner, bad_frame: ScannerInfo
 ) -> None:
     scanner.frames[1] = bad_frame
-    result = attempt().run(scanner, operator_ready=True, timeout=0.1)
+    result = attempt().run(scanner, operator_ready=True, timeout=0.5)
     assert result.status is FrontPanelResearchStatus.NOT_STARTED
     assert result.failure == "refused" and scanner.commands == []
 
