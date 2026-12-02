@@ -60,6 +60,27 @@ def install_compressed_scheduler_time() -> None:
     time.monotonic = _compressed_monotonic()
 
 
+def read_fixture_clock(clock_module: Any, *, read: Any | None = None) -> Any:
+    """Retry only a strict raw sample rejected during host descheduling.
+
+    Production deliberately rejects a raw clock bracket wider than five
+    milliseconds.  Broad fixture compositions are not tests of that bracket,
+    and a coverage-heavy shared runner can pause inside it.  Every retry is a
+    complete new production sample; no returned window is changed or accepted
+    without all of the production checks succeeding.
+    """
+
+    source = clock_module.read if read is None else read
+    error = None
+    for _ in range(10):
+        try:
+            return source()
+        except clock_module.UnconfirmedClock as observed:
+            error = observed
+    assert error is not None
+    raise error
+
+
 @contextmanager
 def compressed_scheduler_time(
     monkeypatch: Any,

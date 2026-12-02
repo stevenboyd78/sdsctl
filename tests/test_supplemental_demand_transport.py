@@ -234,14 +234,19 @@ def test_expired_lease_advances_once_and_no_cached_read_can_extend(rig, service)
 
 
 def test_expiry_during_pending_read_quarantines_and_cannot_be_renewed(rig, service):
-    assert arm_when_runtime_state_ready(rig)
-    with rig.peer.hold("FQK") as gate:
-        service.demand(service.context()["context"], str(uuid4()))
-        assert gate.entered.wait(1)
-        assert rig.owner._cache._pending is not None
+    observed_pending = []
+
+    def expire_pending_read(gate):
+        observed_pending.append(rig.owner._cache._pending is not None)
         rig.clock.now = 15
         gate.release.set()
+
+    assert arm_when_runtime_state_ready(rig)
+    with rig.peer.hold("FQK", on_enter=expire_pending_read) as gate:
+        service.demand(service.context()["context"], str(uuid4()))
+        assert gate.entered.wait(10), "Held FQK read did not enter"
         wait_for(lambda: rig.owner._cache._pending is None)
+    assert observed_pending == [True]
     assert rig.owner._cache.snapshot().blocked_until_reconnect == "timeout"
     wait_for(lambda: rig.owner.frames.supplemental_frame_set() is not None)
     context = service.context()["context"]

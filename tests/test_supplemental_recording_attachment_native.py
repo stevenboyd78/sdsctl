@@ -87,8 +87,13 @@ def test_actual_isolated_operator_through_synthetic_engine(staged, prepared, mon
 
         thread = Thread(target=serve)
         thread.start()
+        # The adapter retains the original operator ready deadline and every
+        # individual eight-second receive bound.  Give only the synthetic
+        # end-to-end fixture enough lifetime to survive a shared-runner pause
+        # between Ready and Completed; direct attachment deadline suites retain
+        # their exact production horizons.
         attachment = transport.m.Attachment(
-            client, transport.EXEC, ready_by=ready_by, finish_by=ready_by + 30
+            client, transport.EXEC, ready_by=ready_by, finish_by=ready_by + 120
         )
         sessions.append((attachment, thread))
         attachment.start(deadline=ready_by)

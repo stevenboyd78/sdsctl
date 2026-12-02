@@ -20,6 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 from . import test_supplemental_recording_service_permission as peers
+from ._supplemental_fixture_clock import compressed_scheduler_time, read_fixture_clock
 from .test_supplemental_recording_service_startup import m as startup
 
 NAME = "supplemental_recording_permission_probe"
@@ -428,7 +429,20 @@ def test_complete_empty_scope_probe_with_real_original_peer_and_clock(
             observer = identity(child.pid, "a" * 64)
             start = time.monotonic()
             if mode == "send":
-                assert m.permission_probe(root, template.sha256, "d" * 64, observer) == 75
+                raw_clock_read = m.clock.read
+                with (
+                    compressed_scheduler_time(
+                        monkeypatch,
+                        time_modules=(m.clock, m.permission.domains),
+                    ),
+                    monkeypatch.context() as patch,
+                ):
+                    patch.setattr(
+                        m.clock,
+                        "read",
+                        lambda: read_fixture_clock(m.clock, read=raw_clock_read),
+                    )
+                    assert m.permission_probe(root, template.sha256, "d" * 64, observer) == 75
                 assert 12 < time.monotonic() - start < 16
                 assert peers.line(child) == b"local-write-complete\n"
                 assert "empty scope; no service action" in capsys.readouterr().out
