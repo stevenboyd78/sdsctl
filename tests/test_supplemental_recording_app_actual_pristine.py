@@ -90,10 +90,23 @@ def run_closed(
                 return
             attempts.append(True)
             s.witness = s.session.processes.witnesses[m.base.CANDIDATE]
+            prepare_candidate = m.AppService.prepare_candidate
             observe_candidate = m.AppService._observe_candidate
             publish_launch = m.inputs.publish_launch
             sample = m.execution.AppLaunch._sample
             first_sample_at = None
+
+            def stable_prepare_candidate(owner, **profile):
+                # Candidate preparation is a parent-only read of the retained
+                # service and clock. Exclude shared-runner latency here without
+                # changing the later cross-process launch deadlines.
+                with compressed_scheduler_time(
+                    monkeypatch,
+                    time_modules=(m, m.operator),
+                    clock_module=launch.plans.clock,
+                    witness=s.startup.clock,
+                ):
+                    return prepare_candidate(owner, **profile)
 
             def stable_observe_candidate(owner):
                 # The independent observer process retains its real clock.
@@ -120,6 +133,7 @@ def run_closed(
                     first_sample_at = observed_at
                 return evidence, observation, machine, first_sample_at
 
+            monkeypatch.setattr(m.AppService, "prepare_candidate", stable_prepare_candidate)
             monkeypatch.setattr(m.AppService, "_observe_candidate", stable_observe_candidate)
             monkeypatch.setattr(m.inputs, "publish_launch", stable_publish)
             monkeypatch.setattr(m.execution.AppLaunch, "_sample", stable_sample)

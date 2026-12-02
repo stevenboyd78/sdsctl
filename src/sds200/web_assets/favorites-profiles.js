@@ -1,9 +1,12 @@
 (() => {
   "use strict";
 
-  const ENDPOINT = "api/v1/favorites/profiles";
-  const PROTOCOL = "sdsctl.favorites-profiles";
+  const PROFILE_ENDPOINT = "api/v1/favorites/profiles";
+  const PREVIEW_ENDPOINT = "api/v1/favorites/profile-previews";
+  const PROFILE_PROTOCOL = "sdsctl.favorites-profiles";
+  const PREVIEW_PROTOCOL = "sdsctl.favorites-profile-preview";
   const MAX_PROFILES = 64;
+  const MAX_NODES = 100000;
   const PROFILE_KEYS = Object.freeze([
     "compatibility",
     "created_at_ns",
@@ -16,7 +19,43 @@
     "snapshot_sha256",
     "updated_at_ns",
   ]);
+  const PREVIEW_KEYS = Object.freeze([
+    "absolute_expires_at",
+    "created_at",
+    "diagnostic_count",
+    "dirty",
+    "document_count",
+    "error_count",
+    "idle_expires_at",
+    "mutation_count",
+    "read_only",
+    "record_count",
+    "revision",
+    "snapshot_bytes",
+    "source_label",
+    "source_revision",
+    "undo_count",
+    "workspace_id",
+  ]);
+  const NODE_KEYS = Object.freeze([
+    "child_count",
+    "kind",
+    "name",
+    "node_id",
+    "operations",
+    "parent_node_id",
+  ]);
   const COMPATIBILITY = new Set(["sds100", "sds200", "shared"]);
+  const NODE_KINDS = new Set([
+    "favorites_list",
+    "conventional_system",
+    "trunk_system",
+    "conventional_department",
+    "trunk_department",
+    "trunk_site",
+    "conventional_channel",
+    "trunk_channel",
+  ]);
   const root = document.documentElement;
   const picker = document.querySelector("#favorites-profile-select");
   const count = document.querySelector("#favorites-profile-count");
@@ -25,6 +64,7 @@
   const selectionMessage = document.querySelector("#favorites-selection-message");
   const selectedName = document.querySelector("#favorites-selected-name");
   const selectedRevision = document.querySelector("#favorites-selected-revision");
+  const hierarchy = document.querySelector("#favorites-hierarchy");
   const metrics = Object.freeze({
     compatibility: document.querySelector("#favorites-metric-compatibility"),
     documents: document.querySelector("#favorites-metric-documents"),
@@ -32,9 +72,10 @@
     storage: document.querySelector("#favorites-metric-storage"),
   });
   let profiles = Object.freeze([]);
+  let selectionGeneration = 0;
 
-  function exactKeys(value) {
-    return Object.keys(value).sort().join("\u0000") === PROFILE_KEYS.join("\u0000");
+  function exactKeys(value, keys) {
+    return Object.keys(value).sort().join("\u0000") === keys.join("\u0000");
   }
 
   function positiveInteger(value) {
@@ -49,12 +90,25 @@
     return Number.isInteger(value) && value >= 0;
   }
 
+  function finiteNumber(value) {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0;
+  }
+
+  function opaqueIdentifier(value, minimum = 16) {
+    return typeof value === "string"
+      && value.length >= minimum
+      && value.length <= 128
+      && /^[A-Za-z0-9_-]+$/.test(value);
+  }
+
   function decodeProfile(value) {
-    if (value === null || typeof value !== "object" || Array.isArray(value) || !exactKeys(value)) {
+    if (value === null
+        || typeof value !== "object"
+        || Array.isArray(value)
+        || !exactKeys(value, PROFILE_KEYS)) {
       throw new Error("invalid profile summary");
     }
-    if (typeof value.profile_id !== "string"
-        || !/^[A-Za-z0-9_-]{24,128}$/.test(value.profile_id)
+    if (!opaqueIdentifier(value.profile_id, 24)
         || typeof value.name !== "string"
         || value.name.length < 1
         || value.name.length > 80
@@ -74,10 +128,61 @@
     return Object.freeze({...value});
   }
 
-  function status(element, state, text) {
+  function decodePreview(value, profile) {
+    if (value === null
+        || typeof value !== "object"
+        || Array.isArray(value)
+        || !exactKeys(value, PREVIEW_KEYS)
+        || !opaqueIdentifier(value.workspace_id, 24)
+        || value.source_label !== profile.profile_id
+        || value.source_revision !== profile.revision
+        || value.read_only !== true
+        || value.revision !== 0
+        || value.dirty !== false
+        || value.undo_count !== 0
+        || value.mutation_count !== 0
+        || !nonnegativeInteger(value.document_count)
+        || !nonnegativeInteger(value.record_count)
+        || !nonnegativeInteger(value.snapshot_bytes)
+        || !nonnegativeInteger(value.diagnostic_count)
+        || !nonnegativeInteger(value.error_count)
+        || !finiteNumber(value.created_at)
+        || !finiteNumber(value.idle_expires_at)
+        || !finiteNumber(value.absolute_expires_at)
+        || value.idle_expires_at > value.absolute_expires_at) {
+      throw new Error("invalid preview summary");
+    }
+    return Object.freeze({...value});
+  }
+
+  function decodeNode(value) {
+    if (value === null
+        || typeof value !== "object"
+        || Array.isArray(value)
+        || !exactKeys(value, NODE_KEYS)
+        || !opaqueIdentifier(value.node_id)
+        || (value.parent_node_id !== null && !opaqueIdentifier(value.parent_node_id))
+        || !NODE_KINDS.has(value.kind)
+        || (value.name !== null
+          && (typeof value.name !== "string" || value.name.length > 1024))
+        || !nonnegativeInteger(value.child_count)
+        || value.operations === null
+        || typeof value.operations !== "object"
+        || Array.isArray(value.operations)
+        || Object.keys(value.operations).sort().join("\u0000")
+          !== "delete\u0000duplicate\u0000rename"
+        || value.operations.rename !== false
+        || value.operations.duplicate !== false
+        || value.operations.delete !== false) {
+      throw new Error("invalid preview node");
+    }
+    return Object.freeze({...value, operations: Object.freeze({...value.operations})});
+  }
+
+  function status(element, state, value) {
     if (element === null) return;
     element.dataset.state = state;
-    element.textContent = text;
+    element.textContent = value;
   }
 
   function text(element, value) {
@@ -90,19 +195,84 @@
     return `${(value / (1024 * 1024)).toFixed(1)} MiB`;
   }
 
+  function replaceHierarchy(message) {
+    if (!(hierarchy instanceof HTMLElement)) return;
+    const item = document.createElement("li");
+    item.setAttribute("aria-disabled", "true");
+    const marker = document.createElement("span");
+    marker.setAttribute("aria-hidden", "true");
+    marker.textContent = "▹";
+    item.append(marker, document.createTextNode(message));
+    hierarchy.replaceChildren(item);
+  }
+
+  function nodeDepth(node, byId) {
+    let depth = 0;
+    let parent = node.parent_node_id;
+    const visited = new Set([node.node_id]);
+    while (parent !== null) {
+      if (visited.has(parent)) throw new Error("cyclic preview hierarchy");
+      visited.add(parent);
+      const parentNode = byId.get(parent);
+      if (parentNode === undefined) throw new Error("orphan preview hierarchy");
+      parent = parentNode.parent_node_id;
+      depth += 1;
+    }
+    return Math.min(depth, 3);
+  }
+
+  function renderHierarchy(nodes) {
+    if (!(hierarchy instanceof HTMLElement)) return;
+    const byId = new Map();
+    nodes.forEach((node) => {
+      if (byId.has(node.node_id)) throw new Error("duplicate preview node");
+      byId.set(node.node_id, node);
+    });
+    const items = nodes.map((node) => {
+      const item = document.createElement("li");
+      item.dataset.previewNode = "true";
+      item.dataset.depth = String(nodeDepth(node, byId));
+      const marker = document.createElement("span");
+      marker.setAttribute("aria-hidden", "true");
+      marker.textContent = node.child_count > 0 ? "▾" : "•";
+      const fallback = node.kind.replaceAll("_", " ");
+      item.append(marker, document.createTextNode(node.name ?? fallback));
+      return item;
+    });
+    hierarchy.replaceChildren(...items);
+  }
+
   function renderSelection(profile) {
-    root.dataset.workspaceState = "profile-summary";
-    status(selectionState, "clean", "Summary selected");
+    root.dataset.workspaceState = "preview-loading";
+    status(selectionState, "foundation", "Opening preview");
     text(selectedName, profile.name);
     text(selectedRevision, `Revision ${profile.revision}`);
     text(metrics.compatibility, profile.compatibility.toUpperCase());
     text(metrics.documents, String(profile.document_count));
     text(metrics.revision, `${profile.revision} of ${profile.revision_count}`);
     text(metrics.storage, formatBytes(profile.snapshot_bytes));
+    text(selectionMessage, "Opening the exact current revision as a bounded read-only preview.");
+    replaceHierarchy("Loading path-free hierarchy…");
+  }
+
+  function renderPreview(profile, preview, nodes) {
+    root.dataset.workspaceState = "preview-ready";
+    status(selectionState, "clean", "Preview ready");
+    text(selectedName, profile.name);
+    text(selectedRevision, `Revision ${preview.source_revision}`);
+    text(metrics.compatibility, profile.compatibility.toUpperCase());
+    text(metrics.documents, String(preview.document_count));
+    text(metrics.revision, `${preview.source_revision} of ${profile.revision_count}`);
+    text(metrics.storage, formatBytes(preview.snapshot_bytes));
+    text(
+      sourceState,
+      `${preview.record_count} path-free records are available in this read-only preview.`,
+    );
     text(
       selectionMessage,
-      "Current server-side metadata only. Exact Favorites bytes and editor actions remain unavailable.",
+      "Exact revision loaded. Profile editing, raw source bytes, target selection, and write execution remain unavailable.",
     );
+    renderHierarchy(nodes);
   }
 
   function renderEmpty() {
@@ -113,6 +283,7 @@
     Object.values(metrics).forEach((element) => text(element, "—"));
     text(sourceState, "No saved profiles are available on this server.");
     text(selectionMessage, "Create or import remains deliberately unavailable in this read-only slice.");
+    replaceHierarchy("No hierarchy available");
   }
 
   function renderFailure() {
@@ -121,6 +292,7 @@
     status(count, "unavailable", "—");
     text(sourceState, "Saved profiles are unavailable. Try again later.");
     text(selectionMessage, "No profile data was retained in this browser.");
+    replaceHierarchy("Hierarchy unavailable");
     if (picker instanceof HTMLSelectElement) {
       picker.replaceChildren();
       const option = document.createElement("option");
@@ -128,6 +300,87 @@
       picker.append(option);
       picker.disabled = true;
     }
+  }
+
+  function renderPreviewFailure(profile) {
+    root.dataset.workspaceState = "preview-unavailable";
+    status(selectionState, "unavailable", "Preview unavailable");
+    text(selectedName, profile.name);
+    text(selectedRevision, `Revision ${profile.revision}`);
+    text(sourceState, "The selected exact revision could not be opened. Refresh the profile list.");
+    text(selectionMessage, "No Favorites hierarchy or source data was retained in this browser.");
+    replaceHierarchy("Preview unavailable");
+  }
+
+  function decodeEnvelope(payload, expectedKey, protocol) {
+    if (payload === null
+        || typeof payload !== "object"
+        || Array.isArray(payload)
+        || Object.keys(payload).sort().join("\u0000")
+          !== `${expectedKey}\u0000protocol\u0000version`
+        || payload.protocol !== protocol
+        || payload.version !== 1) {
+      throw new Error("invalid response envelope");
+    }
+    return payload[expectedKey];
+  }
+
+  async function openPreview(profile, generation) {
+    try {
+      const response = await fetch(PREVIEW_ENDPOINT, {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "X-SDSCTL-Favorites-Preview": "1",
+        },
+        body: JSON.stringify({
+          profile_id: profile.profile_id,
+          profile_revision: profile.revision,
+        }),
+      });
+      if (response.status !== 201) throw new Error("preview request failed");
+      const preview = decodePreview(
+        decodeEnvelope(await response.json(), "preview", PREVIEW_PROTOCOL),
+        profile,
+      );
+      const nodesResponse = await fetch(
+        `${PREVIEW_ENDPOINT}/${preview.workspace_id}/revisions/${preview.revision}/nodes`,
+        {
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: {Accept: "application/json"},
+        },
+      );
+      if (!nodesResponse.ok) throw new Error("preview navigation failed");
+      const payload = await nodesResponse.json();
+      if (payload === null
+          || typeof payload !== "object"
+          || Array.isArray(payload)
+          || Object.keys(payload).sort().join("\u0000")
+            !== "nodes\u0000protocol\u0000revision\u0000version\u0000workspace_id"
+          || payload.protocol !== PREVIEW_PROTOCOL
+          || payload.version !== 1
+          || payload.workspace_id !== preview.workspace_id
+          || payload.revision !== preview.revision
+          || !Array.isArray(payload.nodes)
+          || payload.nodes.length > MAX_NODES) {
+        throw new Error("invalid preview navigation");
+      }
+      const nodes = Object.freeze(payload.nodes.map(decodeNode));
+      if (generation === selectionGeneration) renderPreview(profile, preview, nodes);
+    } catch {
+      if (generation === selectionGeneration) renderPreviewFailure(profile);
+    }
+  }
+
+  function selectProfile(profile) {
+    selectionGeneration += 1;
+    const generation = selectionGeneration;
+    renderSelection(profile);
+    void openPreview(profile, generation);
   }
 
   function renderProfiles(values) {
@@ -150,30 +403,23 @@
       picker.append(option);
     });
     picker.disabled = false;
-    text(sourceState, "Select a saved server-side profile to review its current summary.");
-    renderSelection(profiles[0]);
+    text(sourceState, "Select a saved server-side profile to open its exact read-only preview.");
+    selectProfile(profiles[0]);
   }
 
   async function loadProfiles() {
     try {
-      const response = await fetch(ENDPOINT, {
+      const response = await fetch(PROFILE_ENDPOINT, {
         cache: "no-store",
         credentials: "same-origin",
         headers: {Accept: "application/json"},
       });
       if (!response.ok) throw new Error("profile request failed");
-      const payload = await response.json();
-      if (payload === null
-          || typeof payload !== "object"
-          || Array.isArray(payload)
-          || Object.keys(payload).sort().join("\u0000") !== "profiles\u0000protocol\u0000version"
-          || payload.protocol !== PROTOCOL
-          || payload.version !== 1
-          || !Array.isArray(payload.profiles)
-          || payload.profiles.length > MAX_PROFILES) {
+      const values = decodeEnvelope(await response.json(), "profiles", PROFILE_PROTOCOL);
+      if (!Array.isArray(values) || values.length > MAX_PROFILES) {
         throw new Error("invalid profile response");
       }
-      renderProfiles(payload.profiles.map(decodeProfile));
+      renderProfiles(values.map(decodeProfile));
     } catch {
       renderFailure();
     }
@@ -183,7 +429,7 @@
     picker.addEventListener("change", () => {
       const index = Number(picker.value);
       if (Number.isSafeInteger(index) && index >= 0 && index < profiles.length) {
-        renderSelection(profiles[index]);
+        selectProfile(profiles[index]);
       }
     });
   }

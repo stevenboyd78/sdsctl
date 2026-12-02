@@ -1,4 +1,4 @@
-"""Authenticated read-only browser shell for Favorites profile summaries."""
+"""Authenticated browser shell for path-free, read-only Favorites previews."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def _asset(name: str, media_type: str) -> Response:
 
 
 def attach_favorites_profile_browser_routes(app: FastAPI) -> None:
-    """Attach a summary-only shell after operator admission is configured."""
+    """Attach the read-only preview shell after operator admission is configured."""
 
     @app.get(FAVORITES_PROFILE_BROWSER_PATH, include_in_schema=False)
     def favorites_profile_browser() -> HTMLResponse:
@@ -48,14 +48,17 @@ def attach_favorites_profile_browser_routes(app: FastAPI) -> None:
             headers=dict(_HEADERS),
         )
 
+    @app.get("/favorites-appearance.js", include_in_schema=False)
     @app.get("/assets/favorites-appearance.js", include_in_schema=False)
     def favorites_appearance_script() -> Response:
         return _asset("favorites-appearance.js", "application/javascript")
 
+    @app.get("/favorites-profiles.js", include_in_schema=False)
     @app.get("/assets/favorites-profiles.js", include_in_schema=False)
     def favorites_profiles_script() -> Response:
         return _asset("favorites-profiles.js", "application/javascript")
 
+    @app.get("/favorites-workspace.css", include_in_schema=False)
     @app.get("/assets/favorites-workspace.css", include_in_schema=False)
     def favorites_workspace_stylesheet() -> Response:
         return _asset("favorites-workspace.css", "text/css")

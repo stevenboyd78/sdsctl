@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from . import test_supplemental_recording_idle_launch as passive
+from ._supplemental_fixture_clock import read_fixture_clock
 
 m, resources, services = passive.m, passive.resources, passive.services
 (
@@ -221,7 +222,13 @@ def run(s, action, after=None):
 @pytest.fixture
 def phase(native, monkeypatch):
     native.patch = monkeypatch
-    native.original_clock_read = m.plans.clock.read
+    raw_clock_read = m.plans.clock.read
+
+    def sampled():
+        return read_fixture_clock(m.plans.clock, read=raw_clock_read)
+
+    monkeypatch.setattr(m.plans.clock, "read", sampled)
+    native.original_clock_read = sampled
     native.expired = False
     return native
 

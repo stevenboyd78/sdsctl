@@ -283,6 +283,10 @@ select:disabled {
   color: var(--muted);
   background: var(--surface-raised);
 }
+.tree li[data-depth="1"] { margin-inline-start: var(--space-3); }
+.tree li[data-depth="2"] { margin-inline-start: var(--space-5); }
+.tree li[data-depth="3"] { margin-inline-start: calc(var(--space-5) + var(--space-3)); }
+.tree li[data-preview-node="true"] { color: var(--text); }
 
 .metric-grid,
 .review-summary {

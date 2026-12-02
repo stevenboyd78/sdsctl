@@ -3,11 +3,11 @@
 The Favorites web workspace is an experimental server-side foundation for a
 future browser editor. It reuses the existing lossless Favorites parser,
 navigation model, in-memory editor, validation, exact write plan, and
-confirmation token. The editor workspace still has no HTTP route, browser UI,
+confirmation token. The mutable editor workspace still has no HTTP route,
 write executor, scanner discovery, or target selection. The separate durable
-profile store has an explicitly opt-in summary-only HTTP adapter and a separate
-route-free read-only workspace-preview adapter described below. Neither surface
-returns raw snapshots to a renderer.
+profile store has an explicitly opt-in summary adapter plus a bounded read-only
+profile-preview adapter consumed by the browser shell. Neither surface returns
+raw snapshots to a renderer.
 
 The first slice intentionally stops at exact-plan review. It is safe to use in
 tests and future server adapters with copied Favorites data, but it does not
@@ -49,15 +49,17 @@ closed. The adapter has no CLI or configuration wiring, so ordinary dashboard
 construction does not create the routes.
 
 The same opt-in also makes an authenticated `/favorites` shell and its three
-fixed same-origin assets available. The shell lists and selects only those
-summary objects and displays compatibility, document count, current/history
-revision numbers, and aggregate snapshot size. It does not fetch a snapshot or
-workspace, accept a mutation, store a profile or draft in browser storage, or
-enable its review and execution controls. Native display identities cannot
-load the shell or its assets. A strict no-store policy, same-origin resource
-policy, restrictive CSP and permissions policy apply to both the page and
-assets. When the store is not explicitly supplied, the page, assets, and
-summary API do not exist.
+fixed same-origin assets available. The shell lists path-free summaries and may
+open only the selected profile's exact current revision as one bounded,
+process-local read-only preview. It renders path-free hierarchy names and
+aggregate counts; every node advertises rename, duplicate and delete as false.
+It does not receive catalog bytes, HPD filenames or bytes, accept a mutation,
+store a profile or draft in browser storage, or enable its review and execution
+controls. Native display identities cannot load the shell, assets or preview
+routes. A strict no-store policy, same-origin resource policy, restrictive CSP
+and permissions policy apply to the page, assets and DTO responses. When the
+store is not explicitly supplied, the page, assets, summary API and preview API
+do not exist.
 
 The daemon-backed `sdsctl web` command can explicitly own this read-only
 surface with `--favorites-profile-directory /absolute/private/directory`.
@@ -77,7 +79,7 @@ logout/revocation, worker-admission, and explicit write-review boundaries.
 Profile persistence and summary visibility are not permission to mutate a
 scanner.
 
-### Route-free profile workspace previews
+### Read-only profile workspace previews
 
 `FavoritesProfileWorkspacePreviews` is the first internal bridge between a
 durable profile and the bounded process-local workspace model. A trusted
@@ -96,13 +98,29 @@ review calls for a read-only snapshot, including no-op undo or reset. Logout or
 revocation can discard every preview owned by that server-derived secret, and
 closing previews does not close the separately owned profile store.
 
-This bridge deliberately has no HTTP route or CLI wiring. It does not return
-catalog bytes, HPD filenames or bytes, accept filesystem paths, persist drafts,
-open scanners, discover local or remote USB devices, use FTP, review a write
-plan, or execute a write. A later HTTP adapter must still provide operator-only
-authentication, same-origin and CSRF enforcement for workspace creation,
-bounded worker admission, no-store DTO responses, and logout/revocation
-cleanup before the browser shell can consume it.
+The opt-in HTTP adapter exposes exactly three operations: same-origin creation
+of one exact-revision preview, retrieval of its path-free summary, and retrieval
+of its revision-bound path-free navigation nodes. Creation requires a JSON
+content type, an explicit same-origin Fetch Metadata value and a dedicated CSRF
+header. Request bodies, worker concurrency and worker admission wait are
+bounded. A new preview replaces the owner's previous preview instead of
+silently accumulating browser state. Every DTO response is no-store and
+same-origin, and no PUT, PATCH or DELETE route exists.
+
+Native HTTPS derives the owner only from the server-held operator-session
+digest and discards that owner's preview on explicit logout or observed session
+revocation. Home Assistant Ingress remains its existing single trusted peer
+boundary and receives one process-local owner secret that is never sent to the
+browser; opening another Ingress preview replaces the previous one. Idle and
+absolute expiry and application shutdown discard remaining previews. Neither
+admission mode returns its owner secret, and display-only identities remain
+denied.
+
+The bridge does not return catalog bytes, HPD filenames or bytes, accept
+filesystem paths, persist drafts, open scanners, discover local or remote USB
+devices, use FTP, review a write plan, or execute a write. A future mutation
+adapter must add a separate authorization and exact-review packet rather than
+expanding these read-only routes.
 
 ## Ownership and source selection
 
@@ -123,10 +141,12 @@ owner, malformed identifier, unknown workspace, expired workspace, or unknown
 source label produces the same unavailable result so callers do not gain an
 enumeration oracle.
 
-The owner secret must stay on the server. It must not be placed in JavaScript,
-URLs, browser storage, form fields, logs, or exported workspace data. A future
-HTTP adapter should derive it from the existing authenticated session context
-and discard that owner's workspaces on logout or revocation.
+The owner secret stays on the server. It is not placed in JavaScript, URLs,
+browser storage, form fields, logs, or exported workspace data. Native preview
+routes derive it from the existing authenticated session context and discard
+that owner's workspaces on logout or observed revocation. Trusted Ingress uses
+only its process-local shared admission secret and bounded replacement/expiry
+policy because the app receives no individual Home Assistant user identity.
 
 ## Bounded lifetime and capacity
 
@@ -246,7 +266,7 @@ and dark system settings, a live Auto transition, reduced-motion and
 forced-colors checks, and proof that no light background flashes before the
 chosen palette is applied.
 
-### Prepared route-free appearance shell
+### Connected read-only appearance shell
 
 The package now contains a deliberately unwired browser shell and an exact
 asset allowlist for the future editor. The blocking same-origin appearance
@@ -257,21 +277,20 @@ muted, selected, success, warning, error, disabled, and focus states across
 responsive one-, two-, and three-panel layouts, reduced motion, and forced
 colors.
 
-The shell contains no route, API request, session owner, source path, workspace
-identifier, draft, confirmation token, or execution control. Every workspace
-and plan action is disabled and the page identifies itself as a foundation-only
-preview. Packaging these assets does not make the editor reachable from the
-dashboard or authorize an HTTP adapter. Session-derived ownership, operator-only
-admission, logout/revocation cleanup, no-store DTO delivery, CSRF enforcement,
-and browser acceptance remain required before a route can expose the shell.
+The shell consumes only the summary and read-only preview routes described
+above. It validates exact protocol envelopes and field sets before rendering,
+uses safe DOM text nodes, retains no workspace identifier in browser storage,
+and keeps every mutation, review and execution action disabled. Path-free node
+names are the only Favorites content displayed. Packaging these assets does not
+make the mutable editor reachable or grant any scanner or filesystem authority.
 
-## Acceptance before browser integration
+## Acceptance before mutation integration
 
-Before a route or UI is added, retain focused proof for owner isolation,
-expiry, logout/revocation cleanup, capacity, collision handling, concurrent
-same-revision requests, stale-revision refusal, exact review binding, path and
-secret non-disclosure, and existing Favorites regression behavior. Browser
-acceptance must then cover CSRF/same-origin enforcement, operator-only
-authorization, keyboard and screen-reader behavior, responsive layouts,
-restart/logout loss of drafts, Light/Dark/Auto behavior without a first-paint
-flash, and explicit reviewed execution confirmation.
+The read-only slice retains focused proof for owner isolation, expiry,
+logout/revocation cleanup, capacity, stale-revision refusal, path and secret
+non-disclosure, CSRF/same-origin enforcement, operator-only authorization, safe
+DOM rendering and existing Favorites regression behavior. Before any mutation
+route or UI is added, extend that proof to collision handling, concurrent
+same-revision mutations, exact review binding, restart/logout loss of drafts,
+responsive keyboard and screen-reader behavior, Light/Dark/Auto behavior
+without a first-paint flash, and explicit reviewed execution confirmation.

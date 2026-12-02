@@ -523,6 +523,7 @@ class WebDashboardAuthenticationMiddleware:
         display_theme_paths: frozenset[str] = frozenset(),
         display_audio: bool = False,
         supplemental_demand: bool = False,
+        session_revoked: Callable[[bytes], None] | None = None,
     ) -> None:
         if not isinstance(authentication, WebDashboardAuthentication):
             raise TypeError("Web dashboard authentication middleware requires a valid policy.")
@@ -535,7 +536,10 @@ class WebDashboardAuthenticationMiddleware:
             self._display_paths |= _DISPLAY_AUDIO_READ_PATHS
         if type(supplemental_demand) is not bool:
             raise TypeError("Supplemental demand opt-in must be boolean.")
+        if session_revoked is not None and not callable(session_revoked):
+            raise TypeError("Session revocation callback must be callable or None.")
         self._supplemental_demand = supplemental_demand
+        self._session_revoked = session_revoked
 
     async def __call__(
         self,
@@ -608,8 +612,11 @@ class WebDashboardAuthenticationMiddleware:
                 WEB_DASHBOARD_DISPLAY_LOGIN_PATH if logout_lease.display_only
                 else WEB_DASHBOARD_LOGIN_PATH
             )
+            owner_secret = logout_lease.digest
             logout_lease.release()
             self._authentication.revoke_session(token)
+            if self._session_revoked is not None:
+                await asyncio.to_thread(self._session_revoked, owner_secret)
             logout_response = RedirectResponse(
                 logout_path,
                 status_code=303,
@@ -658,7 +665,9 @@ class WebDashboardAuthenticationMiddleware:
                 scope, receive, send,
             )
             return
-        scope.setdefault("state", {})["sdsctl_display_only"] = lease.display_only
+        state = scope.setdefault("state", {})
+        state["sdsctl_display_only"] = lease.display_only
+        state["sdsctl_favorites_preview_owner"] = lease.digest
         if path == WEB_DASHBOARD_SESSION_PATH and method == "GET":
             response = JSONResponse({
                 "display_only": lease.display_only,
@@ -697,6 +706,8 @@ class WebDashboardAuthenticationMiddleware:
             if app_task in done:
                 await app_task
                 return
+            if self._session_revoked is not None:
+                await asyncio.to_thread(self._session_revoked, lease.digest)
             app_task.cancel()
             await asyncio.gather(app_task, return_exceptions=True)
             if response_started and not response_complete:

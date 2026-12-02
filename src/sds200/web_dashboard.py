@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
 from functools import cache
@@ -37,6 +38,10 @@ from .daemon_waterfall_protocol import DaemonWaterfallRecord
 from .exceptions import DaemonRequestError, SDS200Error
 from .favorites_profile_browser import attach_favorites_profile_browser_routes
 from .favorites_profile_http import attach_favorites_profile_read_routes
+from .favorites_profile_preview_http import (
+    FAVORITES_PROFILE_PREVIEW_OWNER_STATE,
+    FavoritesProfilePreviewHTTP,
+)
 from .favorites_profile_store import FavoritesProfileStore
 from .front_panel_keys import FrontPanelKey
 from .home_assistant_app_advanced_ingress import (
@@ -433,8 +438,11 @@ _DaemonQuery: TypeAlias = Callable[
 class _HomeAssistantIngressMiddleware:
     "Restrict and frame-enable the explicit Home Assistant Ingress mode."
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, *, preview_owner_secret: bytes) -> None:
+        if not isinstance(preview_owner_secret, bytes) or len(preview_owner_secret) < 32:
+            raise TypeError("Home Assistant Ingress preview owner secret is invalid.")
         self._app = app
+        self._preview_owner_secret = preview_owner_secret
 
     async def __call__(
         self,
@@ -465,6 +473,10 @@ class _HomeAssistantIngressMiddleware:
             )
             await response(scope, receive, send)
             return
+
+        scope.setdefault("state", {})[
+            FAVORITES_PROFILE_PREVIEW_OWNER_STATE
+        ] = self._preview_owner_secret
 
         async def ingress_send(message: Message) -> None:
             if message["type"] == "http.response.start":
@@ -605,6 +617,11 @@ def create_web_dashboard_app(
         redoc_url=None,
         openapi_url="/api/v1/openapi.json",
     )
+    favorites_profile_previews = (
+        FavoritesProfilePreviewHTTP(favorites_profile_store)
+        if favorites_profile_store is not None
+        else None
+    )
     # Added first so authentication/Ingress middleware wraps this diagnostic.
     app.add_middleware(MimicRequestTimingMiddleware)
     if scanner_display_admin_ingress is not None and (
@@ -619,7 +636,10 @@ def create_web_dashboard_app(
         if browser_device_admin_ingress is not None:
             app.add_middleware(BrowserDeviceIngressMiddleware,
                                configuration=browser_device_admin_ingress)
-        app.add_middleware(_HomeAssistantIngressMiddleware)
+        app.add_middleware(
+            _HomeAssistantIngressMiddleware,
+            preview_owner_secret=secrets.token_bytes(32),
+        )
     if lan_authentication is not None:
         display_theme_paths = frozenset(
             "/" + asset.manifest.stylesheet_url for asset in web_theme_runtime.assets
@@ -631,18 +651,31 @@ def create_web_dashboard_app(
                                authentication=lan_authentication,
                                display_theme_paths=display_theme_paths,
                                display_audio=display_audio,
-                               supplemental_demand=supplemental_demand)
+                               supplemental_demand=supplemental_demand,
+                               session_revoked=(
+                                   favorites_profile_previews.discard_owner
+                                   if favorites_profile_previews is not None
+                                   else None
+                               ))
         else:
             app.add_middleware(WebDashboardAuthenticationMiddleware,
                                authentication=lan_authentication,
                                display_theme_paths=display_theme_paths,
                                display_audio=display_audio,
-                               supplemental_demand=supplemental_demand)
+                               supplemental_demand=supplemental_demand,
+                               session_revoked=(
+                                   favorites_profile_previews.discard_owner
+                                   if favorites_profile_previews is not None
+                                   else None
+                               ))
 
     if supplemental_delivery:
         attach_supplemental_routes(app, api_client_factory, demand=supplemental_demand)
     if favorites_profile_store is not None:
         attach_favorites_profile_read_routes(app, favorites_profile_store)
+        assert favorites_profile_previews is not None
+        favorites_profile_previews.attach(app)
+        app.router.add_event_handler("shutdown", favorites_profile_previews.close)
         attach_favorites_profile_browser_routes(app)
 
     @app.get(

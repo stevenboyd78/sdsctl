@@ -34,20 +34,22 @@ def test_shell_applies_appearance_before_styles_and_exposes_no_write_authority()
     source = _text("favorites-workspace.html")
 
     assert '<meta name="color-scheme" content="light dark">' in source
-    assert source.index('src="assets/favorites-appearance.js"') < source.index(
-        'href="assets/favorites-workspace.css"'
+    assert source.index('src="favorites-appearance.js"') < source.index(
+        'href="favorites-workspace.css"'
     )
     assert '<option value="auto">Auto</option>' in source
     assert '<option value="light">Light</option>' in source
     assert '<option value="dark">Dark</option>' in source
     assert 'body data-workspace-state="profiles-loading"' in source
-    assert 'src="assets/favorites-profiles.js" defer' in source
+    assert 'src="favorites-profiles.js" defer' in source
+    assert 'src="assets/' not in source
+    assert 'href="assets/' not in source
     assert 'src="/assets/' not in source
     assert 'href="/assets/' not in source
-    assert "editor workspaces remain disconnected" in source
-    assert "cannot expose Favorites bytes, contact a scanner, execute a write" in source
+    assert "Read-only profile previews" in source
+    assert "cannot contact a scanner, execute a write, or retain a draft" in source
     assert "Execution is deliberately absent" in source
-    assert "filesystem path, Favorites bytes, credential, or confirmation token" in source
+    assert "filesystem path, raw Favorites bytes, credential, or confirmation token" in source
     assert "disabled>Review exact plan</button>" in source
     assert "disabled>Discard workspace</button>" in source
     assert 'aria-labelledby="favorites-selected-name"' in source
@@ -60,17 +62,22 @@ def test_shell_applies_appearance_before_styles_and_exposes_no_write_authority()
 def test_profile_runtime_is_same_origin_read_only_and_uses_safe_dom_updates() -> None:
     source = _text("favorites-profiles.js")
 
-    assert 'ENDPOINT = "api/v1/favorites/profiles"' in source
+    assert 'PROFILE_ENDPOINT = "api/v1/favorites/profiles"' in source
+    assert 'PREVIEW_ENDPOINT = "api/v1/favorites/profile-previews"' in source
     assert 'credentials: "same-origin"' in source
     assert 'cache: "no-store"' in source
-    assert "fetch(ENDPOINT" in source
+    assert "fetch(PROFILE_ENDPOINT" in source
+    assert "fetch(PREVIEW_ENDPOINT" in source
+    assert 'method: "POST"' in source
+    assert '"X-SDSCTL-Favorites-Preview": "1"' in source
+    assert "profile_revision: profile.revision" in source
     assert "textContent" in source
     assert "innerHTML" not in source
     assert "localStorage" not in source
     assert "sessionStorage" not in source
     assert "WebSocket" not in source
     assert "EventSource" not in source
-    for mutation in ("POST", "PUT", "PATCH", "DELETE"):
+    for mutation in ("PUT", "PATCH", "DELETE"):
         assert mutation not in source
 
 
@@ -89,11 +96,13 @@ class FakeElement {{
     this.value = "";
   }}
   addEventListener(name, callback) {{ this.listeners[name] = callback; }}
-  append(child) {{ this.children.push(child); }}
-  replaceChildren() {{ this.children = []; }}
+  append(...children) {{ this.children.push(...children); }}
+  replaceChildren(...children) {{ this.children = [...children]; }}
+  setAttribute() {{}}
 }}
 class FakeSelect extends FakeElement {{}}
 global.HTMLSelectElement = FakeSelect;
+global.HTMLElement = FakeElement;
 const picker = new FakeSelect();
 const nodes = {{
   "favorites-profile-select": picker,
@@ -103,6 +112,7 @@ const nodes = {{
   "favorites-selection-message": new FakeElement(),
   "favorites-selected-name": new FakeElement(),
   "favorites-selected-revision": new FakeElement(),
+  "favorites-hierarchy": new FakeElement(),
   "favorites-metric-compatibility": new FakeElement(),
   "favorites-metric-documents": new FakeElement(),
   "favorites-metric-revision": new FakeElement(),
@@ -112,6 +122,7 @@ global.document = {{
   documentElement: {{dataset: {{}}}},
   querySelector: (selector) => nodes[selector.slice(1)] ?? null,
   createElement: () => new FakeElement(),
+  createTextNode: (value) => value,
 }};
 const profile = (id, name, compatibility, revision) => ({{
   profile_id: id,
@@ -125,26 +136,74 @@ const profile = (id, name, compatibility, revision) => ({{
   created_at_ns: 1795806760892377000,
   updated_at_ns: 1795806760892378000,
 }});
-let request = null;
+const requests = [];
 global.fetch = async (url, options) => {{
-  request = {{url, options}};
-  return {{
-    ok: true,
-    json: async () => ({{
-      protocol: "sdsctl.favorites-profiles",
-      version: 1,
+  requests.push({{url, options}});
+  if (url === "api/v1/favorites/profiles") return {{
+    ok: true, status: 200, json: async () => ({{
+      protocol: "sdsctl.favorites-profiles", version: 1,
       profiles: [
         profile("profile_identifier_000001", "Portable", "sds100", 1),
         profile("profile_identifier_000002", "Base", "sds200", 2),
       ],
     }}),
   }};
+  if (url === "api/v1/favorites/profile-previews") {{
+    const selected = JSON.parse(options.body);
+    return {{ok: true, status: 201, json: async () => ({{
+      protocol: "sdsctl.favorites-profile-preview", version: 1,
+      preview: {{
+        workspace_id: `workspace_preview_identifier_00000${{selected.profile_revision}}`,
+        source_label: selected.profile_id,
+        source_revision: selected.profile_revision,
+        read_only: true,
+        revision: 0,
+        dirty: false,
+        undo_count: 0,
+        mutation_count: 0,
+        document_count: selected.profile_revision + 1,
+        record_count: 4,
+        snapshot_bytes: selected.profile_revision * 2048,
+        diagnostic_count: 0,
+        error_count: 0,
+        created_at: 1,
+        idle_expires_at: 2,
+        absolute_expires_at: 3,
+      }},
+    }})}};
+  }}
+  if (url.includes("/revisions/0/nodes")) return {{
+    ok: true, status: 200, json: async () => ({{
+      protocol: "sdsctl.favorites-profile-preview", version: 1,
+      workspace_id: url.split("/")[4], revision: 0,
+      nodes: [{{
+        node_id: "node_identifier_000000000001",
+        parent_node_id: null,
+        kind: "favorites_list",
+        name: "Portable Favorites",
+        child_count: 1,
+        operations: {{rename: false, duplicate: false, delete: false}},
+      }}, {{
+        node_id: "node_identifier_000000000002",
+        parent_node_id: "node_identifier_000000000001",
+        kind: "conventional_channel",
+        name: "Dispatch",
+        child_count: 0,
+        operations: {{rename: false, duplicate: false, delete: false}},
+      }}],
+    }}),
+  }};
+  throw new Error("unexpected endpoint");
 }};
 eval(source);
-setImmediate(() => {{
-  if (request.url !== "api/v1/favorites/profiles") throw new Error("endpoint");
-  if (request.options.credentials !== "same-origin") throw new Error("credentials");
-  if (request.options.cache !== "no-store") throw new Error("cache");
+setTimeout(() => {{
+  if (requests[0].url !== "api/v1/favorites/profiles") throw new Error("endpoint");
+  if (requests[0].options.credentials !== "same-origin") throw new Error("credentials");
+  if (requests[0].options.cache !== "no-store") throw new Error("cache");
+  if (requests[1].options.method !== "POST") throw new Error("preview method");
+  if (requests[1].options.headers["X-SDSCTL-Favorites-Preview"] !== "1") {{
+    throw new Error("csrf header");
+  }}
   if (picker.disabled || picker.children.length !== 2) throw new Error("picker");
   if (nodes["favorites-profile-count"].textContent !== "2") throw new Error("count");
   if (Number.isSafeInteger(1795806760892377000)) throw new Error("timestamp fixture");
@@ -152,14 +211,20 @@ setImmediate(() => {{
   if (nodes["favorites-metric-compatibility"].textContent !== "SDS100") {{
     throw new Error("compatibility");
   }}
+  if (document.documentElement.dataset.workspaceState !== "preview-ready") throw new Error("state");
+  if (nodes["favorites-hierarchy"].children.length !== 2) throw new Error("hierarchy");
   picker.value = "1";
   picker.listeners.change();
-  if (nodes["favorites-selected-name"].textContent !== "Base") throw new Error("second");
-  if (nodes["favorites-metric-revision"].textContent !== "2 of 2") throw new Error("revision");
-  if (document.documentElement.dataset.workspaceState !== "profile-summary") {{
-    throw new Error("state");
-  }}
-}});
+  setTimeout(() => {{
+    if (nodes["favorites-selected-name"].textContent !== "Base") throw new Error("second");
+    if (nodes["favorites-metric-revision"].textContent !== "2 of 2") {{
+      throw new Error("revision");
+    }}
+    if (document.documentElement.dataset.workspaceState !== "preview-ready") {{
+      throw new Error("second state");
+    }}
+  }}, 0);
+}}, 0);
 """
     subprocess.run(
         ["node", "--input-type=commonjs", "--eval", harness],

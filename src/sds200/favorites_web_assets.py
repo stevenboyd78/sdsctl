@@ -1,4 +1,4 @@
-"""Packaged, route-free assets for the future Favorites browser workspace."""
+"""Packaged assets for the bounded read-only Favorites browser preview."""
 
 from __future__ import annotations
 

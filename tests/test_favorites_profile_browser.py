@@ -68,6 +68,7 @@ def test_browser_shell_is_opt_in_operator_only_and_strictly_read_only(
     with TestClient(create_web_dashboard_app(lambda: None)) as client:
         assert client.get(FAVORITES_PROFILE_BROWSER_PATH).status_code == 404
         assert client.get("/assets/favorites-profiles.js").status_code == 404
+        assert client.get("/favorites-profiles.js").status_code == 404
 
     app = create_web_dashboard_app(
         lambda: None,
@@ -78,15 +79,26 @@ def test_browser_shell_is_opt_in_operator_only_and_strictly_read_only(
         assert client.get(FAVORITES_PROFILE_BROWSER_PATH).status_code == 401
         _login(client)
         page = client.get(FAVORITES_PROFILE_BROWSER_PATH)
-        appearance = client.get("/assets/favorites-appearance.js")
-        profiles = client.get("/assets/favorites-profiles.js")
-        stylesheet = client.get("/assets/favorites-workspace.css")
+        appearance = client.get("/favorites-appearance.js")
+        profiles = client.get("/favorites-profiles.js")
+        stylesheet = client.get("/favorites-workspace.css")
+        legacy_appearance = client.get("/assets/favorites-appearance.js")
+        legacy_profiles = client.get("/assets/favorites-profiles.js")
+        legacy_stylesheet = client.get("/assets/favorites-workspace.css")
 
     assert page.status_code == 200
     assert "Favorites profiles" in page.text
     assert "Review exact plan" in page.text
     assert "disabled" in page.text
-    for response in (page, appearance, profiles, stylesheet):
+    for response in (
+        page,
+        appearance,
+        profiles,
+        stylesheet,
+        legacy_appearance,
+        legacy_profiles,
+        legacy_stylesheet,
+    ):
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["x-content-type-options"] == "nosniff"
@@ -101,10 +113,14 @@ def test_browser_shell_is_opt_in_operator_only_and_strictly_read_only(
         for route in app.routes
         for method in (route.methods or set())
         if route.path == FAVORITES_PROFILE_BROWSER_PATH
+        or route.path.startswith("/favorites-")
         or route.path.startswith("/assets/favorites-")
     }
     assert routes == {
         (FAVORITES_PROFILE_BROWSER_PATH, "GET"),
+        ("/favorites-appearance.js", "GET"),
+        ("/favorites-profiles.js", "GET"),
+        ("/favorites-workspace.css", "GET"),
         ("/assets/favorites-appearance.js", "GET"),
         ("/assets/favorites-profiles.js", "GET"),
         ("/assets/favorites-workspace.css", "GET"),
@@ -122,11 +138,13 @@ def test_display_identity_cannot_read_browser_shell_or_assets(
     with TestClient(app, base_url=ORIGIN) as client:
         _login(client, display=True)
         page = client.get(FAVORITES_PROFILE_BROWSER_PATH)
-        script = client.get("/assets/favorites-profiles.js")
+        script = client.get("/favorites-profiles.js")
+        legacy_script = client.get("/assets/favorites-profiles.js")
 
-    assert page.status_code == script.status_code == 403
+    assert page.status_code == script.status_code == legacy_script.status_code == 403
     assert "Favorites profiles" not in page.text
     assert "/api/v1/favorites/profiles" not in script.text
+    assert "/api/v1/favorites/profiles" not in legacy_script.text
 
 
 def test_home_assistant_ingress_admits_only_trusted_peer(

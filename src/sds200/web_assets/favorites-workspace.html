@@ -7,9 +7,9 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f3f6fa">
   <title>Favorites profiles</title>
-  <script src="assets/favorites-appearance.js"></script>
-  <link rel="stylesheet" href="assets/favorites-workspace.css">
-  <script src="assets/favorites-profiles.js" defer></script>
+  <script src="favorites-appearance.js"></script>
+  <link rel="stylesheet" href="favorites-workspace.css">
+  <script src="favorites-profiles.js" defer></script>
 </head>
 <body data-workspace-state="profiles-loading">
   <a class="skip-link" href="#favorites-main">Skip to workspace</a>
@@ -38,8 +38,8 @@
   <div class="safety-banner" role="status" aria-live="polite">
     <span class="safety-icon" aria-hidden="true">i</span>
     <div>
-      <strong>Profile summaries only — editor workspaces remain disconnected.</strong>
-      <span>This surface cannot expose Favorites bytes, contact a scanner, execute a write, or retain a draft.</span>
+      <strong>Read-only profile previews — every write path remains disconnected.</strong>
+      <span>This surface can show path-free Favorites hierarchy names, but cannot contact a scanner, execute a write, or retain a draft.</span>
     </div>
   </div>
 
@@ -69,10 +69,8 @@
           <h3 id="navigation-heading">Hierarchy</h3>
           <span id="favorites-selected-revision">Revision —</span>
         </div>
-        <ul class="tree" aria-label="Favorites hierarchy">
-          <li aria-disabled="true"><span aria-hidden="true">▹</span> System</li>
-          <li aria-disabled="true"><span aria-hidden="true">▹</span> Department</li>
-          <li aria-disabled="true"><span aria-hidden="true">▹</span> Channel</li>
+        <ul id="favorites-hierarchy" class="tree" aria-label="Favorites hierarchy">
+          <li aria-disabled="true"><span aria-hidden="true">▹</span> Waiting for preview</li>
         </ul>
       </nav>
     </aside>
@@ -98,7 +96,7 @@
       <div id="favorites-selection-message" class="empty-state editor-empty" role="status" aria-live="polite">
         <span class="empty-icon" aria-hidden="true">⌁</span>
         <h3>Waiting for a saved profile</h3>
-        <p>Editor workspaces, exact source data, and mutations remain unavailable.</p>
+        <p>A bounded read-only preview will show path-free hierarchy names. Editing and exact source bytes remain unavailable.</p>
       </div>
     </section>
 
@@ -131,7 +129,7 @@
   </main>
 
   <footer>
-    <p>Server-side summaries only. No autosave, browser draft, filesystem path, Favorites bytes, credential, or confirmation token is stored here.</p>
+    <p>Server-side read-only previews only. No autosave, browser draft, filesystem path, raw Favorites bytes, credential, or confirmation token is stored here.</p>
   </footer>
 </body>
 </html>
