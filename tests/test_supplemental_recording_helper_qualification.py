@@ -21,6 +21,7 @@ import pytest
 from . import test_supplemental_recording_helper_environment as env
 from . import test_supplemental_recording_host_launch as launch
 from . import test_supplemental_recording_timezone_runtime as zones
+from ._supplemental_fixture_clock import compressed_scheduler_time, read_fixture_clock
 
 m = launch.m
 layout, image_umask, supervised = zones.layout, zones.image_umask, zones.supervised
@@ -88,7 +89,7 @@ def helper(supervised, image, configured, monkeypatch, request):
         for name in names:
             (root / name).write_bytes(b"raise RuntimeError('PRIVATE-NEVER-IMPORT')\n")
             (root / name).chmod(0o644)
-    clock = m.plans.clock.read()
+    clock = read_fixture_clock(m.plans.clock)
     issued = clock.boottime_ns / m.plans.clock.NS
     value = copy.deepcopy(supplied["plan"]) if supplied else launch.plans.value()
     value.update(
@@ -802,7 +803,7 @@ def test_after_read_changes_are_not_adopted(helper, monkeypatch, fault):
 )
 @pytest.mark.parametrize("when", [1, 2])
 def test_every_confinement_mutation_refuses_even_with_new_configuration_pin(
-    helper, key, value, when
+    helper, monkeypatch, key, value, when
 ):
     # Validate the policy itself, not only the complete independent fingerprint.
     changed = copy.deepcopy(helper.container)
@@ -814,7 +815,14 @@ def test_every_confinement_mutation_refuses_even_with_new_configuration_pin(
     )
     helper.when = when
     helper.fault = lambda c: c["HostConfig"].update({key: value})
-    denied(obj)
+    raw_clock_read = m.plans.clock.read
+    with compressed_scheduler_time(monkeypatch), monkeypatch.context() as patch:
+        patch.setattr(
+            m.plans.clock,
+            "read",
+            lambda: read_fixture_clock(m.plans.clock, read=raw_clock_read),
+        )
+        denied(obj)
     assert helper.reads == when
     assert helper.witness.fd >= 0
 
