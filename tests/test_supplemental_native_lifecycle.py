@@ -84,8 +84,8 @@ class LoopbackScanner:
                 self.changed.wait(remaining)
 
     @contextmanager
-    def hold(self, command):
-        gate = SimpleNamespace(entered=Event(), release=Event())
+    def hold(self, command, *, on_enter=None):
+        gate = SimpleNamespace(entered=Event(), release=Event(), on_enter=on_enter)
         with self.lock:
             assert command not in self.gates
             self.gates[command] = gate
@@ -130,7 +130,11 @@ class LoopbackScanner:
                         self.reply(command, target)
                     else:
                         self.pending.append((command, target, gate))
-                        gate.entered.set()
+                        try:
+                            if gate.on_enter is not None:
+                                gate.on_enter(gate)
+                        finally:
+                            gate.entered.set()
                 for item in list(self.pending):
                     command, target, gate = item
                     if gate.release.is_set():
