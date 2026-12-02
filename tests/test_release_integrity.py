@@ -55,8 +55,8 @@ APPROVED_ACTIONS = {
         "docker/setup-buildx-action v4.4.1",
     ),
     "docker/login-action": (
-        "81c6f93d4bc991e510b342a00b419b3bb4efc5c6",
-        "docker/login-action v4.7.0",
+        "8aa5831fb8d48d8f76594c7ddde61ae58019f550",
+        "docker/login-action v4.8.0",
     ),
     "docker/build-push-action": (
         "c3c9e263c25d99ce0380d002d59b67737d91b0dc",
