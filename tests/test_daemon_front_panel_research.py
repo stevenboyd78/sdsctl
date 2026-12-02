@@ -7,6 +7,7 @@ from dataclasses import asdict
 
 import pytest
 
+import sds200.daemon_front_panel_research as front_panel_research_module
 from sds200 import AudioFanoutSession, AudioStream, DaemonRuntime, PcmSinkRouter
 from sds200.commands import PressFrontPanelKey
 from sds200.daemon_api import DaemonReadOnlyApi
@@ -222,10 +223,13 @@ def test_identity_mismatch_refuses_before_gsi_or_key(
     ],
 )
 def test_context_mismatch_or_overlay_refuses_before_key(
-    scanner: Scanner, bad_frame: ScannerInfo
+    scanner: Scanner, bad_frame: ScannerInfo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Context qualification is not a deadline test. Keep a shared-runner pause
+    # from converting an otherwise-instantaneous fake preflight into a timeout.
+    monkeypatch.setattr(front_panel_research_module, "monotonic", lambda: 100.0)
     scanner.frames[1] = bad_frame
-    result = attempt().run(scanner, operator_ready=True, timeout=0.5)
+    result = attempt().run(scanner, operator_ready=True, timeout=0.1)
     assert result.status is FrontPanelResearchStatus.NOT_STARTED
     assert result.failure == "refused" and scanner.commands == []
 
