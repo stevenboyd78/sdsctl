@@ -17,6 +17,8 @@ from .fakes import FakeDatagramSocket, FakeDatagramSocketFactory, FakeTransport
 from .test_clock_reads import CAPTURED_FIELDS
 from .test_daemon_display_read_research import FIRMWARE, STATES
 
+TRANSPORT_TEST_TIMEOUT = 1.0
+
 
 class ReplySocket(FakeDatagramSocket):
     def __init__(self, *, timeout=False, initial_psi=True):
@@ -97,7 +99,10 @@ def test_one_selected_get_uses_only_existing_udp_socket_and_never_retries(kind, 
     with radio:
         assert socket.receive_started.wait(timeout=1)
         probe = DisplayReadResearchAttempt(DisplayReadResearchPolicy(FIRMWARE, kind))
-        result = probe.run(radio, operator_ready=True, timeout=0.15)
+        # This test qualifies socket ownership and wire ordering, not a 150 ms
+        # scheduler deadline. Leave room for the real receiver thread to run on
+        # loaded CI hosts; each individual command remains capped by production.
+        result = probe.run(radio, operator_ready=True, timeout=TRANSPORT_TEST_TIMEOUT)
         assert result.status == ("read_unconfirmed" if timeout else "reply_and_psi_observed")
         assert result.response_validated is not timeout
         assert result.read_reserved
@@ -118,7 +123,7 @@ def test_pre_read_expiry_and_selected_timeout_without_periodic_psi_are_distinct(
         probe = DisplayReadResearchAttempt(
             DisplayReadResearchPolicy(FIRMWARE, DisplayReadKind.FAVORITES)
         )
-        result = probe.run(radio, operator_ready=True, timeout=0.15)
+        result = probe.run(radio, operator_ready=True, timeout=TRANSPORT_TEST_TIMEOUT)
         assert result.status == ("read_unconfirmed" if initial_psi else "not_started")
         assert result.read_reserved is initial_psi
         assert not result.response_validated and result.failure == "timeout"
@@ -153,7 +158,7 @@ def test_captured_clock_reply_replays_through_real_decoder_on_one_fake_socket():
         probe = DisplayReadResearchAttempt(
             DisplayReadResearchPolicy(FIRMWARE, DisplayReadKind.CLOCK)
         )
-        result = probe.run(radio, operator_ready=True, timeout=0.15)
+        result = probe.run(radio, operator_ready=True, timeout=TRANSPORT_TEST_TIMEOUT)
         assert result.status == "reply_and_psi_observed"
         assert result.sample["scanner_local_time"] == "2026-09-17T03:38:10"
         assert result.sample["timezone_known"] is False
