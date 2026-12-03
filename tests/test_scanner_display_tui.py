@@ -446,6 +446,27 @@ def test_actual_tui_clears_stale_values_and_marks_profile_refresh(packets):
                 await pilot.press("m")
                 await pilot.pause(0.3)
                 screen = app.screen
+
+                async def wait_for_render(expected):
+                    keys = (
+                        "status",
+                        "profile_status",
+                        "profile_refresh_pending",
+                        "sequence",
+                    )
+                    target = expected["frames"]["preferred"]
+                    deadline = monotonic() + 3
+                    while True:
+                        packet, _ = app._mimic_reader.view()
+                        if packet is not None:
+                            frame = packet["frames"]["preferred"]
+                            if screen._rendered_packet is packet and all(
+                                frame[key] == target[key] for key in keys
+                            ):
+                                return
+                        assert monotonic() < deadline, "TUI did not render selected scenario"
+                        await pilot.pause(0.05)
+
                 for index, scenario in enumerate(
                     (
                         "stale",
@@ -457,7 +478,7 @@ def test_actual_tui_clears_stale_values_and_marks_profile_refresh(packets):
                     )
                 ):
                     selected[0] = sample(scenario, 101 + index)
-                    await pilot.pause(0.5)
+                    await wait_for_render(selected[0])
                     grid = _plain(screen.query_one("#mimic-grid", Static))
                     health = _plain(screen.query_one("#mimic-health", Static))
                     if scenario in ("stale", "connection_lost", "reconnecting"):
