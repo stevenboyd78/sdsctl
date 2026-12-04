@@ -82,7 +82,8 @@ def test_profile_runtime_is_same_origin_read_only_and_uses_safe_dom_updates() ->
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
-def test_profile_runtime_loads_and_selects_validated_summaries() -> None:
+@pytest.mark.parametrize("obsolete_status", [201, 409])
+def test_profile_runtime_loads_and_keeps_the_latest_selection(obsolete_status: int) -> None:
     source = _text("favorites-profiles.js")
     harness = f"""
 const source = {source!r};
@@ -137,6 +138,8 @@ const profile = (id, name, compatibility, revision) => ({{
   updated_at_ns: 1795806760892378000,
 }});
 const requests = [];
+let settleObsoletePreview;
+const obsoletePreview = new Promise((resolve) => {{ settleObsoletePreview = resolve; }});
 global.fetch = async (url, options) => {{
   requests.push({{url, options}});
   if (url === "api/v1/favorites/profiles") return {{
@@ -145,11 +148,16 @@ global.fetch = async (url, options) => {{
       profiles: [
         profile("profile_identifier_000001", "Portable", "sds100", 1),
         profile("profile_identifier_000002", "Base", "sds200", 2),
+        profile("profile_identifier_000003", "Travel", "shared", 3),
       ],
     }}),
   }};
   if (url === "api/v1/favorites/profile-previews") {{
     const selected = JSON.parse(options.body);
+    if (selected.profile_revision === 2) {{
+      await obsoletePreview;
+      if ({obsolete_status} !== 201) return {{ok: false, status: {obsolete_status}}};
+    }}
     return {{ok: true, status: 201, json: async () => ({{
       protocol: "sdsctl.favorites-profile-preview", version: 1,
       preview: {{
@@ -196,7 +204,17 @@ global.fetch = async (url, options) => {{
   throw new Error("unexpected endpoint");
 }};
 eval(source);
-setTimeout(() => {{
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+const choose = (value) => {{
+  picker.value = value;
+  picker.listeners.change();
+}};
+const previewRevisions = () => requests
+  .filter((request) => request.options.method === "POST")
+  .map((request) => JSON.parse(request.options.body).profile_revision);
+
+async function verify() {{
+  await nextTurn();
   if (requests[0].url !== "api/v1/favorites/profiles") throw new Error("endpoint");
   if (requests[0].options.credentials !== "same-origin") throw new Error("credentials");
   if (requests[0].options.cache !== "no-store") throw new Error("cache");
@@ -204,8 +222,8 @@ setTimeout(() => {{
   if (requests[1].options.headers["X-SDSCTL-Favorites-Preview"] !== "1") {{
     throw new Error("csrf header");
   }}
-  if (picker.disabled || picker.children.length !== 2) throw new Error("picker");
-  if (nodes["favorites-profile-count"].textContent !== "2") throw new Error("count");
+  if (picker.disabled || picker.children.length !== 3) throw new Error("picker");
+  if (nodes["favorites-profile-count"].textContent !== "3") throw new Error("count");
   if (Number.isSafeInteger(1795806760892377000)) throw new Error("timestamp fixture");
   if (nodes["favorites-selected-name"].textContent !== "Portable") throw new Error("first");
   if (nodes["favorites-metric-compatibility"].textContent !== "SDS100") {{
@@ -213,25 +231,42 @@ setTimeout(() => {{
   }}
   if (document.documentElement.dataset.workspaceState !== "preview-ready") throw new Error("state");
   if (nodes["favorites-hierarchy"].children.length !== 2) throw new Error("hierarchy");
-  picker.value = "1";
-  picker.listeners.change();
-  setTimeout(() => {{
-    if (nodes["favorites-selected-name"].textContent !== "Base") throw new Error("second");
-    if (nodes["favorites-metric-revision"].textContent !== "2 of 2") {{
-      throw new Error("revision");
-    }}
-    if (document.documentElement.dataset.workspaceState !== "preview-ready") {{
-      throw new Error("second state");
-    }}
-  }}, 0);
-}}, 0);
+  choose("1");
+  await nextTurn();
+  choose("0");
+  choose("2");
+  await nextTurn();
+  if (previewRevisions().join() !== "1,2") throw new Error("overlapping preview creation");
+  if (nodes["favorites-selected-name"].textContent !== "Travel") throw new Error("queued name");
+  if (document.documentElement.dataset.workspaceState !== "preview-loading") {{
+    throw new Error("queued state");
+  }}
+  settleObsoletePreview();
+  await nextTurn();
+  if (previewRevisions().join() !== "1,2,3") throw new Error("superseded selection was sent");
+  const navigation = requests.filter((request) => request.url.endsWith("/nodes"));
+  if (navigation.length !== 2
+      || !navigation[1].url.includes("workspace_preview_identifier_000003")) {{
+    throw new Error("stale hierarchy requested");
+  }}
+  if (nodes["favorites-selected-name"].textContent !== "Travel") throw new Error("latest name");
+  if (nodes["favorites-metric-revision"].textContent !== "3 of 3") throw new Error("revision");
+  if (document.documentElement.dataset.workspaceState !== "preview-ready") {{
+    throw new Error("latest state");
+  }}
+}}
+verify().catch((error) => {{
+  console.error(error.message);
+  process.exitCode = 1;
+}});
 """
-    subprocess.run(
+    result = subprocess.run(
         ["node", "--input-type=commonjs", "--eval", harness],
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
     )
+    assert result.returncode == 0, result.stderr
 
 
 def test_styles_use_semantic_light_dark_and_accessibility_contracts() -> None:

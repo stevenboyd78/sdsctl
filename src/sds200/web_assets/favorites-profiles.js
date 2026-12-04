@@ -73,6 +73,8 @@
   });
   let profiles = Object.freeze([]);
   let selectionGeneration = 0;
+  let pendingSelection = null;
+  let previewInProgress = false;
 
   function exactKeys(value, keys) {
     return Object.keys(value).sort().join("\u0000") === keys.join("\u0000");
@@ -346,6 +348,7 @@
         decodeEnvelope(await response.json(), "preview", PREVIEW_PROTOCOL),
         profile,
       );
+      if (generation !== selectionGeneration) return;
       const nodesResponse = await fetch(
         `${PREVIEW_ENDPOINT}/${preview.workspace_id}/revisions/${preview.revision}/nodes`,
         {
@@ -376,11 +379,25 @@
     }
   }
 
+  async function openPendingPreviews() {
+    // Each creation replaces the owner's previous preview on the server.
+    previewInProgress = true;
+    try {
+      while (pendingSelection !== null) {
+        const {profile, generation} = pendingSelection;
+        pendingSelection = null;
+        await openPreview(profile, generation);
+      }
+    } finally {
+      previewInProgress = false;
+    }
+  }
+
   function selectProfile(profile) {
     selectionGeneration += 1;
-    const generation = selectionGeneration;
+    pendingSelection = {profile, generation: selectionGeneration};
     renderSelection(profile);
-    void openPreview(profile, generation);
+    if (!previewInProgress) void openPendingPreviews();
   }
 
   function renderProfiles(values) {

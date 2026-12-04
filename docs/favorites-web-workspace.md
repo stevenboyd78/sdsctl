@@ -104,8 +104,10 @@ of its revision-bound path-free navigation nodes. Creation requires a JSON
 content type, an explicit same-origin Fetch Metadata value and a dedicated CSRF
 header. Request bodies, worker concurrency and worker admission wait are
 bounded. A new preview replaces the owner's previous preview instead of
-silently accumulating browser state. Every DTO response is no-store and
-same-origin, and no PUT, PATCH or DELETE route exists.
+silently accumulating browser state. The browser opens one preview at a time
+and keeps the latest pending selection when a user switches profiles quickly.
+Only the current selection can render hierarchy data. Every DTO response is
+no-store and same-origin, and no PUT, PATCH or DELETE route exists.
 
 Native HTTPS derives the owner only from the server-held operator-session
 digest and discards that owner's preview on explicit logout or observed session
