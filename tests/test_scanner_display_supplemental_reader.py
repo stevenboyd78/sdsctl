@@ -24,6 +24,7 @@ from sds200.scanner_display_tui import MimicRuntimeScreen, render_mimic_terminal
 from sds200.tui import ScannerIdentity, ScannerTuiApp
 
 from .test_daemon_display_frames import configured as configured
+from .test_daemon_display_frames import texts
 from .test_daemon_quick_key_worker import scan
 from .test_daemon_supplemental_reads import engine as engine
 from .test_daemon_supplemental_reads import wires
@@ -79,7 +80,8 @@ def test_immutable_projection_expires_independently_without_new_packet(bundle, c
     submit(reader, bundle, started=10, now=10)
     first = reader.view()[0]
     assert "21:26" in text(first) and "Sep17" in text(first)
-    assert bundle == original and "21:26" not in str(bundle["display"])
+    assert bundle == original
+    assert all("21:26" not in cell for cell in texts(bundle["display"]))
     with pytest.raises(TypeError):
         first["frames"]["detail"]["screen"]["regions"][0]["text"] = "changed"
     now[0] = 10.9
