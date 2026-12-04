@@ -428,12 +428,16 @@ run_browser_recovery(BrowserRecoveryHandoff(Path(sys.argv[2]),**args),
     descriptors = []
     try:
         limit = launch.time.monotonic() + 15
-        while not (root / "detached-pid").exists():
+        detached_pid = None
+        while detached_pid is None:
             assert process.poll() is None
             assert launch.time.monotonic() < limit
-            launch.time.sleep(.05)
+            try:
+                detached_pid = int((root / "detached-pid").read_text())
+            except (FileNotFoundError, ValueError):
+                launch.time.sleep(.05)
         scope = json.loads((root / "supervisor.json").read_text())
-        for pid in (scope["process"][0], int((root / "detached-pid").read_text())):
+        for pid in (scope["process"][0], detached_pid):
             descriptors.append(os.pidfd_open(pid))
         process.send_signal(signum)
         process.wait(timeout=5)

@@ -39,7 +39,7 @@ from sds200.web_supplemental import (
     VERSION_HEADER,
 )
 
-from .test_daemon_display_frames import accept, profile_bytes
+from .test_daemon_display_frames import accept, profile_bytes, texts
 from .test_daemon_display_frames import configured as configured
 from .test_daemon_quick_key_worker import scan
 from .test_daemon_supplemental_reads import engine as engine
@@ -105,7 +105,7 @@ def test_service_detaches_same_cut_without_demand_or_io(service, context, engine
         assert result["supplemental"]["clock"]["value"] == "2026-09-17T21:26:59"
         assert len(result["supplemental"]["favorites"]["value"]) == 100
         # Base PSI geometry never bakes auxiliary text into a long-lived frame.
-        assert "21:26" not in json.dumps(result["display"])
+        assert all("21:26" not in cell for cell in texts(result["display"]))
         result["supplemental"]["clock"]["value"] = "PRIVATE"
     assert wires(scanner) == ["FQK", "DTM"]
     clock.now = 15.5

@@ -97,9 +97,9 @@ class Scanner:
         raise AssertionError(f"Scanner command or other service access forbidden: {name}")
 
 
-def accept(config):
+def accept(config, *, at: datetime | None = None):
     repository = config.repository()
-    now = datetime.now(UTC)
+    now = datetime.now(UTC) if at is None else at
     preview = repository.prepare(config.binding, acquired_at=now)
     repository.commit(preview, imported_at=now)
 
@@ -120,7 +120,7 @@ def configured(tmp_path):
     config = load_scanner_display_configuration(path)
     config.source_path.write_bytes(profile_bytes())
     initialize_display_profile_storage(config.state_directory, config.binding.endpoint_id)
-    accept(config)
+    accept(config, at=datetime(2020, 1, 1, tzinfo=UTC))
     return config
 
 
