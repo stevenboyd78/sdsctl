@@ -33,7 +33,8 @@ from .test_daemon_supplemental_reads import wires, worker_read_both
 def capture(engine, configured):
     feed, _, profile, _, _ = engine
     configured.source_path.write_bytes(profile_bytes().replace(b"Volume\tSquelch", b"Day\tTime"))
-    accept(configured)
+    # Include the scanner's displayed HH:MM in provenance, where it is valid.
+    accept(configured, at=datetime(2020, 1, 1, 5, 21, 26, tzinfo=UTC))
     profile.reload()
     worker_read_both(engine)
     return feed.supplemental_frame_set()

@@ -91,6 +91,7 @@ def run_closed(
             attempts.append(True)
             s.witness = s.session.processes.witnesses[m.base.CANDIDATE]
             prepare_candidate = m.AppService.prepare_candidate
+            verify_ledger = m.AppNativePhase._ledger
             observe_candidate = m.AppService._observe_candidate
             publish_launch = m.inputs.publish_launch
             sample = m.execution.AppLaunch._sample
@@ -107,6 +108,17 @@ def run_closed(
                     witness=s.startup.clock,
                 ):
                     return prepare_candidate(owner, **profile)
+
+            def stable_verify_ledger(owner):
+                # Ledger verification is a parent-only read in this broad
+                # composition. Exclude a shared-runner pause from its bounded
+                # file scan while direct ledger deadline suites retain the
+                # unchanged production horizon.
+                with compressed_scheduler_time(
+                    monkeypatch,
+                    time_modules=(m, launch.binding, launch.binding.protected.evidence),
+                ):
+                    return verify_ledger(owner)
 
             def stable_observe_candidate(owner):
                 # The independent observer process retains its real clock.
@@ -134,6 +146,7 @@ def run_closed(
                 return evidence, observation, machine, first_sample_at
 
             monkeypatch.setattr(m.AppService, "prepare_candidate", stable_prepare_candidate)
+            monkeypatch.setattr(m.AppNativePhase, "_ledger", stable_verify_ledger)
             monkeypatch.setattr(m.AppService, "_observe_candidate", stable_observe_candidate)
             monkeypatch.setattr(m.inputs, "publish_launch", stable_publish)
             monkeypatch.setattr(m.execution.AppLaunch, "_sample", stable_sample)
