@@ -53,6 +53,9 @@ fixed same-origin assets available. The shell lists path-free summaries and may
 open only the selected profile's exact current revision as one bounded,
 process-local read-only preview. It renders path-free hierarchy names and
 aggregate counts; every node advertises rename, duplicate and delete as false.
+Use **Refresh profiles** to retrieve the current summaries and reopen the
+selected profile's latest revision. If the selected profile is gone, the page
+opens the first available profile.
 It does not receive catalog bytes, HPD filenames or bytes, accept a mutation,
 store a profile or draft in browser storage, or enable its review and execution
 controls. Native display identities cannot load the shell, assets or preview
