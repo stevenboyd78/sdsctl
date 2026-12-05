@@ -88,11 +88,11 @@ def test_shared_unknown_and_malformed_paths_are_not_favorites_scoped(path: str) 
 
 
 def test_only_documentation_paths_select_the_bounded_scope() -> None:
-    decision = classify_paths(["README.md", "docs/web-dashboard.md", "README.md"])
+    decision = classify_paths(["README.md", "docs/web-dashboard.md", "README.md", "CHANGELOG.md"])
 
     assert not decision.full_suite
     assert decision.scope == "documentation"
-    assert decision.changed_paths == ("README.md", "docs/web-dashboard.md")
+    assert decision.changed_paths == ("CHANGELOG.md", "README.md", "docs/web-dashboard.md")
 
 
 def test_only_favorites_paths_select_the_component_scope() -> None:
@@ -115,6 +115,43 @@ def test_only_favorites_paths_select_the_component_scope() -> None:
         "src/sds200/web_assets/favorites-workspace.html",
         "tests/test_favorites_editor.py",
     )
+
+
+def test_favorites_preview_and_release_note_select_the_component_scope() -> None:
+    paths = [
+        "CHANGELOG.md",
+        "docs/favorites-web-workspace.md",
+        "src/sds200/web_assets/favorites-profiles.js",
+        "tests/test_favorites_web_assets.py",
+    ]
+
+    decision = classify_paths(paths)
+
+    assert not decision.full_suite
+    assert decision.scope == "favorites-web"
+    assert decision.changed_paths == tuple(sorted(paths))
+
+
+@pytest.mark.parametrize(
+    "shared_path",
+    [
+        "src/sds200/web_dashboard.py",
+        "tests/test_web_auth.py",
+        ".github/workflows/ci.yml",
+        "scripts/classify_ci_changes.py",
+        "pyproject.toml",
+        "README.md",
+        "docs/CHANGELOG.md",
+        "changelog.md",
+    ],
+)
+def test_changelog_does_not_reduce_ci_for_shared_or_unknown_changes(
+    shared_path: str,
+) -> None:
+    decision = classify_paths(["src/sds200/favorites_editor.py", "CHANGELOG.md", shared_path])
+
+    assert decision.full_suite
+    assert decision.scope == "full"
 
 
 @pytest.mark.parametrize(
@@ -251,7 +288,7 @@ def test_git_diff_keeps_favorites_to_shared_rename_in_full_scope(
     )
 
 
-def test_favorites_pull_request_is_targeted_but_push_is_always_full(
+def test_favorites_and_changelog_pull_request_is_targeted_but_push_is_always_full(
     tmp_path: Path,
 ) -> None:
     repo = tmp_path / "repo"
@@ -266,20 +303,19 @@ def test_favorites_pull_request_is_targeted_but_push_is_always_full(
     _git(repo, "commit", "-m", "base")
     base = _git(repo, "rev-parse", "HEAD")
     source.write_text("value = 2\n", encoding="utf-8")
-    _git(repo, "add", "src/sds200/favorites_editor.py")
+    (repo / "CHANGELOG.md").write_text("# Favorites change\n", encoding="utf-8")
+    _git(repo, "add", "src/sds200/favorites_editor.py", "CHANGELOG.md")
     _git(repo, "commit", "-m", "favorites")
     head = _git(repo, "rev-parse", "HEAD")
 
-    pull_request = decide_scope(
-        event="pull_request", base=base, head=head, repo=repo
-    )
+    pull_request = decide_scope(event="pull_request", base=base, head=head, repo=repo)
     push = decide_scope(event="push", base=base, head=head, repo=repo)
 
     assert not pull_request.full_suite
     assert pull_request.scope == "favorites-web"
     assert push.full_suite
     assert push.scope == "full"
-    assert push.changed_paths == ("src/sds200/favorites_editor.py",)
+    assert push.changed_paths == ("CHANGELOG.md", "src/sds200/favorites_editor.py")
 
 
 def test_documentation_push_is_always_full(tmp_path: Path) -> None:
