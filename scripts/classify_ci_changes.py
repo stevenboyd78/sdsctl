@@ -2,9 +2,10 @@
 """Fail-closed change classifier for the ordinary CI workflow.
 
 Documentation-only changes may omit the expensive Python and browser-namespace
-matrices.  Pull requests confined to the dedicated Favorites subsystem may use
-its focused component and shared-boundary matrix.  Every push, unknown, mixed,
-empty, or manually dispatched scope keeps the complete validation suite.
+matrices. Pull requests confined to the dedicated Favorites subsystem may use
+its focused component and shared-boundary matrix, with an optional root
+changelog entry. Every push, unknown, mixed, empty, or manually dispatched
+scope keeps the complete validation suite.
 """
 
 from __future__ import annotations
@@ -91,11 +92,13 @@ def classify_paths(paths: Sequence[str]) -> ScopeDecision:
         return ScopeDecision(True, "full", "no changed paths were available")
 
     non_documentation = tuple(path for path in changed_paths if not is_documentation_path(path))
-    if non_documentation and all(is_favorites_path(path) for path in changed_paths):
+    if non_documentation and all(
+        path == "CHANGELOG.md" or is_favorites_path(path) for path in changed_paths
+    ):
         return ScopeDecision(
             False,
             "favorites-web",
-            "all changed paths are confined to the Favorites subsystem",
+            "changes are confined to Favorites and the optional root changelog",
             changed_paths,
         )
     if non_documentation:

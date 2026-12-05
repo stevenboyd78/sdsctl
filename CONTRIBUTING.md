@@ -49,23 +49,26 @@ The automated test suite must run without scanner hardware.
 
 ### Conservative selective CI
 
-The ordinary CI workflow uses a repository-owned, fail-closed classifier before
-starting its expensive Python and browser-namespace matrices. A pull request or
-push may omit those two matrices only when every changed path is confined to
-`docs/`, `wiki/`, or a Markdown/reStructuredText file. The Documentation and
-package job still runs in that bounded case, including link checks, real-Chrome
-acceptance, screenshot verification, distribution builds, and sdist inspection.
-The named Python and browser matrix checks still start and report success after a
-short no-op step, preserving stable required-check names without installing the
-project or executing their expensive test suites.
+The ordinary CI workflow classifies each pull request before selecting tests.
 
-Any source, test, workflow, dependency, packaging, script, configuration, or
-mixed change runs the complete Python 3.11–3.15 and namespace matrices. Empty or
-unresolvable comparisons, new-branch pushes without a usable previous commit,
-and manual workflow dispatches also run the complete suite. Renames are examined
-as both a deletion and an addition so moving runtime code into a documentation
-path cannot be mistaken for a documentation-only change. Classifier failure is
-a blocking CI failure; it never grants a reduced validation scope.
+- **Documentation only.** Changes confined to `docs/`, `wiki/`, or
+  Markdown/reStructuredText files run the Documentation and package job. The
+  Python and browser namespace jobs report a short scope check to preserve the
+  required check names.
+- **Favorites only.** Changes confined to the recognized Favorites source,
+  assets, tests, fixtures, and documentation may include an entry in the
+  root `CHANGELOG.md`. The Python 3.11–3.15 matrix runs Ruff, MyPy, Favorites
+  tests and the shared web boundary tests. The browser namespace jobs report
+  their scope checks and the Documentation and package job still runs.
+- **Full.** All pushes, manual dispatches, empty or unresolved comparisons,
+  and other mixed or unrecognized edits run the complete Python 3.11–3.15
+  and browser namespace matrices. Shared runtime, CI, packaging, dependency,
+  and configuration changes require this scope.
+
+The Documentation and package job covers links, Real-Chrome acceptance,
+screenshot verification, and distribution builds for every scope. The classifier
+checks both sides of a rename. An unresolved comparison selects full CI, and
+a classifier job failure blocks CI.
 
 The selective policy applies only to the ordinary CI workflow. Release and image
 validation/publication workflows retain their existing independent gates. Test
