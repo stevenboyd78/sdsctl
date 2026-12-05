@@ -8,6 +8,8 @@ to follow [Semantic Versioning](https://semver.org/) as the public API matures.
 
 ### Added
 
+- Add a refresh button to the read-only Favorites profile page so a user can
+  request the latest saved revision without reloading the page.
 - Add an inert, non-authorizing cross-build browser-state review primitive for
   exact clean paused continuation records. It binds source and target builds to
   a fresh paused native observation while leaving migration, authentication,

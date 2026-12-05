@@ -42,6 +42,8 @@ def test_shell_applies_appearance_before_styles_and_exposes_no_write_authority()
     assert '<option value="dark">Dark</option>' in source
     assert 'body data-workspace-state="profiles-loading"' in source
     assert 'src="favorites-profiles.js" defer' in source
+    assert 'id="favorites-profiles-refresh" aria-disabled="true"' in source
+    assert ">Refresh profiles</button>" in source
     assert 'src="assets/' not in source
     assert 'href="assets/' not in source
     assert 'src="/assets/' not in source
@@ -91,6 +93,7 @@ class FakeElement {{
   constructor() {{
     this.children = [];
     this.dataset = {{}};
+    this.attributes = {{}};
     this.disabled = false;
     this.listeners = {{}};
     this.textContent = "";
@@ -99,14 +102,16 @@ class FakeElement {{
   addEventListener(name, callback) {{ this.listeners[name] = callback; }}
   append(...children) {{ this.children.push(...children); }}
   replaceChildren(...children) {{ this.children = [...children]; }}
-  setAttribute() {{}}
+  setAttribute(name, value) {{ this.attributes[name] = value; }}
 }}
 class FakeSelect extends FakeElement {{}}
 global.HTMLSelectElement = FakeSelect;
 global.HTMLElement = FakeElement;
 const picker = new FakeSelect();
+const refresh = new FakeElement();
 const nodes = {{
   "favorites-profile-select": picker,
+  "favorites-profiles-refresh": refresh,
   "favorites-profile-count": new FakeElement(),
   "favorites-source-state": new FakeElement(),
   "favorites-selection-state": new FakeElement(),
@@ -138,20 +143,26 @@ const profile = (id, name, compatibility, revision) => ({{
   updated_at_ns: 1795806760892378000,
 }});
 const requests = [];
+let summaries = [
+  profile("profile_identifier_000001", "Portable", "sds100", 1),
+  profile("profile_identifier_000002", "Base", "sds200", 2),
+  profile("profile_identifier_000003", "Travel", "shared", 3),
+];
+let refreshResponse = null;
+let failRefresh = false;
 let settleObsoletePreview;
 const obsoletePreview = new Promise((resolve) => {{ settleObsoletePreview = resolve; }});
 global.fetch = async (url, options) => {{
   requests.push({{url, options}});
-  if (url === "api/v1/favorites/profiles") return {{
-    ok: true, status: 200, json: async () => ({{
-      protocol: "sdsctl.favorites-profiles", version: 1,
-      profiles: [
-        profile("profile_identifier_000001", "Portable", "sds100", 1),
-        profile("profile_identifier_000002", "Base", "sds200", 2),
-        profile("profile_identifier_000003", "Travel", "shared", 3),
-      ],
-    }}),
-  }};
+  if (url === "api/v1/favorites/profiles") {{
+    await refreshResponse;
+    if (failRefresh) return {{ok: false, status: 503}};
+    return {{
+      ok: true, status: 200, json: async () => ({{
+        protocol: "sdsctl.favorites-profiles", version: 1, profiles: summaries,
+      }}),
+    }};
+  }}
   if (url === "api/v1/favorites/profile-previews") {{
     const selected = JSON.parse(options.body);
     if (selected.profile_revision === 2) {{
@@ -253,6 +264,59 @@ async function verify() {{
   if (nodes["favorites-metric-revision"].textContent !== "3 of 3") throw new Error("revision");
   if (document.documentElement.dataset.workspaceState !== "preview-ready") {{
     throw new Error("latest state");
+  }}
+  summaries = [
+    profile("profile_identifier_000002", "Base", "sds200", 2),
+    profile("profile_identifier_000003", "Travel", "shared", 4),
+  ];
+  let finishRefresh;
+  refreshResponse = new Promise((resolve) => {{ finishRefresh = resolve; }});
+  refresh.listeners.click();
+  refresh.listeners.click();
+  await nextTurn();
+  if (requests.filter((request) => request.url.endsWith("/profiles")).length !== 2) {{
+    throw new Error("overlapping profile list requests");
+  }}
+  if (!picker.disabled || refresh.attributes["aria-disabled"] !== "true") {{
+    throw new Error("refresh did not report loading");
+  }}
+  if (nodes["favorites-hierarchy"].children.length !== 1
+      || document.documentElement.dataset.workspaceState !== "profiles-loading") {{
+    throw new Error("refresh retained the old hierarchy");
+  }}
+  finishRefresh();
+  await nextTurn();
+  if (picker.value !== "1" || nodes["favorites-selected-name"].textContent !== "Travel") {{
+    throw new Error("refresh lost selection after reordering");
+  }}
+  if (previewRevisions().at(-1) !== 4
+      || nodes["favorites-selected-revision"].textContent !== "Revision 4"
+      || document.documentElement.dataset.workspaceState !== "preview-ready") {{
+    throw new Error("refresh did not open the latest revision");
+  }}
+  if (refresh.attributes["aria-disabled"] !== "false") throw new Error("refresh stayed disabled");
+  failRefresh = true;
+  refresh.listeners.click();
+  await nextTurn();
+  if (document.documentElement.dataset.workspaceState !== "profiles-unavailable"
+      || nodes["favorites-metric-revision"].textContent !== "—"
+      || refresh.attributes["aria-disabled"] !== "false") {{
+    throw new Error("failed refresh did not clear stale data or allow retry");
+  }}
+  failRefresh = false;
+  refresh.listeners.click();
+  await nextTurn();
+  if (nodes["favorites-selected-revision"].textContent !== "Revision 4"
+      || document.documentElement.dataset.workspaceState !== "preview-ready") {{
+    throw new Error("refresh could not recover after a failed request");
+  }}
+  summaries = [profile("profile_identifier_000001", "Portable", "sds100", 5)];
+  refresh.listeners.click();
+  await nextTurn();
+  if (picker.value !== "0"
+      || nodes["favorites-selected-name"].textContent !== "Portable"
+      || nodes["favorites-selected-revision"].textContent !== "Revision 5") {{
+    throw new Error("refresh did not select an available profile after removal");
   }}
 }}
 verify().catch((error) => {{

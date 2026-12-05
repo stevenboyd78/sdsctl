@@ -58,6 +58,7 @@
   ]);
   const root = document.documentElement;
   const picker = document.querySelector("#favorites-profile-select");
+  const refresh = document.querySelector("#favorites-profiles-refresh");
   const count = document.querySelector("#favorites-profile-count");
   const sourceState = document.querySelector("#favorites-source-state");
   const selectionState = document.querySelector("#favorites-selection-state");
@@ -72,6 +73,8 @@
     storage: document.querySelector("#favorites-metric-storage"),
   });
   let profiles = Object.freeze([]);
+  let profilesLoading = false;
+  let selectedProfileId = null;
   let selectionGeneration = 0;
   let pendingSelection = null;
   let previewInProgress = false;
@@ -280,9 +283,8 @@
   function renderEmpty() {
     root.dataset.workspaceState = "profiles-empty";
     status(selectionState, "unavailable", "No profiles");
+    selectedProfileId = null;
     text(selectedName, "No saved profile selected");
-    text(selectedRevision, "Revision —");
-    Object.values(metrics).forEach((element) => text(element, "—"));
     text(sourceState, "No saved profiles are available on this server.");
     text(selectionMessage, "Create or import remains deliberately unavailable in this read-only slice.");
     replaceHierarchy("No hierarchy available");
@@ -292,8 +294,8 @@
     root.dataset.workspaceState = "profiles-unavailable";
     status(selectionState, "unavailable", "Unavailable");
     status(count, "unavailable", "—");
-    text(sourceState, "Saved profiles are unavailable. Try again later.");
-    text(selectionMessage, "No profile data was retained in this browser.");
+    text(sourceState, "Saved profiles are unavailable.");
+    text(selectionMessage, "Select Refresh profiles to try again.");
     replaceHierarchy("Hierarchy unavailable");
     if (picker instanceof HTMLSelectElement) {
       picker.replaceChildren();
@@ -309,7 +311,10 @@
     status(selectionState, "unavailable", "Preview unavailable");
     text(selectedName, profile.name);
     text(selectedRevision, `Revision ${profile.revision}`);
-    text(sourceState, "The selected exact revision could not be opened. Refresh the profile list.");
+    text(
+      sourceState,
+      "The selected revision could not be opened. Select Refresh profiles to retry.",
+    );
     text(selectionMessage, "No Favorites hierarchy or source data was retained in this browser.");
     replaceHierarchy("Preview unavailable");
   }
@@ -394,6 +399,7 @@
   }
 
   function selectProfile(profile) {
+    selectedProfileId = profile.profile_id;
     selectionGeneration += 1;
     pendingSelection = {profile, generation: selectionGeneration};
     renderSelection(profile);
@@ -419,12 +425,33 @@
       option.textContent = `${profile.name} — ${profile.compatibility.toUpperCase()}`;
       picker.append(option);
     });
+    const index = Math.max(
+      0,
+      profiles.findIndex((profile) => profile.profile_id === selectedProfileId),
+    );
+    picker.value = String(index);
     picker.disabled = false;
     text(sourceState, "Select a saved server-side profile to open its exact read-only preview.");
-    selectProfile(profiles[0]);
+    selectProfile(profiles[index]);
   }
 
   async function loadProfiles() {
+    if (profilesLoading) return;
+    profilesLoading = true;
+    selectionGeneration += 1;
+    pendingSelection = null;
+    profiles = Object.freeze([]);
+    refresh?.setAttribute("aria-disabled", "true");
+    if (picker instanceof HTMLSelectElement) picker.disabled = true;
+    root.dataset.workspaceState = "profiles-loading";
+    status(count, "foundation", "—");
+    status(selectionState, "foundation", "Loading profiles");
+    text(selectedName, "Profile summary");
+    text(selectedRevision, "Revision —");
+    Object.values(metrics).forEach((element) => text(element, "—"));
+    text(sourceState, "Loading saved profiles…");
+    text(selectionMessage, "Looking for current profile revisions.");
+    replaceHierarchy("Waiting for profile preview");
     try {
       const response = await fetch(PROFILE_ENDPOINT, {
         cache: "no-store",
@@ -439,6 +466,9 @@
       renderProfiles(values.map(decodeProfile));
     } catch {
       renderFailure();
+    } finally {
+      profilesLoading = false;
+      refresh?.setAttribute("aria-disabled", "false");
     }
   }
 
@@ -451,5 +481,6 @@
     });
   }
 
+  refresh?.addEventListener("click", loadProfiles);
   void loadProfiles();
 })();
