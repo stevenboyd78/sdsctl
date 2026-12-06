@@ -235,10 +235,18 @@ def test_read_only_app_host_leaves_health_unknown_and_accepts_finalized_files(ob
     assert s.file_reads == ["finalized"] and not s.probes
 
 
-def test_two_distinct_samples_share_original_inputs_but_not_results(observing):
+def test_two_distinct_samples_share_original_inputs_but_not_results(observing, monkeypatch):
     s = observing
-    first = s.sampler().read()
-    second = s.sampler().read()
+    # Compare two fresh fixture samples without depending on the runner's
+    # ability to collect multiple raw clock brackets on time.
+    with compressed_scheduler_time(
+        monkeypatch,
+        clock_module=begin.plans.clock,
+        witness=s.startup.clock,
+        ordered_clock=True,
+    ):
+        first = s.sampler().read()
+        second = s.sampler().read()
     assert first is not second and second.now >= first.now
     assert len(s.probes) == 2 and len(s.relays) == 1
     assert s.run.qualify is s.qualify.prebegin and s.qualify.start is s.start

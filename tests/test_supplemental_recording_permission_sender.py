@@ -163,18 +163,47 @@ def test_received_frame_must_pass_independent_review_before_any_response(offered
 
 
 def test_receive_timeout_does_not_rearm_or_send_permission(offered, monkeypatch):
-    monkeypatch.setattr(m.permission, "WAIT_SECONDS", 0.7)
-    monkeypatch.setattr(m.permission, "IO_SECONDS", 0.15)
     obj = offered.make()
-    original = obj.deadline
+    original = obj.deadline, obj.wait_by
+    now = m.permission.time.monotonic()
+    polls = []
 
-    def blocked(*_args):
+    def blocked(channel, *_args):
+        assert channel is offered.p.channel
         raise BlockingIOError()
 
-    monkeypatch.setattr(socket.socket, "recv", blocked)
-    denied(obj.receive)
+    class TimedOutPoll:
+        def register(self, fd, events):
+            assert fd == obj.fd and events == (select.POLLIN | select.POLLERR | select.POLLHUP)
+
+        def poll(self, timeout):
+            nonlocal now
+            assert timeout > 0
+            polls.append(timeout)
+            now = original[1]
+            return []
+
+    # Expire the sender's existing receive cutoff during a blocked poll,
+    # after construction has completed with the normal setup budget.
+    with monkeypatch.context() as patch:
+        patch.setattr(m.permission, "time", SimpleNamespace(monotonic=lambda: now))
+        patch.setattr(
+            m.permission,
+            "select",
+            SimpleNamespace(
+                poll=TimedOutPoll,
+                POLLERR=select.POLLERR,
+                POLLHUP=select.POLLHUP,
+            ),
+        )
+        patch.setattr(socket.socket, "recv", blocked)
+        denied(obj.receive)
+        denied(obj.receive)
+        denied(obj.send)
+    assert len(polls) == 1
     assert obj.failed and obj.receive_attempted and not obj.received
-    assert obj.deadline == original and not obj.write_attempted
+    assert (obj.deadline, obj.wait_by) == original
+    assert not offered.calls and not obj.write_attempted
     no_reply(offered)
     offered.p.borrowed()
 
