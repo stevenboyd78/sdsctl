@@ -211,6 +211,7 @@ select:disabled {
 .panel h2 { font-size: 1.16rem; }
 .panel h3 { font-size: 0.96rem; }
 .source-panel > label,
+.hierarchy-search label,
 .toolbar > label {
   display: block;
   margin-bottom: var(--space-1);
@@ -274,6 +275,9 @@ select:disabled {
   border-top: 1px solid var(--border);
 }
 .subheading-row span { color: var(--muted); font-size: 0.75rem; }
+.hierarchy-search { margin-top: var(--space-3); }
+.hierarchy-search p { margin: var(--space-1) 0 0; color: var(--muted); font-size: 0.78rem; }
+.hierarchy-search p:empty { margin: 0; }
 .tree { display: grid; gap: var(--space-2); margin: var(--space-3) 0 0; padding: 0; list-style: none; }
 .tree li {
   display: flex;
@@ -288,6 +292,7 @@ select:disabled {
 .tree li[data-depth="2"] { margin-inline-start: var(--space-5); }
 .tree li[data-depth="3"] { margin-inline-start: calc(var(--space-5) + var(--space-3)); }
 .tree li[data-preview-node="true"] { color: var(--text); }
+.tree li[data-preview-node="true"] > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 
 .metric-grid,
 .review-summary {
