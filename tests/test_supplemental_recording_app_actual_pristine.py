@@ -15,7 +15,8 @@ from types import SimpleNamespace
 import pytest
 
 from . import test_supplemental_recording_app_actual_dispatch as dispatch
-from ._supplemental_fixture_clock import compressed_scheduler_time
+from ._supplemental_failure_diagnostics import failure_locations
+from ._supplemental_fixture_clock import compressed_scheduler_time, read_fixture_clock
 
 service, recovery = dispatch.service, dispatch.recovery
 actual, driver, m, launch = service.actual, service.driver, service.m, service.launch
@@ -132,11 +133,25 @@ def run_closed(
                     return observe_candidate(owner)
 
             def stable_publish(*args, **kwargs):
-                with compressed_scheduler_time(
-                    monkeypatch,
-                    time_modules=(m.inputs, launch),
-                ):
-                    return publish_launch(*args, **kwargs)
+                # The qualification passes its absolute deadlines to the
+                # parent-side environment and file readers. Use one fixture
+                # clock in both the callers and readers, before native launch.
+                try:
+                    with compressed_scheduler_time(
+                        monkeypatch,
+                        time_modules=(
+                            m.inputs,
+                            launch,
+                            launch.runtime,
+                            launch.binding.protected.evidence,
+                        ),
+                    ):
+                        return publish_launch(*args, **kwargs)
+                except Exception as error:
+                    locations = failure_locations(error)
+                    if locations:
+                        print("Native publication refusal locations (no values):\n" + locations)
+                    raise
 
             def stable_sample(owner, phase):
                 nonlocal first_sample_at
@@ -150,12 +165,14 @@ def run_closed(
             monkeypatch.setattr(m.AppService, "_observe_candidate", stable_observe_candidate)
             monkeypatch.setattr(m.inputs, "publish_launch", stable_publish)
             monkeypatch.setattr(m.execution.AppLaunch, "_sample", stable_sample)
-            # This broad composition verifies actual publication, Ready,
-            # recording and owned exits rather than scheduler latency across
-            # the production two-second source/host brackets.  Direct clock
-            # suites retain those exact deadlines; exclude only a shared-runner
-            # pause while this fixture crosses the synthetic phase boundary.
-            service.start_native(s, mapped, io, audit)
+            # Startup needs fresh real clock windows. Take a new raw sample
+            # if the runner is descheduled inside one five-millisecond window.
+            # Witness continuity and the native peer's deadlines still apply.
+            clock = launch.plans.clock
+            raw_read = clock.read
+            with monkeypatch.context() as patch:
+                patch.setattr(clock, "read", lambda: read_fixture_clock(clock, read=raw_read))
+                service.start_native(s, mapped, io, audit)
             # Original failure readers require the caller-prepared private
             # progress directory even when no active sample was requested.
             (s.plan.root / "recording-progress").mkdir(mode=0o700)
