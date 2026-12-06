@@ -8,6 +8,8 @@ to follow [Semantic Versioning](https://semver.org/) as the public API matures.
 
 ### Added
 
+- Add a local name search to the read-only Favorites hierarchy, with parent
+  entries kept visible so matching channels retain their context.
 - Add a refresh button to the read-only Favorites profile page so a user can
   request the latest saved revision without reloading the page.
 - Add an inert, non-authorizing cross-build browser-state review primitive for

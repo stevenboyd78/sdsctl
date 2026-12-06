@@ -66,6 +66,8 @@
   const selectedName = document.querySelector("#favorites-selected-name");
   const selectedRevision = document.querySelector("#favorites-selected-revision");
   const hierarchy = document.querySelector("#favorites-hierarchy");
+  const hierarchySearch = document.querySelector("#favorites-hierarchy-search");
+  const hierarchyResults = document.querySelector("#favorites-hierarchy-results");
   const metrics = Object.freeze({
     compatibility: document.querySelector("#favorites-metric-compatibility"),
     documents: document.querySelector("#favorites-metric-documents"),
@@ -78,6 +80,7 @@
   let selectionGeneration = 0;
   let pendingSelection = null;
   let previewInProgress = false;
+  let hierarchyPreview = null;
 
   function exactKeys(value, keys) {
     return Object.keys(value).sort().join("\u0000") === keys.join("\u0000");
@@ -211,6 +214,16 @@
     hierarchy.replaceChildren(item);
   }
 
+  function resetHierarchy(message) {
+    hierarchyPreview = null;
+    if (hierarchySearch instanceof HTMLInputElement) {
+      hierarchySearch.value = "";
+      hierarchySearch.disabled = true;
+    }
+    text(hierarchyResults, "");
+    replaceHierarchy(message);
+  }
+
   function nodeDepth(node, byId) {
     let depth = 0;
     let parent = node.parent_node_id;
@@ -233,18 +246,52 @@
       if (byId.has(node.node_id)) throw new Error("duplicate preview node");
       byId.set(node.node_id, node);
     });
-    const items = nodes.map((node) => {
+    const rows = nodes.map((node) => {
       const item = document.createElement("li");
       item.dataset.previewNode = "true";
       item.dataset.depth = String(nodeDepth(node, byId));
       const marker = document.createElement("span");
       marker.setAttribute("aria-hidden", "true");
       marker.textContent = node.child_count > 0 ? "▾" : "•";
-      const fallback = node.kind.replaceAll("_", " ");
-      item.append(marker, document.createTextNode(node.name ?? fallback));
-      return item;
+      const name = document.createElement("span");
+      name.textContent = node.name ?? node.kind.replaceAll("_", " ");
+      item.append(marker, name);
+      return {node, item, searchableName: name.textContent.toLowerCase()};
     });
-    hierarchy.replaceChildren(...items);
+    hierarchyPreview = {byId, rows};
+    if (hierarchySearch instanceof HTMLInputElement) hierarchySearch.disabled = rows.length === 0;
+    filterHierarchy();
+  }
+
+  function filterHierarchy() {
+    if (!(hierarchy instanceof HTMLElement) || hierarchyPreview === null) return;
+    const {byId, rows} = hierarchyPreview;
+    const query = hierarchySearch instanceof HTMLInputElement
+      ? hierarchySearch.value.trim().toLowerCase()
+      : "";
+    const visible = new Set();
+    let matches = 0;
+    if (query) {
+      for (const {node, searchableName} of rows) {
+        if (!searchableName.includes(query)) continue;
+        matches += 1;
+        let id = node.node_id;
+        while (id !== null && !visible.has(id)) {
+          visible.add(id);
+          id = byId.get(id).parent_node_id;
+        }
+      }
+    }
+    text(hierarchyResults, query ? `${matches} ${matches === 1 ? "match" : "matches"}` : "");
+    if (rows.length === 0 || (query && matches === 0)) {
+      replaceHierarchy(query ? "No matching names" : "No hierarchy entries");
+      return;
+    }
+    const content = document.createDocumentFragment();
+    for (const {node, item} of rows) {
+      if (!query || visible.has(node.node_id)) content.append(item);
+    }
+    hierarchy.replaceChildren(content);
   }
 
   function renderSelection(profile) {
@@ -257,7 +304,7 @@
     text(metrics.revision, `${profile.revision} of ${profile.revision_count}`);
     text(metrics.storage, formatBytes(profile.snapshot_bytes));
     text(selectionMessage, "Opening the exact current revision as a bounded read-only preview.");
-    replaceHierarchy("Loading path-free hierarchy…");
+    resetHierarchy("Loading path-free hierarchy…");
   }
 
   function renderPreview(profile, preview, nodes) {
@@ -287,7 +334,7 @@
     text(selectedName, "No saved profile selected");
     text(sourceState, "No saved profiles are available on this server.");
     text(selectionMessage, "Create or import remains deliberately unavailable in this read-only slice.");
-    replaceHierarchy("No hierarchy available");
+    resetHierarchy("No hierarchy available");
   }
 
   function renderFailure() {
@@ -296,7 +343,7 @@
     status(count, "unavailable", "—");
     text(sourceState, "Saved profiles are unavailable.");
     text(selectionMessage, "Select Refresh profiles to try again.");
-    replaceHierarchy("Hierarchy unavailable");
+    resetHierarchy("Hierarchy unavailable");
     if (picker instanceof HTMLSelectElement) {
       picker.replaceChildren();
       const option = document.createElement("option");
@@ -316,7 +363,7 @@
       "The selected revision could not be opened. Select Refresh profiles to retry.",
     );
     text(selectionMessage, "No Favorites hierarchy or source data was retained in this browser.");
-    replaceHierarchy("Preview unavailable");
+    resetHierarchy("Preview unavailable");
   }
 
   function decodeEnvelope(payload, expectedKey, protocol) {
@@ -451,7 +498,7 @@
     Object.values(metrics).forEach((element) => text(element, "—"));
     text(sourceState, "Loading saved profiles…");
     text(selectionMessage, "Looking for current profile revisions.");
-    replaceHierarchy("Waiting for profile preview");
+    resetHierarchy("Waiting for profile preview");
     try {
       const response = await fetch(PROFILE_ENDPOINT, {
         cache: "no-store",
@@ -481,6 +528,7 @@
     });
   }
 
+  hierarchySearch?.addEventListener("input", filterHierarchy);
   refresh?.addEventListener("click", loadProfiles);
   void loadProfiles();
 })();

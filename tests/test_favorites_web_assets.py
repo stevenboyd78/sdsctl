@@ -44,6 +44,8 @@ def test_shell_applies_appearance_before_styles_and_exposes_no_write_authority()
     assert 'src="favorites-profiles.js" defer' in source
     assert 'id="favorites-profiles-refresh" aria-disabled="true"' in source
     assert ">Refresh profiles</button>" in source
+    assert '<label for="favorites-hierarchy-search">Find a name</label>' in source
+    assert 'aria-controls="favorites-hierarchy" disabled' in source
     assert 'src="assets/' not in source
     assert 'href="assets/' not in source
     assert 'src="/assets/' not in source
@@ -101,14 +103,23 @@ class FakeElement {{
   }}
   addEventListener(name, callback) {{ this.listeners[name] = callback; }}
   append(...children) {{ this.children.push(...children); }}
-  replaceChildren(...children) {{ this.children = [...children]; }}
+  replaceChildren(...children) {{
+    this.children = children.flatMap((child) => child instanceof FakeFragment
+      ? child.children : [child]);
+  }}
   setAttribute(name, value) {{ this.attributes[name] = value; }}
 }}
 class FakeSelect extends FakeElement {{}}
+class FakeInput extends FakeElement {{}}
+class FakeFragment extends FakeElement {{}}
 global.HTMLSelectElement = FakeSelect;
+global.HTMLInputElement = FakeInput;
 global.HTMLElement = FakeElement;
 const picker = new FakeSelect();
 const refresh = new FakeElement();
+const search = new FakeInput();
+const hierarchy = new FakeElement();
+const results = new FakeElement();
 const nodes = {{
   "favorites-profile-select": picker,
   "favorites-profiles-refresh": refresh,
@@ -118,7 +129,9 @@ const nodes = {{
   "favorites-selection-message": new FakeElement(),
   "favorites-selected-name": new FakeElement(),
   "favorites-selected-revision": new FakeElement(),
-  "favorites-hierarchy": new FakeElement(),
+  "favorites-hierarchy": hierarchy,
+  "favorites-hierarchy-search": search,
+  "favorites-hierarchy-results": results,
   "favorites-metric-compatibility": new FakeElement(),
   "favorites-metric-documents": new FakeElement(),
   "favorites-metric-revision": new FakeElement(),
@@ -128,6 +141,7 @@ global.document = {{
   documentElement: {{dataset: {{}}}},
   querySelector: (selector) => nodes[selector.slice(1)] ?? null,
   createElement: () => new FakeElement(),
+  createDocumentFragment: () => new FakeFragment(),
   createTextNode: (value) => value,
 }};
 const profile = (id, name, compatibility, revision) => ({{
@@ -205,8 +219,22 @@ global.fetch = async (url, options) => {{
       }}, {{
         node_id: "node_identifier_000000000002",
         parent_node_id: "node_identifier_000000000001",
+        kind: "conventional_system",
+        name: "Metro",
+        child_count: 2,
+        operations: {{rename: false, duplicate: false, delete: false}},
+      }}, {{
+        node_id: "node_identifier_000000000003",
+        parent_node_id: "node_identifier_000000000002",
         kind: "conventional_channel",
         name: "Dispatch",
+        child_count: 0,
+        operations: {{rename: false, duplicate: false, delete: false}},
+      }}, {{
+        node_id: "node_identifier_000000000004",
+        parent_node_id: "node_identifier_000000000002",
+        kind: "conventional_channel",
+        name: "Weather",
         child_count: 0,
         operations: {{rename: false, duplicate: false, delete: false}},
       }}],
@@ -220,6 +248,11 @@ const choose = (value) => {{
   picker.value = value;
   picker.listeners.change();
 }};
+const searchFor = (value) => {{
+  search.value = value;
+  search.listeners.input();
+}};
+const visibleNames = () => hierarchy.children.map((row) => row.children[1].textContent);
 const previewRevisions = () => requests
   .filter((request) => request.options.method === "POST")
   .map((request) => JSON.parse(request.options.body).profile_revision);
@@ -241,8 +274,30 @@ async function verify() {{
     throw new Error("compatibility");
   }}
   if (document.documentElement.dataset.workspaceState !== "preview-ready") throw new Error("state");
-  if (nodes["favorites-hierarchy"].children.length !== 2) throw new Error("hierarchy");
+  if (search.disabled || visibleNames().join() !== "Portable Favorites,Metro,Dispatch,Weather") {{
+    throw new Error("hierarchy is unavailable before search");
+  }}
+  const initialRequests = requests.length;
+  searchFor("  DISPatCH  ");
+  if (visibleNames().join() !== "Portable Favorites,Metro,Dispatch"
+      || results.textContent !== "1 match") {{
+    throw new Error("search did not preserve both ancestors in order");
+  }}
+  searchFor("no match");
+  if (hierarchy.children[0].children[1] !== "No matching names"
+      || results.textContent !== "0 matches") {{
+    throw new Error("search did not report an empty result");
+  }}
+  searchFor("");
+  if (visibleNames().join() !== "Portable Favorites,Metro,Dispatch,Weather"
+      || results.textContent !== "" || requests.length !== initialRequests) {{
+    throw new Error("clearing search must restore the hierarchy without requests");
+  }}
+  searchFor("weather");
   choose("1");
+  if (!search.disabled || search.value !== "" || results.textContent !== "") {{
+    throw new Error("profile selection retained the previous filter");
+  }}
   await nextTurn();
   choose("0");
   choose("2");
@@ -271,6 +326,7 @@ async function verify() {{
   ];
   let finishRefresh;
   refreshResponse = new Promise((resolve) => {{ finishRefresh = resolve; }});
+  searchFor("dispatch");
   refresh.listeners.click();
   refresh.listeners.click();
   await nextTurn();
@@ -280,7 +336,7 @@ async function verify() {{
   if (!picker.disabled || refresh.attributes["aria-disabled"] !== "true") {{
     throw new Error("refresh did not report loading");
   }}
-  if (nodes["favorites-hierarchy"].children.length !== 1
+  if (hierarchy.children.length !== 1 || !search.disabled || search.value !== ""
       || document.documentElement.dataset.workspaceState !== "profiles-loading") {{
     throw new Error("refresh retained the old hierarchy");
   }}
@@ -291,6 +347,7 @@ async function verify() {{
   }}
   if (previewRevisions().at(-1) !== 4
       || nodes["favorites-selected-revision"].textContent !== "Revision 4"
+      || search.disabled || visibleNames().length !== 4
       || document.documentElement.dataset.workspaceState !== "preview-ready") {{
     throw new Error("refresh did not open the latest revision");
   }}

@@ -70,6 +70,12 @@
           <h3 id="navigation-heading">Hierarchy</h3>
           <span id="favorites-selected-revision">Revision —</span>
         </div>
+        <div class="hierarchy-search">
+          <label for="favorites-hierarchy-search">Find a name</label>
+          <input id="favorites-hierarchy-search" type="search" autocomplete="off" spellcheck="false"
+            aria-controls="favorites-hierarchy" disabled>
+          <p id="favorites-hierarchy-results" role="status"></p>
+        </div>
         <ul id="favorites-hierarchy" class="tree" aria-label="Favorites hierarchy">
           <li aria-disabled="true"><span aria-hidden="true">▹</span> Waiting for preview</li>
         </ul>

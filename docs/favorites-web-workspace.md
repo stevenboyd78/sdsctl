@@ -109,7 +109,11 @@ header. Request bodies, worker concurrency and worker admission wait are
 bounded. A new preview replaces the owner's previous preview instead of
 silently accumulating browser state. The browser opens one preview at a time
 and keeps the latest pending selection when a user switches profiles quickly.
-Only the current selection can render hierarchy data. Every DTO response is
+Only the current selection can render hierarchy data. Use **Find a name**
+under **Hierarchy** to search the displayed names. The browser keeps the
+matching entries and their parent folders in the original order. It clears
+the search when a profile or revision is opened or refreshed. Searches run on
+the loaded preview and make no network requests. Every DTO response is
 no-store and same-origin, and no PUT, PATCH or DELETE route exists.
 
 Native HTTPS derives the owner only from the server-held operator-session
