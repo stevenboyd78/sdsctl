@@ -53,9 +53,13 @@ fixed same-origin assets available. The shell lists path-free summaries and may
 open only the selected profile's exact current revision as one bounded,
 process-local read-only preview. It renders path-free hierarchy names and
 aggregate counts; every node advertises rename, duplicate and delete as false.
+Use **Scanner compatibility** to show all profiles or only those for an SDS100
+or SDS200. Shared profiles appear for both models. Changing the filter keeps
+the current preview if the profile still matches. Otherwise the page opens the
+first matching profile or clears the preview when there are no matches.
 Use **Refresh profiles** to retrieve the current summaries and reopen the
-selected profile's latest revision. If the selected profile is gone, the page
-opens the first available profile.
+selected profile's latest revision. Refresh keeps the filter. If the selected
+profile is gone, the page opens the first matching profile, if one exists.
 It does not receive catalog bytes, HPD filenames or bytes, accept a mutation,
 store a profile or draft in browser storage, or enable its review and execution
 controls. Native display identities cannot load the shell, assets or preview

@@ -50,9 +50,15 @@
           <p class="section-kicker">Server</p>
           <h2 id="source-heading">Saved profiles</h2>
         </div>
-        <span id="favorites-profile-count" class="count-badge" aria-label="Saved profile count">—</span>
+        <span id="favorites-profile-count" class="count-badge" aria-label="Shown profile count">—</span>
       </div>
 
+      <label for="favorites-compatibility-filter">Scanner compatibility</label>
+      <select id="favorites-compatibility-filter" aria-controls="favorites-profile-select" autocomplete="off" disabled>
+        <option value="all">All profiles</option>
+        <option value="sds100">SDS100 + shared</option>
+        <option value="sds200">SDS200 + shared</option>
+      </select>
       <label for="favorites-profile-select">Saved profile</label>
       <select id="favorites-profile-select" disabled>
         <option>Loading saved profiles…</option>
