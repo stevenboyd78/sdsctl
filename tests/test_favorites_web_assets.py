@@ -75,11 +75,11 @@ def test_profile_runtime_is_same_origin_and_uses_safe_dom_updates() -> None:
     assert 'credentials: "same-origin"' in source
     assert 'cache: "no-store"' in source
     assert "fetch(PROFILE_ENDPOINT" in source
-    assert "fetch(PREVIEW_ENDPOINT" in source
+    assert 'fetch(historical ? `${PREVIEW_ENDPOINT}/history` : PREVIEW_ENDPOINT' in source
     assert 'document.body?.dataset.profileEditing === "true"' in source
     assert 'method: "POST"' in source
     assert '"X-SDSCTL-Favorites-Preview": "1"' in source
-    assert "profile_revision: profile.revision" in source
+    assert "profile_revision: savedRevision ?? profile.revision" in source
     assert "textContent" in source
     assert "innerHTML" not in source
     assert "localStorage" not in source

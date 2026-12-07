@@ -2,8 +2,8 @@
 
 This module deliberately owns no HTTP routes and exposes no mutation or write
 executor.  A caller supplies an already-authorized server-side owner secret,
-one opaque profile identifier, and the exact current profile revision it
-reviewed.  The resulting bounded workspace exposes only path-free summaries
+one opaque profile identifier, and the exact revision to preview. The
+resulting bounded workspace exposes only path-free summaries
 and navigation nodes.
 """
 
@@ -14,7 +14,9 @@ from collections.abc import Callable
 
 from .favorites_profile_store import (
     FavoritesProfileConflictError,
+    FavoritesProfileRevision,
     FavoritesProfileStore,
+    FavoritesProfileSummary,
 )
 from .favorites_web_workspace import (
     FavoritesWebNode,
@@ -69,10 +71,23 @@ class FavoritesProfileWorkspacePreviews:
                 expected=expected_profile_revision,
                 actual=actual,
             )
+        return self._open_snapshot(owner_secret, profile)
+
+    def open_saved_revision(
+        self, owner_secret: bytes, profile_id: str, *, profile_revision: int,
+    ) -> tuple[FavoritesWebWorkspaceSummary, FavoritesProfileSummary]:
+        """Preview the requested immutable revision independently of the current head."""
+
+        profile = self._store.get_profile(profile_id, revision=profile_revision)
+        return self._open_snapshot(owner_secret, profile), profile.summary
+
+    def _open_snapshot(
+        self, owner_secret: bytes, profile: FavoritesProfileRevision,
+    ) -> FavoritesWebWorkspaceSummary:
         return self._workspaces.create_read_only_snapshot(
             owner_secret,
             profile.summary.profile_id,
-            source_revision=actual,
+            source_revision=profile.summary.revision,
             snapshot=profile.snapshot,
         )
 

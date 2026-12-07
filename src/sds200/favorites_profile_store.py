@@ -742,7 +742,10 @@ class FavoritesProfileStore:
         with self._lock:
             self._require_open()
             current = self._profile_row(self._connection, profile_id)
-            selected = int(current["latest_revision"]) if revision is None else _revision(revision)
+            latest = int(current["latest_revision"])
+            selected = latest if revision is None else _revision(revision)
+            if selected > latest:
+                raise FavoritesProfileNotFoundError()
             return self._read_revision(self._connection, profile_id, selected)
 
     def list_profiles(self) -> tuple[FavoritesProfileSummary, ...]:

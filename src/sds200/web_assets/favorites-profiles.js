@@ -67,6 +67,12 @@
   const selectionMessage = document.querySelector("#favorites-selection-message");
   const selectedName = document.querySelector("#favorites-selected-name");
   const selectedRevision = document.querySelector("#favorites-selected-revision");
+  const revisionHistory = document.querySelector("#favorites-revision-history");
+  const historyForm = document.querySelector("#favorites-history-form");
+  const historyRevision = document.querySelector("#favorites-history-revision");
+  const historyRange = document.querySelector("#favorites-history-range");
+  const historyCurrent = document.querySelector("#favorites-history-current");
+  const savedMetric = document.querySelector("#favorites-metric-saved");
   const hierarchy = document.querySelector("#favorites-hierarchy");
   const hierarchySearch = document.querySelector("#favorites-hierarchy-search");
   const hierarchyResults = document.querySelector("#favorites-hierarchy-results");
@@ -376,46 +382,74 @@
     }
   }
 
-  function renderSelection(profile) {
+  function configureRevisionHistory(profile, revision = null) {
+    if (savedMetric !== null) savedMetric.hidden = true;
+    if (revision === null) delete root.dataset.revisionView;
+    else root.dataset.revisionView = "history";
+    if (revisionHistory === null) return;
+    revisionHistory.hidden = profile === null || profile.revision < 2;
+    if (revisionHistory.hidden) return;
+    historyRevision.max = String(profile.revision - 1);
+    historyRevision.value = String(revision ?? profile.revision - 1);
+    historyCurrent.hidden = revision === null;
+    text(historyRange, profile.revision === 2
+      ? "Revision 1 is available."
+      : `Earlier revisions 1–${profile.revision - 1} are available.`);
+  }
+
+  function renderSelection(profile, historyRevision) {
+    configureRevisionHistory(profile, historyRevision);
     activeProfile = null;
     syncDraftControls();
     root.dataset.workspaceState = "preview-loading";
     status(selectionState, "foundation", "Opening preview");
     text(selectedName, profile.name);
-    text(selectedRevision, `Revision ${profile.revision}`);
+    text(selectedRevision, `Revision ${historyRevision ?? profile.revision}`);
     text(metrics.compatibility, profile.compatibility.toUpperCase());
     text(metrics.documents, String(profile.document_count));
     text(metrics.revision, `${profile.revision} of ${profile.revision_count}`);
     text(metrics.storage, formatBytes(profile.snapshot_bytes));
-    text(selectionMessage, "Opening the exact current revision as a bounded read-only preview.");
+    text(selectionMessage, historyRevision === null
+      ? "Opening the current saved revision."
+      : `Opening saved revision ${historyRevision}.`);
     resetHierarchy("Loading path-free hierarchy…");
   }
 
-  function renderPreview(profile, preview, nodes) {
+  function renderPreview(profile, preview, nodes, latestRevision = null) {
+    const historical = latestRevision !== null;
     root.dataset.workspaceState = "preview-ready";
-    status(selectionState, "clean", "Preview ready");
+    status(selectionState, "clean", historical ? "Earlier revision" : "Preview ready");
     text(selectedName, profile.name);
     text(selectedRevision, `Revision ${preview.source_revision}`);
     text(metrics.compatibility, profile.compatibility.toUpperCase());
     text(metrics.documents, String(preview.document_count));
-    text(metrics.revision, `${preview.source_revision} of ${profile.revision_count}`);
+    text(metrics.revision, `${preview.source_revision} of ${latestRevision ?? profile.revision_count}`);
     text(metrics.storage, formatBytes(preview.snapshot_bytes));
+    if (historical && savedMetric !== null) {
+      savedMetric.hidden = false;
+      text(savedMetric.querySelector("dd"), new Date(profile.updated_at_ns / 1_000_000).toLocaleString());
+    }
     text(
       sourceState,
-      `${preview.record_count} path-free records are available in this read-only preview.`,
+      historical
+        ? `${nodes.length} hierarchy entries in this revision.`
+        : `${preview.record_count} path-free records are available in this read-only preview.`,
     );
     text(
       selectionMessage,
-      editing
+      historical
+        ? "You are viewing a saved earlier revision. Return to the current revision to edit."
+        : editing
         ? "Select Edit profile to rename an entry and save a new profile revision."
         : "Exact revision loaded. This profile is available for preview.",
     );
     renderHierarchy(nodes);
-    activeProfile = profile;
+    activeProfile = historical ? null : profile;
     syncDraftControls();
   }
 
   function renderEmpty(hasProfiles) {
+    configureRevisionHistory(null);
     activeProfile = null;
     syncDraftControls();
     root.dataset.workspaceState = hasProfiles ? "profiles-no-match" : "profiles-empty";
@@ -436,6 +470,7 @@
   }
 
   function renderFailure() {
+    configureRevisionHistory(null);
     activeProfile = null;
     syncDraftControls();
     root.dataset.workspaceState = "profiles-unavailable";
@@ -453,13 +488,13 @@
     }
   }
 
-  function renderPreviewFailure(profile) {
+  function renderPreviewFailure(profile, revision) {
     activeProfile = null;
     syncDraftControls();
     root.dataset.workspaceState = "preview-unavailable";
     status(selectionState, "unavailable", "Preview unavailable");
     text(selectedName, profile.name);
-    text(selectedRevision, `Revision ${profile.revision}`);
+    text(selectedRevision, `Revision ${revision ?? profile.revision}`);
     text(
       sourceState,
       "The selected revision could not be opened. Select Refresh profiles to retry.",
@@ -481,9 +516,10 @@
     return payload[expectedKey];
   }
 
-  async function openPreview(profile, generation) {
+  async function openPreview(profile, generation, savedRevision) {
+    const historical = savedRevision !== null;
     try {
-      const response = await fetch(PREVIEW_ENDPOINT, {
+      const response = await fetch(historical ? `${PREVIEW_ENDPOINT}/history` : PREVIEW_ENDPOINT, {
         method: "POST",
         cache: "no-store",
         credentials: "same-origin",
@@ -494,14 +530,29 @@
         },
         body: JSON.stringify({
           profile_id: profile.profile_id,
-          profile_revision: profile.revision,
+          profile_revision: savedRevision ?? profile.revision,
         }),
       });
       if (response.status !== 201) throw new Error("preview request failed");
-      const preview = decodePreview(
-        decodeEnvelope(await response.json(), "preview", PREVIEW_PROTOCOL),
-        profile,
-      );
+      const data = await response.json();
+      let displayedProfile = profile;
+      let summary;
+      if (historical) {
+        if (data === null || typeof data !== "object"
+            || !exactKeys(data, ["preview", "profile", "protocol", "version"])
+            || data.protocol !== PREVIEW_PROTOCOL || data.version !== 1) {
+          throw new Error("invalid history response envelope");
+        }
+        displayedProfile = decodeProfile(data.profile);
+        if (displayedProfile.profile_id !== profile.profile_id
+            || displayedProfile.revision !== savedRevision) {
+          throw new Error("unexpected saved revision");
+        }
+        summary = data.preview;
+      } else {
+        summary = decodeEnvelope(data, "preview", PREVIEW_PROTOCOL);
+      }
+      const preview = decodePreview(summary, displayedProfile);
       if (generation !== selectionGeneration) return;
       const nodesResponse = await fetch(
         `${PREVIEW_ENDPOINT}/${preview.workspace_id}/revisions/${preview.revision}/nodes`,
@@ -527,9 +578,11 @@
         throw new Error("invalid preview navigation");
       }
       const nodes = Object.freeze(payload.nodes.map(node => decodeNode(node)));
-      if (generation === selectionGeneration) renderPreview(profile, preview, nodes);
+      if (generation === selectionGeneration) {
+        renderPreview(displayedProfile, preview, nodes, historical ? profile.revision : null);
+      }
     } catch {
-      if (generation === selectionGeneration) renderPreviewFailure(profile);
+      if (generation === selectionGeneration) renderPreviewFailure(profile, savedRevision);
     }
   }
 
@@ -538,20 +591,20 @@
     previewInProgress = true;
     try {
       while (pendingSelection !== null) {
-        const {profile, generation} = pendingSelection;
+        const {profile, generation, savedRevision} = pendingSelection;
         pendingSelection = null;
-        await openPreview(profile, generation);
+        await openPreview(profile, generation, savedRevision);
       }
     } finally {
       previewInProgress = false;
     }
   }
 
-  function selectProfile(profile) {
+  function selectProfile(profile, savedRevision = null) {
     selectedProfileId = profile.profile_id;
     selectionGeneration += 1;
-    pendingSelection = {profile, generation: selectionGeneration};
-    renderSelection(profile);
+    pendingSelection = {profile, generation: selectionGeneration, savedRevision};
+    renderSelection(profile, savedRevision);
     if (!previewInProgress) void openPendingPreviews();
   }
 
@@ -596,6 +649,7 @@
   async function loadProfiles() {
     if (profilesLoading || draft !== null || draftBusy) return;
     activeProfile = null;
+    configureRevisionHistory(null);
     syncDraftControls();
     profilesLoading = true;
     selectionGeneration += 1;
@@ -639,6 +693,11 @@
     if (edit === null) return;
     const hasDraft = draft !== null;
     const locked = draftBusy || hasDraft;
+    if (historyForm !== null) {
+      historyRevision.disabled = locked;
+      historyForm.querySelector("button").disabled = locked;
+      historyCurrent.disabled = locked;
+    }
     edit["edit-tools"].hidden = false;
     edit["open-draft"].hidden = hasDraft;
     edit["open-draft"].disabled = locked || activeProfile === null;
@@ -809,6 +868,20 @@
   }
 
   compatibilityFilter?.addEventListener("change", () => renderProfiles());
+  historyForm?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (draft !== null || draftBusy || profilesLoading) return;
+    const profile = visibleProfiles.find(candidate => candidate.profile_id === selectedProfileId);
+    const revision = Number(historyRevision.value);
+    if (profile && positiveInteger(revision) && revision < profile.revision) {
+      text(edit?.["edit-status"] ?? null, "");
+      selectProfile(profile, revision);
+    }
+  });
+  historyCurrent?.addEventListener("click", () => {
+    if (draft !== null || draftBusy || profilesLoading) return;
+    void loadProfiles();
+  });
   hierarchySearch?.addEventListener("input", filterHierarchy);
   refresh?.addEventListener("click", loadProfiles);
   void loadProfiles();

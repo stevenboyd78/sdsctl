@@ -15,12 +15,14 @@ from starlette.concurrency import run_in_threadpool
 
 from .favorites_editing import FavoritesRecordEditError
 from .favorites_editor import FavoritesEditorError
+from .favorites_profile_http import present_favorites_profile_summary
 from .favorites_profile_store import (
     FavoritesProfileConflictError,
     FavoritesProfileLimitError,
     FavoritesProfileNotFoundError,
     FavoritesProfileStore,
     FavoritesProfileStoreError,
+    FavoritesProfileSummary,
 )
 from .favorites_profile_workspace import FavoritesProfileWorkspacePreviews
 from .favorites_web_presentation import (
@@ -205,6 +207,39 @@ class FavoritesProfilePreviewHTTP:
                     "protocol": FAVORITES_PROFILE_PREVIEW_PROTOCOL,
                     "version": FAVORITES_PROFILE_PREVIEW_PROTOCOL_VERSION,
                     "preview": present_favorites_web_summary(summary),
+                },
+                status_code=201,
+            )
+
+        @app.post(f"{FAVORITES_PROFILE_PREVIEW_PATH}/history", include_in_schema=False)
+        async def open_saved_revision(request: Request) -> JSONResponse:
+            _require_no_query(request)
+            _require_same_origin_creation(request)
+            owner = _owner_secret(request)
+            profile_id, profile_revision = await _read_creation(request)
+
+            def replace_preview() -> tuple[FavoritesWebWorkspaceSummary, FavoritesProfileSummary]:
+                with self._lifecycle_lock:
+                    self._previews.purge_expired()
+                    self._previews.discard_owner(owner)
+                    return self._previews.open_saved_revision(
+                        owner, profile_id, profile_revision=profile_revision,
+                    )
+
+            try:
+                preview, profile = await self._run(replace_preview)
+            except FavoritesProfileNotFoundError:
+                raise _error(404, "Saved Favorites revision is unavailable.") from None
+            except FavoritesWebWorkspaceLimitError:
+                raise _error(503, "Favorites preview capacity is unavailable.") from None
+            except (FavoritesWebWorkspaceError, FavoritesProfileStoreError):
+                raise _error(503, "Favorites preview service is unavailable.") from None
+            return _response(
+                {
+                    "protocol": FAVORITES_PROFILE_PREVIEW_PROTOCOL,
+                    "version": FAVORITES_PROFILE_PREVIEW_PROTOCOL_VERSION,
+                    "preview": present_favorites_web_summary(preview),
+                    "profile": present_favorites_profile_summary(profile),
                 },
                 status_code=201,
             )

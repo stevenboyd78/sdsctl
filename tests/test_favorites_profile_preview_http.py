@@ -296,6 +296,7 @@ def test_preview_routes_are_exact_and_expose_no_mutation_surface(
     }
     assert routes == {
         FAVORITES_PROFILE_PREVIEW_PATH: {"POST"},
+        f"{FAVORITES_PROFILE_PREVIEW_PATH}/history": {"POST"},
         f"{FAVORITES_PROFILE_PREVIEW_PATH}/{{workspace_id}}": {"GET"},
         (f"{FAVORITES_PROFILE_PREVIEW_PATH}/{{workspace_id}}/revisions/{{revision}}/nodes"): {
             "GET"
@@ -361,6 +362,67 @@ def test_operator_opens_exact_path_free_preview_and_navigation(
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["cross-origin-resource-policy"] == "same-origin"
         assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_history_previews_preserve_the_requested_revision_and_stay_read_only(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    document = original.snapshot.documents[0]
+    newer_snapshot = FavoritesStorageSnapshot(
+        catalog_bytes=original.snapshot.catalog_bytes,
+        documents=(FavoritesStorageDocument(
+            filename=document.filename,
+            content=document.content.replace(b"Synthetic Channel", b"Current Dispatch", 1),
+        ),),
+    )
+    current = profile_store.save_revision(
+        PROFILE_ID, expected_revision=1, snapshot=newer_snapshot, name="Shared radio",
+        compatibility=FavoritesProfileCompatibility.SHARED,
+    )
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Historical preview must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    path = f"{FAVORITES_PROFILE_PREVIEW_PATH}/history"
+    body = {"profile_id": PROFILE_ID, "profile_revision": 1}
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.post(path, json=body, headers=_CREATION_HEADERS).status_code == 401
+        _login(client, display=True)
+        assert client.post(path, json=body, headers=_CREATION_HEADERS).status_code == 403
+        _login(client)
+        assert client.post(path, json=body, headers={"Origin": ORIGIN}).status_code == 403
+        assert _open(client, revision=1).status_code == 409
+        for unknown in (3, 10**40):
+            invalid = client.post(path, json={**body, "profile_revision": unknown},
+                                  headers=_CREATION_HEADERS)
+            assert invalid.status_code == 404
+
+        response = client.post(path, json=body, headers=_CREATION_HEADERS)
+        assert response.status_code == 201
+        preview = response.json()["preview"]
+        profile = response.json()["profile"]
+        assert preview["source_revision"] == profile["revision"] == 1
+        assert profile["name"] == "Portable"
+        assert profile["compatibility"] == "sds100"
+        assert profile["updated_at_ns"] == original.summary.updated_at_ns
+        assert preview["read_only"] is True
+        nodes = client.get(
+            f"{FAVORITES_PROFILE_PREVIEW_PATH}/{preview['workspace_id']}/revisions/0/nodes"
+        ).json()["nodes"]
+        assert "Synthetic Channel" in {node["name"] for node in nodes}
+        assert "Current Dispatch" not in {node["name"] for node in nodes}
+        assert not any(any(node["operations"].values()) for node in nodes)
+        assert _open_draft(client).status_code == 409
+        assert _open(client, revision=2).status_code == 201
+        assert response.headers["cache-control"] == "no-store"
+        assert document.filename not in response.text
+        assert str(profile_store.database) not in response.text
+
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == original
+    assert profile_store.get_profile(PROFILE_ID) == current
 
 
 def test_preview_owner_is_session_isolated_and_logout_discards_it(
