@@ -54,18 +54,20 @@ def test_shell_applies_appearance_before_styles_and_exposes_no_write_authority()
     assert 'href="/assets/' not in source
     assert "Read-only profile previews" in source
     assert "cannot contact a scanner, execute a write, or retain a draft" in source
-    assert "Execution is deliberately absent" in source
     assert "filesystem path, raw Favorites bytes, credential, or confirmation token" in source
-    assert "disabled>Review exact plan</button>" in source
-    assert "disabled>Discard workspace</button>" in source
+    assert 'data-profile-editing="true"' not in source
+    assert "hidden disabled>Review change</button>" in source
+    assert "hidden disabled>Discard draft</button>" in source
+    assert "hidden disabled>Save new revision</button>" in source
     assert 'aria-labelledby="favorites-selected-name"' in source
     assert 'aria-labelledby="editor-heading"' not in source
-    assert "<form" not in source
+    assert '<form id="favorites-rename-form" hidden>' in source
+    assert "action=" not in source
     assert "password" not in source.casefold()
     assert "confirmation_token" not in source
 
 
-def test_profile_runtime_is_same_origin_read_only_and_uses_safe_dom_updates() -> None:
+def test_profile_runtime_is_same_origin_and_uses_safe_dom_updates() -> None:
     source = _text("favorites-profiles.js")
 
     assert 'PROFILE_ENDPOINT = "api/v1/favorites/profiles"' in source
@@ -74,6 +76,7 @@ def test_profile_runtime_is_same_origin_read_only_and_uses_safe_dom_updates() ->
     assert 'cache: "no-store"' in source
     assert "fetch(PROFILE_ENDPOINT" in source
     assert "fetch(PREVIEW_ENDPOINT" in source
+    assert 'document.body?.dataset.profileEditing === "true"' in source
     assert 'method: "POST"' in source
     assert '"X-SDSCTL-Favorites-Preview": "1"' in source
     assert "profile_revision: profile.revision" in source

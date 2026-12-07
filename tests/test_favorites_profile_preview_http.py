@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import threading
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -37,6 +38,7 @@ _CREATION_HEADERS = {
     "Sec-Fetch-Site": "same-origin",
     "X-SDSCTL-Favorites-Preview": "1",
 }
+_DRAFT_PATH = "/api/v1/favorites/profile-drafts"
 
 
 def _fast_password_key(password: bytes, salt: bytes) -> bytes:
@@ -67,7 +69,7 @@ def profile_store(tmp_path: Path) -> Iterator[FavoritesProfileStore]:
         "Portable",
         FavoritesProfileCompatibility.SDS100,
         FavoritesStorageSnapshot(
-            catalog_bytes=b"F-List\tPortable\tf_000001.hpd\r\n",
+            catalog_bytes=(_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes(),
             documents=(
                 FavoritesStorageDocument(
                     filename="f_000001.hpd",
@@ -104,6 +106,178 @@ def _open(client: TestClient, *, revision: int = 1):
         headers=_CREATION_HEADERS,
         json={"profile_id": PROFILE_ID, "profile_revision": revision},
     )
+
+
+def _open_draft(client: TestClient):
+    return client.post(
+        _DRAFT_PATH, headers=_CREATION_HEADERS,
+        json={"profile_id": PROFILE_ID, "profile_revision": 1},
+    )
+
+
+def _draft_post(client: TestClient, draft: dict, action: str, **fields):
+    return client.post(
+        f"{_DRAFT_PATH}/{draft['workspace_id']}/{action}",
+        headers=_CREATION_HEADERS, json={"revision": draft["revision"], **fields},
+    )
+
+
+def _rename_channel(client: TestClient, payload: dict, name: str = "Reviewed Channel"):
+    node = next(node for node in payload["nodes"] if node["name"] == "Synthetic Channel")
+    assert node["operations"] == {"rename": True, "duplicate": False, "delete": False}
+    return _draft_post(client, payload["draft"], "rename", node_id=node["node_id"], name=name)
+
+
+def test_opt_in_profile_draft_undo_review_save_and_reopen_in_another_session(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Profile drafting must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    baseline = profile_store.get_profile(PROFILE_ID)
+    with TestClient(app, base_url=ORIGIN) as first, TestClient(app, base_url=ORIGIN) as second:
+        assert _open_draft(first).status_code == 401
+        _login(first)
+        _login(second)
+        assert 'data-profile-editing="true"' in first.get("/favorites").text
+        assert first.post(
+            _DRAFT_PATH, json={"profile_id": PROFILE_ID, "profile_revision": 1},
+            headers={"Origin": ORIGIN},
+        ).status_code == 403
+        opened = _open_draft(first)
+        assert opened.status_code == 200
+        initial = opened.json()
+        assert initial["draft"]["source_revision"] == 1
+        draft_url = f"{_DRAFT_PATH}/{initial['draft']['workspace_id']}"
+        assert second.get(draft_url).status_code == 404
+        assert _rename_channel(first, initial, name="bad\tname").status_code == 422
+        changed = _rename_channel(first, initial)
+        assert changed.status_code == 200
+        changed_draft = changed.json()["draft"]
+        assert changed_draft["dirty"] is True
+        assert changed_draft["undo_count"] == 1
+        resumed = _open_draft(first).json()["draft"]
+        assert resumed["workspace_id"] == changed_draft["workspace_id"]
+        assert resumed["revision"] == changed_draft["revision"]
+        assert resumed["dirty"] is True
+        assert _rename_channel(first, initial).status_code == 409
+        assert _draft_post(
+            first, changed_draft, "save", confirmation_token="x" * 43,
+        ).status_code == 422
+        reviewed = _draft_post(first, changed_draft, "review")
+        assert reviewed.status_code == 200
+        review = reviewed.json()["review"]
+        assert (review["before"], review["after"], review["blocked"]) == (
+            "Synthetic Channel", "Reviewed Channel", False,
+        )
+        assert review["changed_source_count"] == 1
+        assert _draft_post(
+            second, changed_draft, "save", confirmation_token=review["confirmation_token"],
+        ).status_code == 404
+        undone = _draft_post(first, changed_draft, "undo")
+        assert undone.status_code == 200
+        assert undone.json()["draft"]["dirty"] is False
+        assert _draft_post(
+            first, changed_draft, "save", confirmation_token=review["confirmation_token"],
+        ).status_code == 409
+        redone = _rename_channel(first, undone.json()).json()["draft"]
+        assert _draft_post(
+            first, redone, "save", confirmation_token=review["confirmation_token"],
+        ).status_code == 422
+        new_review = _draft_post(first, redone, "review").json()["review"]
+        assert new_review["confirmation_token"] != review["confirmation_token"]
+        assert profile_store.get_profile(PROFILE_ID) == baseline
+        saved = _draft_post(
+            first, redone, "save", confirmation_token=new_review["confirmation_token"],
+        )
+        assert saved.status_code == 200
+        assert saved.json() == {"profile_id": PROFILE_ID, "revision": 2}
+        assert first.get(draft_url).status_code == 404
+        assert _draft_post(
+            first, redone, "save", confirmation_token=new_review["confirmation_token"],
+        ).status_code == 404
+        opened_elsewhere = _open(second, revision=2).json()["preview"]
+        reopened = second.get(
+            f"{FAVORITES_PROFILE_PREVIEW_PATH}/{opened_elsewhere['workspace_id']}/revisions/0/nodes"
+        )
+        assert reopened.status_code == 200
+        assert any(node["name"] == "Reviewed Channel" for node in reopened.json()["nodes"])
+        for response in (opened, changed, reviewed, saved):
+            assert response.headers["cache-control"] == "no-store"
+            assert "f_000001.hpd" not in response.text
+            assert str(profile_store.database) not in response.text
+
+    current = profile_store.get_profile(PROFILE_ID)
+    assert current.snapshot.catalog_bytes == baseline.snapshot.catalog_bytes
+    assert current.snapshot.documents[0].content == baseline.snapshot.documents[0].content.replace(
+        b"Synthetic Channel", b"Reviewed Channel", 1,
+    )
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == baseline
+    with FavoritesProfileStore(profile_store.database.parent) as reopened_store:
+        assert reopened_store.get_profile(PROFILE_ID) == current
+        assert reopened_store.get_profile(PROFILE_ID, revision=1) == baseline
+
+
+def test_simultaneous_draft_saves_keep_the_winner_and_return_conflict(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    app = create_web_dashboard_app(
+        lambda: None, lan_authentication=_authentication(),
+        favorites_profile_store=profile_store, favorites_profile_editing=True,
+    )
+    with TestClient(app, base_url=ORIGIN) as first, TestClient(app, base_url=ORIGIN) as second:
+        saves = []
+        for index, client in enumerate((first, second)):
+            _login(client)
+            opened = _open_draft(client).json()
+            changed = _rename_channel(client, opened, f"Candidate {index}").json()["draft"]
+            token = _draft_post(client, changed, "review").json()["review"]["confirmation_token"]
+            saves.append((client, changed, token))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [
+                pool.submit(_draft_post, client, draft, "save", confirmation_token=token)
+                for client, draft, token in saves
+            ]
+            status_codes = [future.result(timeout=5).status_code for future in futures]
+        assert sorted(status_codes) == [200, 409]
+        winner = status_codes.index(200)
+        assert profile_store.get_profile(PROFILE_ID).summary.revision == 2
+        assert f"Candidate {winner}".encode() in (
+            profile_store.get_profile(PROFILE_ID).snapshot.documents[0].content
+        )
+
+
+def test_profile_drafts_require_opt_in_and_discard_on_logout(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    with pytest.raises(ValueError, match="native HTTPS"):
+        create_web_dashboard_app(
+            lambda: None, home_assistant_ingress=True,
+            favorites_profile_store=profile_store, favorites_profile_editing=True,
+        )
+    for editing in (False, True):
+        app = create_web_dashboard_app(
+            lambda: None, lan_authentication=_authentication(),
+            favorites_profile_store=profile_store, favorites_profile_editing=editing,
+        )
+        with TestClient(app, base_url=ORIGIN) as client:
+            _login(client, display=True)
+            assert _open_draft(client).status_code == 403
+            _login(client)
+            opened = _open_draft(client)
+            if not editing:
+                assert opened.status_code == 404
+                continue
+            assert opened.status_code == 200
+            draft = opened.json()["draft"]
+            logout = client.post("/auth/logout", headers={"Origin": ORIGIN}, follow_redirects=False)
+            assert logout.status_code == 303
+            _login(client)
+            assert client.get(f"{_DRAFT_PATH}/{draft['workspace_id']}").status_code == 404
+            assert profile_store.get_profile(PROFILE_ID).summary.revision == 1
 
 
 def test_preview_routes_are_exact_and_expose_no_mutation_surface(

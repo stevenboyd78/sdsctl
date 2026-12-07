@@ -518,6 +518,7 @@ def create_web_dashboard_app(
     supplemental_demand: bool = False,
     supplemental_consumer: bool = False,
     favorites_profile_store: FavoritesProfileStore | None = None,
+    favorites_profile_editing: bool = False,
 ) -> FastAPI:
     """Create the daemon-backed web application without scanner ownership."""
 
@@ -572,6 +573,14 @@ def create_web_dashboard_app(
         raise ValueError(
             "Favorites profile summary reads require authenticated dashboard admission."
         )
+    if type(favorites_profile_editing) is not bool:
+        raise TypeError("Favorites profile editing setting must be boolean.")
+    if favorites_profile_editing and (
+        favorites_profile_store is None or lan_authentication is None or home_assistant_ingress
+    ):
+        raise ValueError(
+            "Favorites profile editing requires a saved profile store and native HTTPS."
+        )
     if lan_authentication is not None and not isinstance(
         lan_authentication,
         WebDashboardAuthentication,
@@ -618,7 +627,7 @@ def create_web_dashboard_app(
         openapi_url="/api/v1/openapi.json",
     )
     favorites_profile_previews = (
-        FavoritesProfilePreviewHTTP(favorites_profile_store)
+        FavoritesProfilePreviewHTTP(favorites_profile_store, editing=favorites_profile_editing)
         if favorites_profile_store is not None
         else None
     )
@@ -676,7 +685,7 @@ def create_web_dashboard_app(
         assert favorites_profile_previews is not None
         favorites_profile_previews.attach(app)
         app.router.add_event_handler("shutdown", favorites_profile_previews.close)
-        attach_favorites_profile_browser_routes(app)
+        attach_favorites_profile_browser_routes(app, editing=favorites_profile_editing)
 
     @app.get(
         "/",

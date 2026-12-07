@@ -3,6 +3,7 @@
 
   const PROFILE_ENDPOINT = "api/v1/favorites/profiles";
   const PREVIEW_ENDPOINT = "api/v1/favorites/profile-previews";
+  const DRAFT_ENDPOINT = "api/v1/favorites/profile-drafts";
   const PROFILE_PROTOCOL = "sdsctl.favorites-profiles";
   const PREVIEW_PROTOCOL = "sdsctl.favorites-profile-preview";
   const MAX_PROFILES = 64;
@@ -83,6 +84,18 @@
   let pendingSelection = null;
   let previewInProgress = false;
   let hierarchyPreview = null;
+  const editing = document.body?.dataset.profileEditing === "true";
+  const edit = editing ? Object.fromEntries([
+    "edit-tools", "open-draft", "undo-draft", "reload-draft", "edit-status",
+    "rename-form", "rename-entry", "rename-name", "review-state", "review-summary",
+    "review-before", "review-after", "review-help", "review-draft", "save-draft", "discard-draft",
+  ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
+  let activeProfile = null;
+  let draft = null;
+  let renameNode = null;
+  let review = null;
+  let draftBusy = false;
+  let draftUncertain = false;
 
   function exactKeys(value, keys) {
     return Object.keys(value).sort().join("\u0000") === keys.join("\u0000");
@@ -138,7 +151,7 @@
     return Object.freeze({...value});
   }
 
-  function decodePreview(value, profile) {
+  function decodePreview(value, profile, readOnly = true) {
     if (value === null
         || typeof value !== "object"
         || Array.isArray(value)
@@ -146,11 +159,13 @@
         || !opaqueIdentifier(value.workspace_id, 24)
         || value.source_label !== profile.profile_id
         || value.source_revision !== profile.revision
-        || value.read_only !== true
-        || value.revision !== 0
-        || value.dirty !== false
-        || value.undo_count !== 0
-        || value.mutation_count !== 0
+        || value.read_only !== readOnly
+        || (readOnly && (value.revision !== 0 || value.dirty !== false
+          || value.undo_count !== 0 || value.mutation_count !== 0))
+        || !nonnegativeInteger(value.revision)
+        || typeof value.dirty !== "boolean"
+        || !nonnegativeInteger(value.undo_count)
+        || !nonnegativeInteger(value.mutation_count)
         || !nonnegativeInteger(value.document_count)
         || !nonnegativeInteger(value.record_count)
         || !nonnegativeInteger(value.snapshot_bytes)
@@ -165,7 +180,7 @@
     return Object.freeze({...value});
   }
 
-  function decodeNode(value) {
+  function decodeNode(value, editable = false) {
     if (value === null
         || typeof value !== "object"
         || Array.isArray(value)
@@ -181,7 +196,8 @@
         || Array.isArray(value.operations)
         || Object.keys(value.operations).sort().join("\u0000")
           !== "delete\u0000duplicate\u0000rename"
-        || value.operations.rename !== false
+        || typeof value.operations.rename !== "boolean"
+        || (!editable && value.operations.rename)
         || value.operations.duplicate !== false
         || value.operations.delete !== false) {
       throw new Error("invalid preview node");
@@ -276,6 +292,23 @@
         });
         item.append(disclosure);
       }
+      if (draft !== null && node.operations.rename) {
+        const rename = document.createElement("button");
+        rename.type = "button";
+        rename.className = "rename-entry";
+        rename.textContent = "Rename";
+        rename.setAttribute("aria-label", `Rename ${label}`);
+        rename.addEventListener("click", () => {
+          if (draftBusy || draftUncertain) return;
+          renameNode = node;
+          edit["rename-entry"].textContent = label;
+          edit["rename-name"].value = node.name ?? "";
+          syncDraftControls();
+          edit["rename-name"].focus();
+          edit["rename-name"].select();
+        });
+        item.append(rename);
+      }
       content.append(item);
       return {node, item, name, disclosure, caret, searchableName: label.toLowerCase()};
     });
@@ -344,6 +377,8 @@
   }
 
   function renderSelection(profile) {
+    activeProfile = null;
+    syncDraftControls();
     root.dataset.workspaceState = "preview-loading";
     status(selectionState, "foundation", "Opening preview");
     text(selectedName, profile.name);
@@ -371,12 +406,18 @@
     );
     text(
       selectionMessage,
-      "Exact revision loaded. Profile editing, raw source bytes, target selection, and write execution remain unavailable.",
+      editing
+        ? "Select Edit profile to rename an entry and save a new profile revision."
+        : "Exact revision loaded. This profile is available for preview.",
     );
     renderHierarchy(nodes);
+    activeProfile = profile;
+    syncDraftControls();
   }
 
   function renderEmpty(hasProfiles) {
+    activeProfile = null;
+    syncDraftControls();
     root.dataset.workspaceState = hasProfiles ? "profiles-no-match" : "profiles-empty";
     status(selectionState, "unavailable", hasProfiles ? "No matches" : "No profiles");
     selectionGeneration += 1;
@@ -395,6 +436,8 @@
   }
 
   function renderFailure() {
+    activeProfile = null;
+    syncDraftControls();
     root.dataset.workspaceState = "profiles-unavailable";
     status(selectionState, "unavailable", "Unavailable");
     status(count, "unavailable", "—");
@@ -411,6 +454,8 @@
   }
 
   function renderPreviewFailure(profile) {
+    activeProfile = null;
+    syncDraftControls();
     root.dataset.workspaceState = "preview-unavailable";
     status(selectionState, "unavailable", "Preview unavailable");
     text(selectedName, profile.name);
@@ -481,7 +526,7 @@
           || payload.nodes.length > MAX_NODES) {
         throw new Error("invalid preview navigation");
       }
-      const nodes = Object.freeze(payload.nodes.map(decodeNode));
+      const nodes = Object.freeze(payload.nodes.map(node => decodeNode(node)));
       if (generation === selectionGeneration) renderPreview(profile, preview, nodes);
     } catch {
       if (generation === selectionGeneration) renderPreviewFailure(profile);
@@ -549,7 +594,9 @@
   }
 
   async function loadProfiles() {
-    if (profilesLoading) return;
+    if (profilesLoading || draft !== null || draftBusy) return;
+    activeProfile = null;
+    syncDraftControls();
     profilesLoading = true;
     selectionGeneration += 1;
     pendingSelection = null;
@@ -586,6 +633,170 @@
       profilesLoading = false;
       refresh?.setAttribute("aria-disabled", "false");
     }
+  }
+
+  function syncDraftControls() {
+    if (edit === null) return;
+    const hasDraft = draft !== null;
+    const locked = draftBusy || hasDraft;
+    edit["edit-tools"].hidden = false;
+    edit["open-draft"].hidden = hasDraft;
+    edit["open-draft"].disabled = locked || activeProfile === null;
+    edit["undo-draft"].hidden = !draft?.dirty;
+    edit["undo-draft"].disabled = draftBusy || draftUncertain;
+    edit["reload-draft"].hidden = !hasDraft || !draftUncertain;
+    edit["reload-draft"].disabled = draftBusy;
+    edit["rename-form"].hidden = renameNode === null || draftUncertain;
+    edit["rename-form"].querySelector("button").disabled = draftBusy;
+    edit["review-draft"].hidden = !hasDraft || review?.confirmation_token != null;
+    edit["review-draft"].disabled = draftBusy || draftUncertain || !draft?.dirty;
+    edit["save-draft"].hidden = review?.confirmation_token == null;
+    edit["save-draft"].disabled = draftBusy || draftUncertain;
+    edit["discard-draft"].hidden = !hasDraft;
+    edit["discard-draft"].disabled = draftBusy || draftUncertain;
+    edit["review-summary"].hidden = review === null;
+    text(edit["review-before"], review?.before ?? "—");
+    text(edit["review-after"], review?.after ?? "—");
+    status(edit["review-state"], review?.blocked ? "unavailable" : "foundation",
+      review === null ? "Not reviewed" : review.blocked ? "Blocked" : "Ready to save");
+    text(edit["review-help"], review?.blocked
+      ? "This change could not be validated. Undo the rename or discard the draft."
+      : "Saving adds a new server-side revision. Earlier revisions are kept.");
+    if (locked) {
+      picker.disabled = compatibilityFilter.disabled = true;
+      refresh.setAttribute("aria-disabled", "true");
+    } else if (!profilesLoading && activeProfile !== null) {
+      picker.disabled = compatibilityFilter.disabled = false;
+      refresh.setAttribute("aria-disabled", "false");
+    }
+  }
+
+  async function requestDraft(action, body) {
+    const target = draft === null ? DRAFT_ENDPOINT : `${DRAFT_ENDPOINT}/${draft.workspace_id}${action}`;
+    const headers = {Accept: "application/json"};
+    const options = {headers, cache: "no-store", credentials: "same-origin"};
+    if (body !== undefined) {
+      options.method = "POST";
+      headers["Content-Type"] = "application/json";
+      headers["X-SDSCTL-Favorites-Preview"] = "1";
+      options.body = JSON.stringify(body);
+    }
+    const response = await fetch(target, options);
+    if (!response.ok) {
+      const error = new Error((await response.json()).detail || "Favorites request failed.");
+      error.status = response.status;
+      throw error;
+    }
+    return response.json();
+  }
+
+  function showDraft(payload) {
+    const next = decodePreview(payload.draft, activeProfile, false);
+    if (!Array.isArray(payload.nodes) || payload.nodes.length > MAX_NODES
+        || (draft !== null && next.workspace_id !== draft.workspace_id)) {
+      throw new Error("The draft response was invalid.");
+    }
+    const nodes = payload.nodes.map(node => decodeNode(node, true));
+    draft = next;
+    draftUncertain = false;
+    renameNode = review = null;
+    status(selectionState, "foundation", "Editing draft");
+    text(sourceState, "The hierarchy shows the current draft.");
+    text(selectionMessage, draft.dirty
+      ? "Review your rename before saving or undo it to edit another entry."
+      : "Choose Rename next to an entry in the hierarchy.");
+    if (hierarchySearch.value) hierarchySearch.value = "";
+    renderHierarchy(nodes);
+  }
+
+  function finishDraft(message) {
+    draft = renameNode = review = null;
+    draftUncertain = false;
+    text(edit["edit-status"], message);
+    activeProfile = null;
+    draftBusy = false;
+    return loadProfiles();
+  }
+
+  async function runDraft(action, focusAfter) {
+    if (draftBusy) return;
+    draftBusy = true;
+    text(edit["edit-status"], "");
+    syncDraftControls();
+    try {
+      await action();
+      if (focusAfter) {
+        draftBusy = false;
+        syncDraftControls();
+        focusAfter()?.focus();
+      }
+    } catch (error) {
+      review = null;
+      if (draft !== null && (error.status === 401 || error.status === 404)) {
+        await finishDraft("The draft is unavailable. Refresh completed profiles to confirm the saved revision.");
+      } else {
+        // On an interrupted response, reload before retrying a mutation.
+        draftUncertain = draft !== null && (draftUncertain
+          || error.status === undefined || error.status >= 500);
+        text(edit["edit-status"], error.message || "The draft request failed.");
+      }
+    } finally {
+      draftBusy = false;
+      syncDraftControls();
+    }
+  }
+
+  if (edit !== null) {
+    const listen = (id, action, focusAfter) =>
+      edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
+    listen("open-draft", async () => {
+      showDraft(await requestDraft("", {
+        profile_id: activeProfile.profile_id, profile_revision: activeProfile.revision,
+      }));
+      hierarchy.querySelector(".rename-entry")?.focus();
+    });
+    listen("undo-draft", async () => {
+      showDraft(await requestDraft("/undo", {revision: draft.revision}));
+      text(edit["edit-status"], "Rename undone.");
+      hierarchy.querySelector(".rename-entry")?.focus();
+    });
+    listen("reload-draft", async () => showDraft(await requestDraft("")));
+    listen("review-draft", async () => {
+      const result = (await requestDraft("/review", {revision: draft.revision})).review;
+      if (result.workspace_id !== draft.workspace_id || result.revision !== draft.revision
+          || typeof result.after !== "string"
+          || (result.before !== null && typeof result.before !== "string")
+          || typeof result.blocked !== "boolean"
+          || (result.blocked ? result.confirmation_token !== null
+            : !opaqueIdentifier(result.confirmation_token, 43))) {
+        throw new Error("The review response was invalid.");
+      }
+      review = result;
+    }, () => review?.blocked ? edit["undo-draft"] : edit["save-draft"]);
+    listen("save-draft", async () => {
+      const saved = await requestDraft("/save", {
+        revision: draft.revision, confirmation_token: review.confirmation_token,
+      });
+      if (saved.profile_id !== activeProfile.profile_id || saved.revision !== activeProfile.revision + 1) {
+        throw new Error("The save response was invalid.");
+      }
+      await finishDraft(`Saved revision ${saved.revision}.`);
+    });
+    listen("discard-draft", async () => {
+      await requestDraft("/discard", {revision: draft.revision});
+      await finishDraft("Draft discarded.");
+    });
+    edit["rename-form"].addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (renameNode === null) return;
+      void runDraft(async () => {
+        showDraft(await requestDraft("/rename", {
+          revision: draft.revision, node_id: renameNode.node_id, name: edit["rename-name"].value,
+        }));
+        text(edit["edit-status"], "Rename is ready to review.");
+      }, () => edit["review-draft"]);
+    });
+    syncDraftControls();
   }
 
   if (picker instanceof HTMLSelectElement) {

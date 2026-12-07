@@ -312,6 +312,19 @@ select:disabled {
 .tree .hierarchy-marker { flex: 0 0 0.8em; text-align: center; }
 .tree .hierarchy-row > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .tree [hidden] { display: none; }
+.tree .rename-entry { flex-shrink: 0; width: auto; margin: 0.25rem; padding-inline: 0.5rem; }
+
+body[data-profile-editing="true"] .preview-only,
+[hidden] { display: none !important; }
+
+body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--space-3); }
+
+.edit-tools { margin-top: var(--space-3); }
+.edit-tools form { margin-top: var(--space-3); }
+.edit-tools p:empty { display: none; }
+.edit-tools input { width: 100%; }
+.edit-tools form button { margin-top: var(--space-2); }
+.rename-summary dd { overflow-wrap: anywhere; }
 
 .metric-grid,
 .review-summary {

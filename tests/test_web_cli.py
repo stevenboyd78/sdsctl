@@ -1144,6 +1144,18 @@ def test_web_cli_favorites_profiles_require_guarded_absolute_directory(
         ) in capsys.readouterr().err
 
 
+def test_web_cli_favorites_profile_editing_requires_a_native_operator_store(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    for arguments in (
+        ["--authenticated-lan"],
+        ["--home-assistant-ingress", "--favorites-profile-directory", str(tmp_path / "profiles")],
+    ):
+        assert cli.main(["web", "--favorites-profile-editing", *arguments], environ={}) == 2
+        assert "--favorites-profile-editing requires" in capsys.readouterr().err
+
+
 def test_web_cli_home_assistant_ingress_owns_and_closes_favorites_profiles(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

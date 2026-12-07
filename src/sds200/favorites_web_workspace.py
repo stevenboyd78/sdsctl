@@ -1,9 +1,7 @@
 """Bounded process-local ownership for a future Favorites web workspace.
 
-This module deliberately owns no HTTP routes and performs no write execution.
-It binds an already-authorized opaque owner to one configured copied-tree
-source, mediates revisioned in-memory edits, and expires all state on process
-restart.  A browser-supplied filesystem path is never accepted or returned.
+This module owns no HTTP routes or device execution. It binds an authorized
+owner to a copied tree or server-side snapshot and mediates revisioned edits.
 """
 
 from __future__ import annotations
@@ -37,6 +35,11 @@ from .favorites_hierarchy import FavoritesHierarchyError
 from .favorites_navigation import (
     FavoritesNavigationKind,
     FavoritesNavigationPath,
+)
+from .favorites_profile_store import (
+    FavoritesProfileConflictError,
+    FavoritesProfileStore,
+    FavoritesProfileSummary,
 )
 from .favorites_schema import (
     FavoritesSchemaRule,
@@ -230,6 +233,8 @@ class _Workspace:
         default_factory=dict,
         repr=False,
     )
+    profile_rename: tuple[str | None, str] | None = None
+    profile_review_token: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,7 +259,7 @@ class _ReadOnlySnapshotStorage:
         return self.snapshot
 
     def execute(self, _plan: FavoritesWritePlan) -> FavoritesEditorWriteResult:
-        raise FavoritesEditorError("Favorites snapshot workspace is read-only.")
+        raise FavoritesEditorError("Favorites snapshot has no device or filesystem write target.")
 
 
 def _owner_digest(owner_secret: bytes) -> bytes:
@@ -285,6 +290,7 @@ class FavoritesWebWorkspaces:
         sources: tuple[FavoritesWebWorkspaceSource, ...],
         *,
         allow_read_only_snapshots: bool = False,
+        allow_profile_drafts: bool = False,
         limits: FavoritesWebWorkspaceLimits | None = None,
         clock: _Clock = time.monotonic,
         token_factory: _TokenFactory | None = None,
@@ -294,9 +300,9 @@ class FavoritesWebWorkspaces:
             not isinstance(source, FavoritesWebWorkspaceSource) for source in sources
         ):
             raise TypeError("Favorites web workspace sources must be one exact tuple.")
-        if type(allow_read_only_snapshots) is not bool:
+        if type(allow_read_only_snapshots) is not bool or type(allow_profile_drafts) is not bool:
             raise TypeError("Favorites web snapshot policy must be boolean.")
-        if not sources and not allow_read_only_snapshots:
+        if not sources and not (allow_read_only_snapshots or allow_profile_drafts):
             raise ValueError("Favorites web workspace requires a configured source.")
         by_label = {source.label: source for source in sources}
         if len(by_label) != len(sources):
@@ -313,6 +319,7 @@ class FavoritesWebWorkspaces:
             raise TypeError("Favorites web workspace factories must be callable.")
         self._sources = by_label
         self._allow_read_only_snapshots = allow_read_only_snapshots
+        self._allow_profile_drafts = allow_profile_drafts
         self._limits = limits
         self._clock = clock
         self._token_factory = token_factory or (lambda: secrets.token_urlsafe(32))
@@ -482,18 +489,70 @@ class FavoritesWebWorkspaces:
     ) -> FavoritesWebWorkspaceSummary:
         """Open one trusted server-side snapshot without a writable target."""
 
+        return self._create_snapshot(
+            owner_secret, source_label, source_revision, snapshot, read_only=True
+        )
+
+    def create_profile_draft(
+        self,
+        owner_secret: bytes,
+        store: FavoritesProfileStore,
+        profile_id: str,
+        *,
+        expected_profile_revision: int,
+    ) -> FavoritesWebWorkspaceSummary:
+        """Open or resume an owner's draft of the exact current profile revision."""
+
+        if type(expected_profile_revision) is not int or expected_profile_revision <= 0:
+            raise ValueError("Favorites profile draft revision must be positive.")
+        profile = store.get_profile(profile_id)
+        actual = profile.summary.revision
+        if expected_profile_revision != actual:
+            raise FavoritesProfileConflictError(expected=expected_profile_revision, actual=actual)
+        owner = _owner_digest(owner_secret)
+        with self._lock:
+            self._require_open_locked()
+            if not self._allow_profile_drafts:
+                raise FavoritesWebWorkspaceNotFoundError()
+            self._purge_locked(self._clock())
+            for workspace in tuple(self._workspaces.values()):
+                if (
+                    workspace.read_only
+                    or workspace.source_revision is None
+                    or not compare_digest(workspace.owner_digest, owner)
+                ):
+                    continue
+                if workspace.source_label == profile_id and workspace.source_revision == actual:
+                    return self.summary(owner_secret, workspace.workspace_id)
+                self._remove_locked(workspace.workspace_id)
+            return self._create_snapshot(
+                owner_secret, profile_id, actual, profile.snapshot, read_only=False
+            )
+
+    def _create_snapshot(
+        self,
+        owner_secret: bytes,
+        source_label: str,
+        source_revision: int,
+        snapshot: FavoritesStorageSnapshot,
+        *,
+        read_only: bool,
+    ) -> FavoritesWebWorkspaceSummary:
         owner = _owner_digest(owner_secret)
         if (
             not isinstance(source_label, str)
-            or _SOURCE_LABEL.fullmatch(source_label) is None
+            or (
+                _SOURCE_LABEL.fullmatch(source_label) is None
+                and _WORKSPACE_ID.fullmatch(source_label) is None
+            )
             or type(source_revision) is not int
             or source_revision <= 0
             or not isinstance(snapshot, FavoritesStorageSnapshot)
         ):
-            raise ValueError("Favorites read-only snapshot source is invalid.")
+            raise ValueError("Favorites snapshot source is invalid.")
         with self._lock:
             self._require_open_locked()
-            if not self._allow_read_only_snapshots:
+            if not (self._allow_read_only_snapshots if read_only else self._allow_profile_drafts):
                 raise FavoritesWebWorkspaceNotFoundError()
             now = self._clock()
             self._purge_locked(now)
@@ -504,7 +563,7 @@ class FavoritesWebWorkspaces:
                     owner=owner,
                     source_label=source_label,
                     source_revision=source_revision,
-                    read_only=True,
+                    read_only=read_only,
                     editor=editor,
                     now=now,
                 )
@@ -651,14 +710,14 @@ class FavoritesWebWorkspaces:
                     kind=node.kind,
                     name=node.name,
                     child_count=len(node.children),
-                    can_rename=not workspace.read_only,
-                    can_duplicate=not workspace.read_only
+                    can_rename=not workspace.read_only and workspace.profile_rename is None,
+                    can_duplicate=not workspace.read_only and workspace.source_revision is None
                     and node.kind
                     in (
                         FavoritesNavigationKind.CONVENTIONAL_CHANNEL,
                         FavoritesNavigationKind.TRUNK_CHANNEL,
                     ),
-                    can_delete=not workspace.read_only
+                    can_delete=not workspace.read_only and workspace.source_revision is None
                     and node.kind
                     in (
                         FavoritesNavigationKind.CONVENTIONAL_CHANNEL,
@@ -690,6 +749,7 @@ class FavoritesWebWorkspaces:
         workspace.revision += 1
         workspace.mutation_count += 1
         workspace.record_count = record_count
+        workspace.profile_review_token = None
         self._invalidate_node_ids_locked(workspace)
         return self._summary_locked(workspace)
 
@@ -708,10 +768,20 @@ class FavoritesWebWorkspaces:
         with self._lock:
             workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
             self._before_mutation_locked(workspace)
+            path = self._node_path_locked(workspace, node_id)
+            profile_rename = None
+            if workspace.source_revision is not None:
+                previous_name = workspace.editor.node(path).name
+                if workspace.profile_rename is not None:
+                    raise FavoritesEditorError("Undo the pending rename before editing again.")
+                if not name.strip() or name == previous_name:
+                    raise FavoritesEditorError("Enter a different, nonempty name.")
+                profile_rename = (previous_name, name)
             workspace.editor.rename(
-                self._node_path_locked(workspace, node_id),
+                path,
                 name,
             )
+            workspace.profile_rename = profile_rename
             return self._after_mutation_locked(workspace)
 
     def duplicate(
@@ -729,6 +799,8 @@ class FavoritesWebWorkspaces:
         with self._lock:
             workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
             self._before_mutation_locked(workspace)
+            if workspace.source_revision is not None:
+                raise FavoritesWebWorkspaceNotFoundError()
             if workspace.record_count >= self._limits.max_records:
                 raise FavoritesWebWorkspaceLimitError(
                     "Favorites web workspace record limit was reached."
@@ -753,6 +825,8 @@ class FavoritesWebWorkspaces:
         with self._lock:
             workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
             self._before_mutation_locked(workspace)
+            if workspace.source_revision is not None:
+                raise FavoritesWebWorkspaceNotFoundError()
             workspace.editor.delete(self._node_path_locked(workspace, node_id))
             return self._after_mutation_locked(workspace)
 
@@ -774,6 +848,7 @@ class FavoritesWebWorkspaces:
             self._before_mutation_locked(workspace)
             if not workspace.editor.undo():
                 raise RuntimeError("Favorites web workspace undo state changed unexpectedly.")
+            workspace.profile_rename = None
             return self._after_mutation_locked(workspace)
 
     def reset(
@@ -794,6 +869,7 @@ class FavoritesWebWorkspaces:
             self._before_mutation_locked(workspace)
             if not workspace.editor.reset():
                 raise RuntimeError("Favorites web workspace reset state changed unexpectedly.")
+            workspace.profile_rename = None
             return self._after_mutation_locked(workspace)
 
     def review(
@@ -855,6 +931,49 @@ class FavoritesWebWorkspaces:
                     for (rule, severity), count in diagnostic_counts.items()
                 ),
             )
+
+    def review_profile_draft(
+        self, owner_secret: bytes, workspace_id: str, *, expected_revision: int
+    ) -> tuple[FavoritesWebWorkspaceReview, tuple[str | None, str], str | None]:
+        """Bind a fresh single-use approval to this owner's exact draft revision."""
+
+        owner = _owner_digest(owner_secret)
+        with self._lock:
+            workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
+            if workspace.source_revision is None or workspace.profile_rename is None:
+                raise FavoritesEditorError("Rename one entry before reviewing the profile.")
+            review = self.review(owner_secret, workspace_id, expected_revision=expected_revision)
+            token = None if review.blocked else secrets.token_urlsafe(32)
+            workspace.profile_review_token = token
+            return review, workspace.profile_rename, token
+
+    def save_profile_draft(
+        self,
+        owner_secret: bytes,
+        workspace_id: str,
+        *,
+        expected_revision: int,
+        confirmation_token: str,
+        store: FavoritesProfileStore,
+    ) -> FavoritesProfileSummary:
+        """Append the reviewed snapshot to its original profile and close the draft."""
+
+        owner = _owner_digest(owner_secret)
+        with self._lock:
+            workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
+            if (
+                workspace.source_revision is None
+                or workspace.profile_review_token is None
+                or not compare_digest(confirmation_token, workspace.profile_review_token)
+            ):
+                raise FavoritesEditorError("Review this exact draft before saving.")
+            saved = store.save_revision(
+                workspace.source_label,
+                expected_revision=workspace.source_revision,
+                snapshot=workspace.editor.intended_snapshot,
+            )
+            self._remove_locked(workspace_id)
+            return saved.summary
 
     def discard(self, owner_secret: bytes, workspace_id: str) -> None:
         """Discard one authorized workspace without executing its plan."""
