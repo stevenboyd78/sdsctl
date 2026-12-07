@@ -18,6 +18,7 @@ import pytest
 from sds200.audio import AudioChunk
 from sds200.daemon_api import DaemonApiErrorCode
 from sds200.daemon_api import DaemonApiOperation as Op
+from sds200.daemon_client import DAEMON_API_CLIENT_DEFAULT_TIMEOUT
 from sds200.daemon_event_server import DaemonEventServer
 from sds200.daemon_event_stream import DaemonEventStream
 from sds200.daemon_ipc import DaemonSocketListener, resolve_daemon_socket_location
@@ -211,7 +212,10 @@ def query(peer, op, params=None):
     peer.sendall(json.dumps(request(op, params=params)).encode() + b"\n")
     payload = bytearray()
     while not payload.endswith(b"\n"):
-        chunk = peer.recv(64 * 1024)
+        try:
+            chunk = peer.recv(64 * 1024)
+        except TimeoutError as error:
+            raise TimeoutError(f"Timed out reading the reply for {op.value}") from error
         if not chunk:
             break
         payload.extend(chunk)
@@ -283,9 +287,11 @@ def test_real_native_process_recording_and_explicit_demand(rig, demand):
         wait_for(lambda: trial.ready)
         assert rig.manager.snapshot().status == "idle" and not rig.peer.reads
         with connect(rig.socket) as peer:
+            # The full process test uses the ordinary daemon client I/O budget.
+            peer.settimeout(DAEMON_API_CLIENT_DEFAULT_TIMEOUT)
             context = query(peer, Op.DISPLAY_SUPPLEMENTAL_CONTEXT)["result"]["context"]
             for _ in range(3):
-                query(peer, Op.DISPLAY_SUPPLEMENTAL_FRAME, {"context": context})
+                assert query(peer, Op.DISPLAY_SUPPLEMENTAL_FRAME, {"context": context})["ok"]
             # Binding and cached reads did not arm acquisition.
             assert not rig.acquisition.status().armed and not rig.peer.reads
             trial.request_start()
