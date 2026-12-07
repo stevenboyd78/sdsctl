@@ -90,6 +90,26 @@ def _symlink_or_skip(
         )
 
 
+def test_copied_tree_optional_limits_bound_the_catalog_and_documents(tmp_path: Path) -> None:
+    directory = _favorites_directory(tmp_path)
+    catalog = _write_catalog(directory)
+    document = _write_hpd(directory)
+    source = FavoritesCopiedTreeStorageSource(directory)
+    total = len(catalog) + len(document)
+
+    snapshot = source.read_snapshot(max_snapshot_bytes=total, max_documents=1)
+    assert snapshot.catalog_bytes == catalog
+    assert snapshot.documents[0].content == document
+    with pytest.raises(FavoritesCopiedTreeStorageError, match="byte limit"):
+        source.read_snapshot(max_snapshot_bytes=len(catalog) - 1)
+    with pytest.raises(FavoritesCopiedTreeStorageError, match="byte limit"):
+        source.read_snapshot(max_snapshot_bytes=total - 1)
+
+    _write_hpd(directory, filename="f_000002.hpd")
+    with pytest.raises(FavoritesCopiedTreeStorageError, match="document limit"):
+        source.read_snapshot(max_documents=1)
+
+
 def test_reads_exact_copied_tree_snapshot(
     tmp_path: Path,
 ) -> None:
