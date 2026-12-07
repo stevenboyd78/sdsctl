@@ -1896,6 +1896,11 @@ def build_parser(
         ),
     )
     web.add_argument(
+        "--favorites-profile-editing",
+        action="store_true",
+        help="Allow native HTTPS operators to edit and save new Favorites profile revisions",
+    )
+    web.add_argument(
         "--scanner-display-admin-config", type=Path, metavar="PATH",
         help="Explicit display-profile deployment TOML; Home Assistant Ingress only",
     )
@@ -5355,6 +5360,15 @@ def _run_web(
         )
 
     favorites_profile_directory = args.favorites_profile_directory
+    if args.favorites_profile_editing and (
+        favorites_profile_directory is None
+        or not args.authenticated_lan
+        or args.home_assistant_ingress
+    ):
+        raise ValueError(
+            "--favorites-profile-editing requires --favorites-profile-directory "
+            "and --authenticated-lan."
+        )
     if favorites_profile_directory is not None and (
         not favorites_profile_directory.is_absolute()
         or not (args.authenticated_lan or args.home_assistant_ingress)
@@ -5662,6 +5676,8 @@ def _run_web(
 
         favorites_profile_store = FavoritesProfileStore(favorites_profile_directory)
         browser_options["favorites_profile_store"] = favorites_profile_store
+        if args.favorites_profile_editing:
+            browser_options["favorites_profile_editing"] = True
 
     try:
         app = create_web_dashboard_app(

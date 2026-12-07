@@ -1,15 +1,10 @@
-"""Authenticated read-only HTTP previews for durable Favorites profiles.
-
-The adapter accepts only a server-derived owner secret from trusted dashboard
-admission.  It opens one exact immutable profile revision, returns path-free
-workspace and navigation DTOs, and deliberately exposes no profile mutation,
-draft, import/export, target, scanner, USB, FTP, review, or write route.
-"""
+"""Bounded HTTP previews and operator-owned drafts for saved Favorites profiles."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import re
 import threading
 from collections.abc import Callable
 from typing import TypeVar
@@ -18,8 +13,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from .favorites_editing import FavoritesRecordEditError
+from .favorites_editor import FavoritesEditorError
 from .favorites_profile_store import (
     FavoritesProfileConflictError,
+    FavoritesProfileLimitError,
     FavoritesProfileNotFoundError,
     FavoritesProfileStore,
     FavoritesProfileStoreError,
@@ -27,12 +25,15 @@ from .favorites_profile_store import (
 from .favorites_profile_workspace import FavoritesProfileWorkspacePreviews
 from .favorites_web_presentation import (
     present_favorites_web_nodes,
+    present_favorites_web_review,
     present_favorites_web_summary,
 )
 from .favorites_web_workspace import (
+    FavoritesWebWorkspaceConflictError,
     FavoritesWebWorkspaceError,
     FavoritesWebWorkspaceLimitError,
     FavoritesWebWorkspaceNotFoundError,
+    FavoritesWebWorkspaces,
     FavoritesWebWorkspaceSummary,
 )
 
@@ -40,6 +41,7 @@ FAVORITES_PROFILE_PREVIEW_PATH = "/api/v1/favorites/profile-previews"
 FAVORITES_PROFILE_PREVIEW_PROTOCOL = "sdsctl.favorites-profile-preview"
 FAVORITES_PROFILE_PREVIEW_PROTOCOL_VERSION = 1
 FAVORITES_PROFILE_PREVIEW_OWNER_STATE = "sdsctl_favorites_preview_owner"
+_DRAFT_PATH = "/api/v1/favorites/profile-drafts"
 
 _CSRF_HEADER = "x-sdsctl-favorites-preview"
 _MAX_BODY_BYTES = 1024
@@ -83,7 +85,19 @@ def _require_same_origin_creation(request: Request) -> None:
         or len(content_type) != 1
         or content_type[0].partition(";")[0].strip().casefold() != "application/json"
     ):
-        raise _error(403, "Same-origin Favorites preview creation is required.")
+        raise _error(403, "A same-origin Favorites request is required.")
+
+
+def favorites_profile_editing_available(request: Request) -> bool:
+    """Native LAN operator sessions have individual revocable draft ownership."""
+
+    state = request.scope.get("state", {})
+    owner = state.get(FAVORITES_PROFILE_PREVIEW_OWNER_STATE)
+    return (
+        state.get("sdsctl_display_only") is False
+        and isinstance(owner, bytes)
+        and len(owner) >= 32
+    )
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -96,6 +110,14 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 async def _read_creation(request: Request) -> tuple[str, int]:
+    payload = await _read_object(request, {"profile_id", "profile_revision"})
+    profile_id, revision = payload["profile_id"], payload["profile_revision"]
+    if not isinstance(profile_id, str) or type(revision) is not int or revision <= 0:
+        raise _error(422, "Favorites profile request is invalid.")
+    return profile_id, revision
+
+
+async def _read_object(request: Request, keys: set[str]) -> dict[str, object]:
     body = bytearray()
     async for chunk in request.stream():
         body.extend(chunk)
@@ -105,22 +127,19 @@ async def _read_creation(request: Request) -> tuple[str, int]:
         payload = json.loads(body, object_pairs_hook=_unique_object)
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
         raise _error(422, "Favorites preview request is invalid.") from None
-    if (
-        not isinstance(payload, dict)
-        or set(payload) != {"profile_id", "profile_revision"}
-        or not isinstance(payload["profile_id"], str)
-        or type(payload["profile_revision"]) is not int
-        or payload["profile_revision"] <= 0
-    ):
-        raise _error(422, "Favorites preview request is invalid.")
-    return payload["profile_id"], payload["profile_revision"]
+    if not isinstance(payload, dict) or set(payload) != keys:
+        raise _error(422, "Favorites profile request is invalid.")
+    return payload
 
 
 class FavoritesProfilePreviewHTTP:
     """Own bounded read-only preview routes and their process-local lifetime."""
 
-    def __init__(self, store: FavoritesProfileStore) -> None:
+    def __init__(self, store: FavoritesProfileStore, *, editing: bool = False) -> None:
+        self._store = store
         self._previews = FavoritesProfileWorkspacePreviews(store)
+        self._drafts = FavoritesWebWorkspaces((), allow_profile_drafts=True)
+        self._editing = editing
         self._worker_slots = asyncio.Semaphore(_WORKER_SLOTS)
         self._lifecycle_lock = threading.RLock()
 
@@ -139,15 +158,20 @@ class FavoritesProfilePreviewHTTP:
 
         with self._lifecycle_lock:
             self._previews.discard_owner(owner_secret)
+            self._drafts.discard_owner(owner_secret)
 
     def close(self) -> None:
         """Discard every process-local preview at application shutdown."""
 
         with self._lifecycle_lock:
             self._previews.close()
+            self._drafts.close()
 
     def attach(self, app: FastAPI) -> None:
-        """Attach the exact read-only preview surface."""
+        """Attach the read-only preview and saved-profile draft surfaces."""
+
+        if self._editing:
+            self._attach_drafts(app)
 
         @app.post(FAVORITES_PROFILE_PREVIEW_PATH, include_in_schema=False)
         async def open_preview(request: Request) -> JSONResponse:
@@ -237,6 +261,152 @@ class FavoritesProfilePreviewHTTP:
                 }
             )
 
+    async def _run_draft(self, operation: Callable[[], dict[str, object]]) -> JSONResponse:
+        def execute() -> dict[str, object]:
+            with self._lifecycle_lock:
+                return operation()
+
+        try:
+            return _response(await self._run(execute))
+        except FavoritesWebWorkspaceNotFoundError:
+            raise _error(404, "Draft unavailable. Reopen the saved profile.") from None
+        except FavoritesProfileConflictError:
+            raise _error(409, "A newer profile revision exists. Discard and refresh.") from None
+        except FavoritesProfileNotFoundError:
+            raise _error(404, "The saved profile is unavailable.") from None
+        except FavoritesWebWorkspaceConflictError:
+            raise _error(409, "The draft revision changed. Reload the draft.") from None
+        except FavoritesProfileLimitError:
+            raise _error(409, "The saved-profile storage limit has been reached.") from None
+        except (FavoritesWebWorkspaceError, FavoritesProfileStoreError):
+            raise _error(503, "Favorites draft service or capacity is unavailable.") from None
+        except FavoritesRecordEditError:
+            raise _error(422, "Use an editable entry and a supported name.") from None
+        except FavoritesEditorError:
+            # The underlying editor may include navigation provenance in errors.
+            raise _error(422, "The draft request was rejected. Review the change.") from None
+
+    def _draft_state(
+        self, owner: bytes, summary: FavoritesWebWorkspaceSummary,
+    ) -> dict[str, object]:
+        return {
+            "draft": present_favorites_web_summary(summary),
+            **present_favorites_web_nodes(self._drafts.nodes(
+                owner, summary.workspace_id, expected_revision=summary.revision,
+            )),
+        }
+
+    def _attach_drafts(self, app: FastAPI) -> None:
+        def draft_owner(request: Request) -> bytes:
+            _require_no_query(request)
+            if not favorites_profile_editing_available(request):
+                raise _error(403, "Favorites editing requires an individual LAN operator session.")
+            return _owner_secret(request)
+
+        @app.post(_DRAFT_PATH, include_in_schema=False)
+        async def open_draft(request: Request) -> JSONResponse:
+            owner = draft_owner(request)
+            _require_same_origin_creation(request)
+            profile_id, revision = await _read_creation(request)
+
+            def open_current_revision() -> dict[str, object]:
+                summary = self._drafts.create_profile_draft(
+                    owner, self._store, profile_id, expected_profile_revision=revision
+                )
+                return self._draft_state(owner, summary)
+
+            return await self._run_draft(open_current_revision)
+
+        @app.get(f"{_DRAFT_PATH}/{{workspace_id}}", include_in_schema=False)
+        async def read_draft(workspace_id: str, request: Request) -> JSONResponse:
+            owner = draft_owner(request)
+            return await self._run_draft(lambda: self._draft_state(
+                owner, self._drafts.summary(owner, workspace_id),
+            ))
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/rename", include_in_schema=False)
+        async def rename_draft(workspace_id: str, request: Request) -> JSONResponse:
+            owner = draft_owner(request)
+            _require_same_origin_creation(request)
+            payload = await _read_object(request, {"revision", "node_id", "name"})
+            revision, node, name = payload["revision"], payload["node_id"], payload["name"]
+            if (
+                type(revision) is not int or revision < 0
+                or not isinstance(node, str) or len(node) > 128
+                or not isinstance(name, str) or re.fullmatch(r"[ -~]{1,64}", name) is None
+                or not name.strip()
+            ):
+                raise _error(422, "Enter a nonempty name of up to 64 printable ASCII characters.")
+            return await self._run_draft(lambda: self._draft_state(
+                owner,
+                self._drafts.rename(owner, workspace_id, expected_revision=revision,
+                                    node_id=node, name=name),
+            ))
+
+        async def revision_request(request: Request) -> tuple[bytes, int]:
+            owner = draft_owner(request)
+            _require_same_origin_creation(request)
+            payload = await _read_object(request, {"revision"})
+            revision = payload["revision"]
+            if type(revision) is not int or revision < 0:
+                raise _error(422, "Favorites draft revision is invalid.")
+            return owner, revision
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/undo", include_in_schema=False)
+        async def undo_draft(workspace_id: str, request: Request) -> JSONResponse:
+            owner, revision = await revision_request(request)
+            return await self._run_draft(lambda: self._draft_state(
+                owner, self._drafts.undo(owner, workspace_id, expected_revision=revision),
+            ))
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/review", include_in_schema=False)
+        async def review_draft(workspace_id: str, request: Request) -> JSONResponse:
+            owner, revision = await revision_request(request)
+
+            def review_current_revision() -> dict[str, object]:
+                review, (before, after), token = self._drafts.review_profile_draft(
+                    owner, workspace_id, expected_revision=revision
+                )
+                return {"review": {
+                    **present_favorites_web_review(review),
+                    "confirmation_token": token,
+                    "before": before,
+                    "after": after,
+                }}
+
+            return await self._run_draft(review_current_revision)
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/save", include_in_schema=False)
+        async def save_draft(workspace_id: str, request: Request) -> JSONResponse:
+            owner = draft_owner(request)
+            _require_same_origin_creation(request)
+            payload = await _read_object(request, {"revision", "confirmation_token"})
+            revision, token = payload["revision"], payload["confirmation_token"]
+            if (
+                type(revision) is not int or revision < 0
+                or not isinstance(token, str) or re.fullmatch(r"[A-Za-z0-9_-]{43}", token) is None
+            ):
+                raise _error(422, "Favorites draft confirmation is invalid.")
+
+            def save_current_revision() -> dict[str, object]:
+                saved = self._drafts.save_profile_draft(
+                    owner, workspace_id, expected_revision=revision, confirmation_token=token,
+                    store=self._store,
+                )
+                return {"profile_id": saved.profile_id, "revision": saved.revision}
+
+            return await self._run_draft(save_current_revision)
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/discard", include_in_schema=False)
+        async def discard_draft(workspace_id: str, request: Request) -> JSONResponse:
+            owner, revision = await revision_request(request)
+
+            def discard_current_revision() -> dict[str, object]:
+                self._drafts.summary(owner, workspace_id, expected_revision=revision)
+                self._drafts.discard(owner, workspace_id)
+                return {"discarded": True}
+
+            return await self._run_draft(discard_current_revision)
 
 def attach_favorites_profile_preview_routes(
     app: FastAPI,

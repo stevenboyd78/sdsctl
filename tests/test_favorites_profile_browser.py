@@ -88,7 +88,8 @@ def test_browser_shell_is_opt_in_operator_only_and_strictly_read_only(
 
     assert page.status_code == 200
     assert "Favorites profiles" in page.text
-    assert "Review exact plan" in page.text
+    assert "Read-only profiles" in page.text
+    assert 'data-profile-editing="true"' not in page.text
     assert "disabled" in page.text
     for response in (
         page,
@@ -165,3 +166,4 @@ def test_home_assistant_ingress_admits_only_trusted_peer(
 
     assert denied.status_code == 403
     assert admitted.status_code == 200
+    assert 'data-profile-editing="true"' not in admitted.text

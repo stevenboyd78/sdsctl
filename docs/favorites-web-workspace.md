@@ -1,17 +1,10 @@
-# Favorites web workspace foundation
+# Favorites web workspace
 
-The Favorites web workspace is an experimental server-side foundation for a
-future browser editor. It reuses the existing lossless Favorites parser,
-navigation model, in-memory editor, validation, exact write plan, and
-confirmation token. The mutable editor workspace still has no HTTP route,
-write executor, scanner discovery, or target selection. The separate durable
-profile store has an explicitly opt-in summary adapter plus a bounded read-only
-profile-preview adapter consumed by the browser shell. Neither surface returns
-raw snapshots to a renderer.
-
-The first slice intentionally stops at exact-plan review. It is safe to use in
-tests and future server adapters with copied Favorites data, but it does not
-authorize a scanner, USB, FTP, or production-tree write.
+The Favorites web workspace previews stored profiles and, with a separate
+opt-in, can rename a supported hierarchy entry and save a new profile
+revision. It reuses the lossless Favorites parser, in-memory editor, and
+exact change review. Saved revisions belong to the server-side profile
+store. Device and file execution are outside this workflow.
 
 ## Persistent named profiles
 
@@ -79,12 +72,37 @@ and creates no profile directory or routes. This option does not create,
 import, mutate, export, or write a profile and does not add Home Assistant App
 packaging configuration.
 
-This layer still deliberately provides no draft autosave, source discovery,
-scanner connection, target selection, import, export, or write executor. A
-future mutation adapter must retain the existing no-store, CSRF, same-origin,
-logout/revocation, worker-admission, and explicit write-review boundaries.
-Profile persistence and summary visibility are not permission to mutate a
-scanner.
+## Edit a saved profile
+
+Add `--favorites-profile-editing` to the existing `sdsctl web` invocation
+with `--authenticated-lan` and `--favorites-profile-directory /absolute/private/path`.
+Sign in as an operator and open `/favorites`. The editing flag is separate
+from enabling profile previews. Home Assistant Ingress supports read-only
+previews through its shared admission context.
+
+1. Select the profile and choose **Edit profile**.
+2. Choose **Rename** on a hierarchy entry. Enter a different, nonempty name
+   using up to 64 printable ASCII characters, then choose **Apply rename**.
+3. Use **Undo rename** to go back, or choose **Review change** to see the
+   current and proposed names.
+4. Choose **Save new revision** to append the reviewed change. Refresh saved
+   profiles from another browser to open the new current revision. Earlier
+   revisions stay in the store.
+
+Each sign-in can have one draft with one pending rename. Reopening the same
+profile revision resumes that draft. Starting a draft for a different
+profile replaces the previous draft. Discarding the draft, logging out,
+expiry, or restarting the server drops the unsaved change. If another
+operator saves first, discard the stale draft and refresh to work from the
+latest revision. A blocked review offers Undo or Discard.
+
+Draft routes require a native operator session and an exact workspace
+revision. Changes require same-origin JSON requests. Review creates an opaque
+approval for the owner, draft, and revision. Rename, undo, and a new review
+invalidate the prior approval. Save uses the original profile ID and checks
+its base revision atomically before appending the exact reviewed snapshot.
+Draft and review responses are no-store. Payloads use opaque identifiers,
+path-free profile and hierarchy data, and review metadata.
 
 ### Read-only profile workspace previews
 
@@ -135,9 +153,8 @@ denied.
 
 The bridge does not return catalog bytes, HPD filenames or bytes, accept
 filesystem paths, persist drafts, open scanners, discover local or remote USB
-devices, use FTP, review a write plan, or execute a write. A future mutation
-adapter must add a separate authorization and exact-review packet rather than
-expanding these read-only routes.
+devices, use FTP, review a write plan, or execute a write. The saved-profile
+draft routes use a separate authorization and review contract.
 
 ## Ownership and source selection
 
@@ -239,12 +256,9 @@ generic PATCH endpoint or raw file-replacement API.
 
 ## Deliberate exclusions
 
-This slice does not provide:
+The current workspace omits:
 
-- a profile mutation, snapshot, import, export, workspace, or WebSocket
-  endpoint;
-- a reachable or data-connected browser editor (the packaged appearance shell
-  remains disconnected and every workspace action is disabled);
+- profile creation, import, export, or access to raw snapshots;
 - browser-supplied filesystem paths;
 - autosave or durable draft persistence;
 - implicit source or write-target discovery;
@@ -283,10 +297,10 @@ and dark system settings, a live Auto transition, reduced-motion and
 forced-colors checks, and proof that no light background flashes before the
 chosen palette is applied.
 
-### Connected read-only appearance shell
+### Browser appearance shell
 
-The package now contains a deliberately unwired browser shell and an exact
-asset allowlist for the future editor. The blocking same-origin appearance
+The package contains the profile browser and an exact asset allowlist.
+The blocking same-origin appearance
 bootstrap runs before the stylesheet and supports only `Auto`, `Light`, and
 `Dark`. `Auto` follows live `prefers-color-scheme` changes; the one selected
 appearance value may use browser-local storage. Semantic tokens cover ordinary,
@@ -294,20 +308,18 @@ muted, selected, success, warning, error, disabled, and focus states across
 responsive one-, two-, and three-panel layouts, reduced motion, and forced
 colors.
 
-The shell consumes only the summary and read-only preview routes described
-above. It validates exact protocol envelopes and field sets before rendering,
-uses safe DOM text nodes, retains no workspace identifier in browser storage,
-and keeps every mutation, review and execution action disabled. Path-free node
-names are the only Favorites content displayed. Packaging these assets does not
-make the mutable editor reachable or grant any scanner or filesystem authority.
+The shell consumes summary and preview routes by default. Operator sessions
+with the editing flag can also access the draft routes. The shell validates
+responses before rendering and uses safe DOM text nodes. Workspace
+identifiers and approvals are kept in memory while the page is open.
 
-## Acceptance before mutation integration
+## Acceptance before device or file execution
 
 The read-only slice retains focused proof for owner isolation, expiry,
 logout/revocation cleanup, capacity, stale-revision refusal, path and secret
 non-disclosure, CSRF/same-origin enforcement, operator-only authorization, safe
-DOM rendering and existing Favorites regression behavior. Before any mutation
-route or UI is added, extend that proof to collision handling, concurrent
-same-revision mutations, exact review binding, restart/logout loss of drafts,
-responsive keyboard and screen-reader behavior, Light/Dark/Auto behavior
-without a first-paint flash, and explicit reviewed execution confirmation.
+DOM rendering and existing Favorites regression behavior. The draft workflow
+also tests exact review binding and concurrent saves. Before adding a device
+or file target, extend that proof to target requalification, backup, exact
+readback, recovery, and explicit execution confirmation for the selected
+target.

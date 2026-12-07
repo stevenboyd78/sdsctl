@@ -18,10 +18,10 @@
     <div>
       <p class="eyebrow">sdsctl Favorites</p>
       <h1>Favorites profiles</h1>
-      <p class="subtitle">Review saved server-side summaries without scanner ownership.</p>
+      <p class="subtitle">Manage saved Favorites Lists for your scanners.</p>
     </div>
     <div class="header-controls">
-      <span class="state-badge" data-state="foundation">
+      <span class="state-badge preview-only" data-state="foundation">
         <span aria-hidden="true">◇</span> Read-only profiles
       </span>
       <label for="favorites-appearance-select">
@@ -35,7 +35,7 @@
     </div>
   </header>
 
-  <div class="safety-banner" role="status" aria-live="polite">
+  <div class="safety-banner preview-only" role="status" aria-live="polite">
     <span class="safety-icon" aria-hidden="true">i</span>
     <div>
       <strong>Read-only profile previews — every write path remains disconnected.</strong>
@@ -91,7 +91,7 @@
     <section class="panel editor-panel" aria-labelledby="favorites-selected-name">
       <div class="panel-heading">
         <div>
-          <p class="section-kicker">Read-only</p>
+          <p class="section-kicker">Saved profile</p>
           <h2 id="favorites-selected-name">Profile summary</h2>
         </div>
         <span id="favorites-selection-state" class="state-badge" data-state="foundation">
@@ -111,37 +111,48 @@
         <h3>Waiting for a saved profile</h3>
         <p>A bounded read-only preview will show path-free hierarchy names. Editing and exact source bytes remain unavailable.</p>
       </div>
+
+      <div id="favorites-edit-tools" class="edit-tools" hidden>
+        <button id="favorites-open-draft" type="button" disabled>Edit profile</button>
+        <button id="favorites-undo-draft" type="button" hidden disabled>Undo rename</button>
+        <button id="favorites-reload-draft" type="button" hidden>Reload draft</button>
+        <p id="favorites-edit-status" role="status" aria-live="polite"></p>
+        <form id="favorites-rename-form" hidden>
+          <p>Renaming <strong id="favorites-rename-entry"></strong></p>
+          <label for="favorites-rename-name">New name</label>
+          <input id="favorites-rename-name" type="text" maxlength="64" autocomplete="off"
+            aria-describedby="favorites-rename-help" required>
+          <p id="favorites-rename-help">Use up to 64 printable ASCII characters.</p>
+          <button type="submit">Apply rename</button>
+        </form>
+      </div>
     </section>
 
     <aside class="panel review-panel" aria-labelledby="review-heading">
       <div class="panel-heading">
         <div>
           <p class="section-kicker">Review</p>
-          <h2 id="review-heading">Exact plan</h2>
+          <h2 id="review-heading">Profile changes</h2>
         </div>
-        <span class="state-badge" data-state="unavailable">
+        <span id="favorites-review-state" class="state-badge" data-state="unavailable">
           <span aria-hidden="true">!</span> Unavailable
         </span>
       </div>
 
-      <dl class="review-summary">
-        <div><dt>Revision</dt><dd>—</dd></div>
-        <div><dt>Changed sources</dt><dd>—</dd></div>
-        <div><dt>Ambiguities</dt><dd>—</dd></div>
-        <div><dt>Blockers</dt><dd>Not reviewed</dd></div>
+      <dl id="favorites-review-summary" class="review-summary rename-summary" hidden>
+        <div><dt>Current name</dt><dd id="favorites-review-before">—</dd></div>
+        <div><dt>New name</dt><dd id="favorites-review-after">—</dd></div>
       </dl>
 
-      <div class="callout warning" role="note">
-        <span aria-hidden="true">△</span>
-        <p><strong>Execution is deliberately absent.</strong> A later packet must add stale-target refusal, backup, exact readback, and recovery evidence.</p>
-      </div>
+      <p id="favorites-review-help">Saved profiles are available for preview.</p>
 
-      <button class="primary-action" type="button" disabled>Review exact plan</button>
-      <button type="button" disabled>Discard workspace</button>
+      <button id="favorites-review-draft" class="primary-action" type="button" hidden disabled>Review change</button>
+      <button id="favorites-save-draft" class="primary-action" type="button" hidden disabled>Save new revision</button>
+      <button id="favorites-discard-draft" type="button" hidden disabled>Discard draft</button>
     </aside>
   </main>
 
-  <footer>
+  <footer class="preview-only">
     <p>Server-side read-only previews only. No autosave, browser draft, filesystem path, raw Favorites bytes, credential, or confirmation token is stored here.</p>
   </footer>
 </body>
