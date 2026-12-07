@@ -87,7 +87,7 @@ previews through its shared admission context.
    current and proposed names.
 4. Choose **Save new revision** to append the reviewed change. Refresh saved
    profiles from another browser to open the new current revision. Earlier
-   revisions stay in the store.
+   revisions stay in the store and are available under **Revision history**.
 
 Each sign-in can have one draft with one pending rename. Reopening the same
 profile revision resumes that draft. Starting a draft for a different
@@ -103,6 +103,16 @@ invalidate the prior approval. Save uses the original profile ID and checks
 its base revision atomically before appending the exact reviewed snapshot.
 Draft and review responses are no-store. Payloads use opaque identifiers,
 path-free profile and hierarchy data, and review metadata.
+
+## Browse revision history
+
+Select a profile with earlier revisions and expand **Revision history**.
+Enter a revision from the indicated range and choose **Open revision**. The
+preview shows the hierarchy, profile name, scanner compatibility and saved
+time from that immutable revision. Use **Back to current revision** to
+refresh the profile and open the latest saved version. The editing controls
+apply to the current revision. History is available wherever read-only
+profile previews are enabled.
 
 ### Read-only profile workspace previews
 

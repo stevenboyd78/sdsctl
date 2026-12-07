@@ -28,7 +28,7 @@ def _error(status_code: int, detail: str) -> HTTPException:
     )
 
 
-def _summary_payload(summary: FavoritesProfileSummary) -> dict[str, object]:
+def present_favorites_profile_summary(summary: FavoritesProfileSummary) -> dict[str, object]:
     """Serialize only the store's explicitly path-free summary contract."""
 
     return {
@@ -76,7 +76,7 @@ def attach_favorites_profile_read_routes(
             {
                 "protocol": FAVORITES_PROFILE_PROTOCOL,
                 "version": FAVORITES_PROFILE_PROTOCOL_VERSION,
-                "profiles": [_summary_payload(summary) for summary in summaries],
+                "profiles": [present_favorites_profile_summary(summary) for summary in summaries],
             }
         )
 
@@ -93,7 +93,7 @@ def attach_favorites_profile_read_routes(
             {
                 "protocol": FAVORITES_PROFILE_PROTOCOL,
                 "version": FAVORITES_PROFILE_PROTOCOL_VERSION,
-                "profile": _summary_payload(summary),
+                "profile": present_favorites_profile_summary(summary),
             }
         )
 
@@ -103,4 +103,5 @@ __all__ = [
     "FAVORITES_PROFILE_PROTOCOL",
     "FAVORITES_PROFILE_PROTOCOL_VERSION",
     "attach_favorites_profile_read_routes",
+    "present_favorites_profile_summary",
 ]

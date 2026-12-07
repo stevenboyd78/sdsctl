@@ -325,6 +325,16 @@ body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--
 .edit-tools input { width: 100%; }
 .edit-tools form button { margin-top: var(--space-2); }
 .rename-summary dd { overflow-wrap: anywhere; }
+.revision-history { margin-block: var(--space-3); }
+.revision-history summary { font-weight: 750; cursor: pointer; }
+.revision-history form, .revision-history > button { margin-top: var(--space-2); }
+.revision-history input { width: 100%; }
+.revision-history form p { margin-block: var(--space-1) var(--space-2); color: var(--muted); }
+[data-revision-view="history"] :is(.review-panel, .edit-tools) { display: none; }
+
+@media (min-width: 70rem) {
+  [data-revision-view="history"] .editor-panel { grid-column: 2 / -1; }
+}
 
 .metric-grid,
 .review-summary {

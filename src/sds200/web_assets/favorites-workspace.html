@@ -65,6 +65,18 @@
       </select>
       <button type="button" id="favorites-profiles-refresh" aria-disabled="true">Refresh profiles</button>
 
+      <details id="favorites-revision-history" class="revision-history" hidden>
+        <summary>Revision history</summary>
+        <form id="favorites-history-form">
+          <label for="favorites-history-revision">Saved revision</label>
+          <input id="favorites-history-revision" type="number" min="1" required
+            aria-describedby="favorites-history-range">
+          <p id="favorites-history-range"></p>
+          <button type="submit">Open revision</button>
+        </form>
+        <button type="button" id="favorites-history-current" hidden>Back to current revision</button>
+      </details>
+
       <div id="favorites-source-state" class="empty-state compact" role="status" aria-live="polite">
         <span class="empty-icon" aria-hidden="true">▱</span>
         <p><strong>Loading saved profile summaries.</strong></p>
@@ -104,6 +116,7 @@
         <div><dt>Documents</dt><dd id="favorites-metric-documents">—</dd></div>
         <div><dt>Revision</dt><dd id="favorites-metric-revision">—</dd></div>
         <div><dt>Stored snapshot</dt><dd id="favorites-metric-storage">—</dd></div>
+        <div id="favorites-metric-saved" hidden><dt>Saved</dt><dd></dd></div>
       </dl>
 
       <div id="favorites-selection-message" class="empty-state editor-empty" role="status" aria-live="polite">
