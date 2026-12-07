@@ -99,6 +99,7 @@ class FakeElement {{
     this.dataset = {{}};
     this.attributes = {{}};
     this.disabled = false;
+    this.hidden = false;
     this.listeners = {{}};
     this.textContent = "";
     this.value = "";
@@ -262,7 +263,10 @@ const searchFor = (value) => {{
   search.value = value;
   search.listeners.input();
 }};
-const visibleNames = () => hierarchy.children.map((row) => row.children[1].textContent);
+const visibleRows = () => hierarchy.children.filter((row) => !row.hidden);
+const visibleNames = () => visibleRows()
+  .map((row) => row.children.find((label) => !label.hidden).children[1].textContent);
+const toggle = (button) => button.listeners.click();
 const previewRevisions = () => requests
   .filter((request) => request.options.method === "POST")
   .map((request) => JSON.parse(request.options.body).profile_revision);
@@ -288,13 +292,36 @@ async function verify() {{
     throw new Error("hierarchy is unavailable before search");
   }}
   const initialRequests = requests.length;
+  const [favoritesRow, systemRow] = visibleRows();
+  const favoritesGroup = favoritesRow.children[1];
+  const systemGroup = systemRow.children[1];
+  if (favoritesGroup.type !== "button" || systemGroup.attributes["aria-expanded"] !== "true") {{
+    throw new Error("expandable rows lack their initial disclosure state");
+  }}
+  toggle(systemGroup);
+  if (systemGroup.attributes["aria-expanded"] !== "false"
+      || visibleNames().join() !== "Portable Favorites,Metro") {{
+    throw new Error("collapsing a branch did not hide its descendants");
+  }}
   searchFor("  DISPatCH  ");
   if (visibleNames().join() !== "Portable Favorites,Metro,Dispatch"
-      || results.textContent !== "1 match") {{
-    throw new Error("search did not preserve both ancestors in order");
+      || results.textContent !== "1 match" || !systemGroup.hidden || !favoritesGroup.hidden) {{
+    throw new Error("search did not reveal a match and both parents inside collapsed groups");
   }}
+  searchFor("");
+  if (systemGroup.hidden || systemGroup.attributes["aria-expanded"] !== "false"
+      || visibleNames().join() !== "Portable Favorites,Metro") {{
+    throw new Error("clearing search changed the disclosure state");
+  }}
+  toggle(favoritesGroup);
+  if (visibleNames().join() !== "Portable Favorites") throw new Error("nested rows stayed visible");
+  toggle(favoritesGroup);
+  if (visibleNames().join() !== "Portable Favorites,Metro") {{
+    throw new Error("reopening a parent expanded a separately collapsed branch");
+  }}
+  toggle(systemGroup);
   searchFor("no match");
-  if (hierarchy.children[0].children[1] !== "No matching names"
+  if (visibleRows().length !== 1 || visibleRows()[0].children[1] !== "No matching names"
       || results.textContent !== "0 matches") {{
     throw new Error("search did not report an empty result");
   }}
@@ -354,6 +381,7 @@ async function verify() {{
   ];
   let finishRefresh;
   refreshResponse = new Promise((resolve) => {{ finishRefresh = resolve; }});
+  toggle(visibleRows()[0].children[1]);
   searchFor("dispatch");
   refresh.listeners.click();
   refresh.listeners.click();

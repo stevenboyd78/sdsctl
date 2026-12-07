@@ -8,6 +8,8 @@ to follow [Semantic Versioning](https://semver.org/) as the public API matures.
 
 ### Added
 
+- Collapse or expand groups in the read-only Favorites hierarchy. Name search
+  can reveal matches inside collapsed groups without changing which groups are open.
 - Filter saved Favorites profiles by SDS100 or SDS200 compatibility, including
   shared profiles for either model.
 - Add a local name search to the read-only Favorites hierarchy, with parent

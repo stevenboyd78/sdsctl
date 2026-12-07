@@ -205,15 +205,14 @@
     return `${(value / (1024 * 1024)).toFixed(1)} MiB`;
   }
 
-  function replaceHierarchy(message) {
-    if (!(hierarchy instanceof HTMLElement)) return;
+  function hierarchyMessage(message) {
     const item = document.createElement("li");
     item.setAttribute("aria-disabled", "true");
     const marker = document.createElement("span");
     marker.setAttribute("aria-hidden", "true");
     marker.textContent = "▹";
     item.append(marker, document.createTextNode(message));
-    hierarchy.replaceChildren(item);
+    return item;
   }
 
   function resetHierarchy(message) {
@@ -223,7 +222,7 @@
       hierarchySearch.disabled = true;
     }
     text(hierarchyResults, "");
-    replaceHierarchy(message);
+    hierarchy?.replaceChildren(hierarchyMessage(message));
   }
 
   function nodeDepth(node, byId) {
@@ -244,30 +243,74 @@
   function renderHierarchy(nodes) {
     if (!(hierarchy instanceof HTMLElement)) return;
     const byId = new Map();
+    const parentIds = new Set();
     nodes.forEach((node) => {
       if (byId.has(node.node_id)) throw new Error("duplicate preview node");
       byId.set(node.node_id, node);
+      if (node.parent_node_id !== null) parentIds.add(node.parent_node_id);
     });
+    if (nodes.length === 0) {
+      resetHierarchy("No hierarchy entries");
+      return;
+    }
+    const collapsed = new Set();
+    const content = document.createDocumentFragment();
     const rows = nodes.map((node) => {
       const item = document.createElement("li");
       item.dataset.previewNode = "true";
       item.dataset.depth = String(nodeDepth(node, byId));
-      const marker = document.createElement("span");
-      marker.setAttribute("aria-hidden", "true");
-      marker.textContent = node.child_count > 0 ? "▾" : "•";
+      const label = node.name ?? node.kind.replaceAll("_", " ");
       const name = document.createElement("span");
-      name.textContent = node.name ?? node.kind.replaceAll("_", " ");
-      item.append(marker, name);
-      return {node, item, searchableName: name.textContent.toLowerCase()};
+      appendHierarchyLabel(name, label, "•");
+      item.append(name);
+
+      let disclosure = null;
+      let caret = null;
+      if (parentIds.has(node.node_id)) {
+        disclosure = document.createElement("button");
+        disclosure.type = "button";
+        caret = appendHierarchyLabel(disclosure, label, "▾");
+        disclosure.addEventListener("click", () => {
+          if (!collapsed.delete(node.node_id)) collapsed.add(node.node_id);
+          filterHierarchy();
+        });
+        item.append(disclosure);
+      }
+      content.append(item);
+      return {node, item, name, disclosure, caret, searchableName: label.toLowerCase()};
     });
-    hierarchyPreview = {byId, rows};
-    if (hierarchySearch instanceof HTMLInputElement) hierarchySearch.disabled = rows.length === 0;
+    const noMatches = hierarchyMessage("No matching names");
+    content.append(noMatches);
+    hierarchy.replaceChildren(content);
+    hierarchyPreview = {byId, rows, collapsed, noMatches};
+    if (hierarchySearch instanceof HTMLInputElement) hierarchySearch.disabled = false;
     filterHierarchy();
   }
 
+  function appendHierarchyLabel(element, label, markerText) {
+    element.className = "hierarchy-row";
+    const marker = document.createElement("span");
+    marker.className = "hierarchy-marker";
+    marker.setAttribute("aria-hidden", "true");
+    marker.textContent = markerText;
+    const name = document.createElement("span");
+    name.textContent = label;
+    element.append(marker, name);
+    return marker;
+  }
+
+  function hasCollapsedAncestor(node, byId, collapsed) {
+    let parent = node.parent_node_id;
+    while (parent !== null) {
+      if (collapsed.has(parent)) return true;
+      parent = byId.get(parent).parent_node_id;
+    }
+    return false;
+  }
+
   function filterHierarchy() {
-    if (!(hierarchy instanceof HTMLElement) || hierarchyPreview === null) return;
-    const {byId, rows} = hierarchyPreview;
+    if (hierarchyPreview === null) return;
+    const {byId, rows, collapsed, noMatches} = hierarchyPreview;
     const query = hierarchySearch instanceof HTMLInputElement
       ? hierarchySearch.value.trim().toLowerCase()
       : "";
@@ -285,15 +328,19 @@
       }
     }
     text(hierarchyResults, query ? `${matches} ${matches === 1 ? "match" : "matches"}` : "");
-    if (rows.length === 0 || (query && matches === 0)) {
-      replaceHierarchy(query ? "No matching names" : "No hierarchy entries");
-      return;
+    noMatches.hidden = !query || matches > 0;
+    for (const {node, item, name, disclosure, caret} of rows) {
+      item.hidden = query
+        ? !visible.has(node.node_id)
+        : collapsed.size > 0 && hasCollapsedAncestor(node, byId, collapsed);
+      if (disclosure !== null) {
+        const expanded = !collapsed.has(node.node_id);
+        disclosure.hidden = Boolean(query);
+        name.hidden = !query;
+        disclosure.setAttribute("aria-expanded", String(expanded));
+        caret.textContent = expanded ? "▾" : "▸";
+      }
     }
-    const content = document.createDocumentFragment();
-    for (const {node, item} of rows) {
-      if (!query || visible.has(node.node_id)) content.append(item);
-    }
-    hierarchy.replaceChildren(content);
   }
 
   function renderSelection(profile) {

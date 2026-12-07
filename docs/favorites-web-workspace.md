@@ -117,7 +117,11 @@ Only the current selection can render hierarchy data. Use **Find a name**
 under **Hierarchy** to search the displayed names. The browser keeps the
 matching entries and their parent folders in the original order. It clears
 the search when a profile or revision is opened or refreshed. Searches run on
-the loaded preview and make no network requests. Every DTO response is
+the loaded preview and make no network requests. In the unfiltered hierarchy,
+select a parent row to collapse or expand its descendants. Search shows matches
+and their parents even inside collapsed groups. Clearing the search restores
+the previous groups, and opening or refreshing a preview starts with all groups
+expanded. Every DTO response is
 no-store and same-origin, and no PUT, PATCH or DELETE route exists.
 
 Native HTTPS derives the owner only from the server-held operator-session
