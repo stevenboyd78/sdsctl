@@ -220,6 +220,7 @@ select:disabled {
   font-weight: 760;
 }
 .source-panel > button { width: 100%; margin-top: var(--space-2); }
+.source-panel > select + label { margin-top: var(--space-2); }
 
 .state-badge,
 .count-badge {

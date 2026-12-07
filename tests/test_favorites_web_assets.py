@@ -44,6 +44,8 @@ def test_shell_applies_appearance_before_styles_and_exposes_no_write_authority()
     assert 'src="favorites-profiles.js" defer' in source
     assert 'id="favorites-profiles-refresh" aria-disabled="true"' in source
     assert ">Refresh profiles</button>" in source
+    assert '<label for="favorites-compatibility-filter">Scanner compatibility</label>' in source
+    assert 'aria-controls="favorites-profile-select" autocomplete="off" disabled' in source
     assert '<label for="favorites-hierarchy-search">Find a name</label>' in source
     assert 'aria-controls="favorites-hierarchy" disabled' in source
     assert 'src="assets/' not in source
@@ -116,12 +118,15 @@ global.HTMLSelectElement = FakeSelect;
 global.HTMLInputElement = FakeInput;
 global.HTMLElement = FakeElement;
 const picker = new FakeSelect();
+const compatibilityFilter = new FakeSelect();
+compatibilityFilter.value = "all";
 const refresh = new FakeElement();
 const search = new FakeInput();
 const hierarchy = new FakeElement();
 const results = new FakeElement();
 const nodes = {{
   "favorites-profile-select": picker,
+  "favorites-compatibility-filter": compatibilityFilter,
   "favorites-profiles-refresh": refresh,
   "favorites-profile-count": new FakeElement(),
   "favorites-source-state": new FakeElement(),
@@ -248,6 +253,11 @@ const choose = (value) => {{
   picker.value = value;
   picker.listeners.change();
 }};
+const filterProfiles = (model) => {{
+  compatibilityFilter.value = model;
+  compatibilityFilter.listeners.change();
+}};
+const profileLabels = () => picker.children.map((option) => option.textContent);
 const searchFor = (value) => {{
   search.value = value;
   search.listeners.input();
@@ -294,11 +304,23 @@ async function verify() {{
     throw new Error("clearing search must restore the hierarchy without requests");
   }}
   searchFor("weather");
-  choose("1");
+  filterProfiles("sds100");
+  if (compatibilityFilter.disabled || profileLabels().join() !== "Portable — SDS100,Travel — SHARED"
+      || nodes["favorites-profile-count"].textContent !== "2"
+      || nodes["favorites-selected-name"].textContent !== "Portable"
+      || search.value !== "weather" || requests.length !== initialRequests) {{
+    throw new Error("model filter did not retain the compatible preview and its search");
+  }}
+  filterProfiles("sds200");
+  if (profileLabels().join() !== "Base — SDS200,Travel — SHARED"
+      || nodes["favorites-selected-name"].textContent !== "Base") {{
+    throw new Error("model filter did not open the first compatible profile");
+  }}
   if (!search.disabled || search.value !== "" || results.textContent !== "") {{
     throw new Error("profile selection retained the previous filter");
   }}
   await nextTurn();
+  filterProfiles("all");
   choose("0");
   choose("2");
   await nextTurn();
@@ -320,6 +342,12 @@ async function verify() {{
   if (document.documentElement.dataset.workspaceState !== "preview-ready") {{
     throw new Error("latest state");
   }}
+  const sharedRequests = requests.length;
+  filterProfiles("sds200");
+  if (picker.value !== "1" || nodes["favorites-selected-name"].textContent !== "Travel"
+      || requests.length !== sharedRequests) {{
+    throw new Error("shared profile was not retained by the other model filter");
+  }}
   summaries = [
     profile("profile_identifier_000002", "Base", "sds200", 2),
     profile("profile_identifier_000003", "Travel", "shared", 4),
@@ -333,7 +361,8 @@ async function verify() {{
   if (requests.filter((request) => request.url.endsWith("/profiles")).length !== 2) {{
     throw new Error("overlapping profile list requests");
   }}
-  if (!picker.disabled || refresh.attributes["aria-disabled"] !== "true") {{
+  if (!picker.disabled || !compatibilityFilter.disabled
+      || refresh.attributes["aria-disabled"] !== "true") {{
     throw new Error("refresh did not report loading");
   }}
   if (hierarchy.children.length !== 1 || !search.disabled || search.value !== ""
@@ -342,7 +371,8 @@ async function verify() {{
   }}
   finishRefresh();
   await nextTurn();
-  if (picker.value !== "1" || nodes["favorites-selected-name"].textContent !== "Travel") {{
+  if (picker.value !== "1" || nodes["favorites-selected-name"].textContent !== "Travel"
+      || compatibilityFilter.value !== "sds200" || compatibilityFilter.disabled) {{
     throw new Error("refresh lost selection after reordering");
   }}
   if (previewRevisions().at(-1) !== 4
@@ -368,12 +398,26 @@ async function verify() {{
     throw new Error("refresh could not recover after a failed request");
   }}
   summaries = [profile("profile_identifier_000001", "Portable", "sds100", 5)];
+  const previewsBeforeNoMatch = previewRevisions().length;
   refresh.listeners.click();
   await nextTurn();
-  if (picker.value !== "0"
+  if (!picker.disabled || compatibilityFilter.disabled
+      || document.documentElement.dataset.workspaceState !== "profiles-no-match"
+      || nodes["favorites-profile-count"].textContent !== "0"
+      || nodes["favorites-selected-revision"].textContent !== "Revision —"
+      || nodes["favorites-metric-compatibility"].textContent !== "—"
+      || hierarchy.children[0].children[1] !== "No hierarchy available"
+      || !search.disabled || previewRevisions().length !== previewsBeforeNoMatch) {{
+    throw new Error("no matches left stale data or requested an incompatible preview");
+  }}
+  const listRequests = requests.filter((request) => request.url.endsWith("/profiles")).length;
+  filterProfiles("all");
+  await nextTurn();
+  if (picker.disabled || picker.value !== "0"
       || nodes["favorites-selected-name"].textContent !== "Portable"
-      || nodes["favorites-selected-revision"].textContent !== "Revision 5") {{
-    throw new Error("refresh did not select an available profile after removal");
+      || nodes["favorites-selected-revision"].textContent !== "Revision 5"
+      || requests.filter((request) => request.url.endsWith("/profiles")).length !== listRequests) {{
+    throw new Error("clearing the filter did not recover from the current summaries");
   }}
 }}
 verify().catch((error) => {{

@@ -8,6 +8,8 @@ to follow [Semantic Versioning](https://semver.org/) as the public API matures.
 
 ### Added
 
+- Filter saved Favorites profiles by SDS100 or SDS200 compatibility, including
+  shared profiles for either model.
 - Add a local name search to the read-only Favorites hierarchy, with parent
   entries kept visible so matching channels retain their context.
 - Add a refresh button to the read-only Favorites profile page so a user can

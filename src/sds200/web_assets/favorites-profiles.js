@@ -58,6 +58,7 @@
   ]);
   const root = document.documentElement;
   const picker = document.querySelector("#favorites-profile-select");
+  const compatibilityFilter = document.querySelector("#favorites-compatibility-filter");
   const refresh = document.querySelector("#favorites-profiles-refresh");
   const count = document.querySelector("#favorites-profile-count");
   const sourceState = document.querySelector("#favorites-source-state");
@@ -75,6 +76,7 @@
     storage: document.querySelector("#favorites-metric-storage"),
   });
   let profiles = Object.freeze([]);
+  let visibleProfiles = [];
   let profilesLoading = false;
   let selectedProfileId = null;
   let selectionGeneration = 0;
@@ -327,13 +329,21 @@
     renderHierarchy(nodes);
   }
 
-  function renderEmpty() {
-    root.dataset.workspaceState = "profiles-empty";
-    status(selectionState, "unavailable", "No profiles");
+  function renderEmpty(hasProfiles) {
+    root.dataset.workspaceState = hasProfiles ? "profiles-no-match" : "profiles-empty";
+    status(selectionState, "unavailable", hasProfiles ? "No matches" : "No profiles");
+    selectionGeneration += 1;
+    pendingSelection = null;
     selectedProfileId = null;
     text(selectedName, "No saved profile selected");
-    text(sourceState, "No saved profiles are available on this server.");
-    text(selectionMessage, "Create or import remains deliberately unavailable in this read-only slice.");
+    text(selectedRevision, "Revision —");
+    Object.values(metrics).forEach((element) => text(element, "—"));
+    text(sourceState, hasProfiles
+      ? "No saved profiles match this scanner model."
+      : "No saved profiles are available on this server.");
+    text(selectionMessage, hasProfiles
+      ? "Choose a different scanner model or show all profiles."
+      : "Create or import remains deliberately unavailable in this read-only slice.");
     resetHierarchy("No hierarchy available");
   }
 
@@ -453,20 +463,26 @@
     if (!previewInProgress) void openPendingPreviews();
   }
 
-  function renderProfiles(values) {
-    profiles = Object.freeze(values);
-    text(count, String(profiles.length));
+  function renderProfiles({refreshPreview = false} = {}) {
+    const model = compatibilityFilter?.value || "all";
+    visibleProfiles = model === "all"
+      ? profiles
+      : profiles.filter(({compatibility}) => compatibility === model || compatibility === "shared");
+    text(count, String(visibleProfiles.length));
+    if (compatibilityFilter instanceof HTMLSelectElement) {
+      compatibilityFilter.disabled = profiles.length === 0;
+    }
     if (!(picker instanceof HTMLSelectElement)) throw new Error("profile picker unavailable");
     picker.replaceChildren();
-    if (profiles.length === 0) {
+    if (visibleProfiles.length === 0) {
       const option = document.createElement("option");
-      option.textContent = "No saved profiles";
+      option.textContent = profiles.length === 0 ? "No saved profiles" : "No matching profiles";
       picker.append(option);
       picker.disabled = true;
-      renderEmpty();
+      renderEmpty(profiles.length > 0);
       return;
     }
-    profiles.forEach((profile, index) => {
+    visibleProfiles.forEach((profile, index) => {
       const option = document.createElement("option");
       option.value = String(index);
       option.textContent = `${profile.name} — ${profile.compatibility.toUpperCase()}`;
@@ -474,12 +490,15 @@
     });
     const index = Math.max(
       0,
-      profiles.findIndex((profile) => profile.profile_id === selectedProfileId),
+      visibleProfiles.findIndex((profile) => profile.profile_id === selectedProfileId),
     );
     picker.value = String(index);
     picker.disabled = false;
-    text(sourceState, "Select a saved server-side profile to open its exact read-only preview.");
-    selectProfile(profiles[index]);
+    const profile = visibleProfiles[index];
+    if (refreshPreview || profile.profile_id !== selectedProfileId) {
+      text(sourceState, "Select a saved server-side profile to open its exact read-only preview.");
+      selectProfile(profile);
+    }
   }
 
   async function loadProfiles() {
@@ -488,8 +507,10 @@
     selectionGeneration += 1;
     pendingSelection = null;
     profiles = Object.freeze([]);
+    visibleProfiles = [];
     refresh?.setAttribute("aria-disabled", "true");
     if (picker instanceof HTMLSelectElement) picker.disabled = true;
+    if (compatibilityFilter instanceof HTMLSelectElement) compatibilityFilter.disabled = true;
     root.dataset.workspaceState = "profiles-loading";
     status(count, "foundation", "—");
     status(selectionState, "foundation", "Loading profiles");
@@ -510,7 +531,8 @@
       if (!Array.isArray(values) || values.length > MAX_PROFILES) {
         throw new Error("invalid profile response");
       }
-      renderProfiles(values.map(decodeProfile));
+      profiles = Object.freeze(values.map(decodeProfile));
+      renderProfiles({refreshPreview: true});
     } catch {
       renderFailure();
     } finally {
@@ -522,12 +544,13 @@
   if (picker instanceof HTMLSelectElement) {
     picker.addEventListener("change", () => {
       const index = Number(picker.value);
-      if (Number.isSafeInteger(index) && index >= 0 && index < profiles.length) {
-        selectProfile(profiles[index]);
+      if (Number.isSafeInteger(index) && index >= 0 && index < visibleProfiles.length) {
+        selectProfile(visibleProfiles[index]);
       }
     });
   }
 
+  compatibilityFilter?.addEventListener("change", () => renderProfiles());
   hierarchySearch?.addEventListener("input", filterHierarchy);
   refresh?.addEventListener("click", loadProfiles);
   void loadProfiles();
