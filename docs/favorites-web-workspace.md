@@ -72,6 +72,33 @@ and creates no profile directory or routes. This option does not create,
 import, mutate, export, or write a profile and does not add Home Assistant App
 packaging configuration.
 
+## Import a copied Favorites directory
+
+Run the command on the host that serves the Favorites editor. Use an
+offline copy of the scanner's `favorites_lists` directory with its
+`f_list.cfg` catalog and matching HPD files. Run the import as the same
+operating-system account that runs `sdsctl web`.
+
+```sh
+sdsctl favorites import-profile \
+  --copied-tree /path/to/copied/favorites_lists \
+  --favorites-profile-directory /absolute/private/profiles \
+  --name "Portable radio" \
+  --compatibility sds100
+```
+
+Choose `sds100`, `sds200`, or `shared` for compatibility. Use the same
+`--favorites-profile-directory` for the web server. The import creates
+revision 1 under a unique profile name. It preserves the exact catalog
+and HPD bytes and reads the copied directory without changing it. The
+profile store directory must be outside the copy. An import with missing
+or ambiguous catalog references, symbolic links among the input files,
+or an existing profile name is rejected.
+
+When the dashboard is already open, use **Refresh profiles** to see the
+new profile. The import runs locally and does not require the web server
+to be running.
+
 ## Edit a saved profile
 
 Add `--favorites-profile-editing` to the existing `sdsctl web` invocation
@@ -268,7 +295,7 @@ generic PATCH endpoint or raw file-replacement API.
 
 The current workspace omits:
 
-- profile creation, import, export, or access to raw snapshots;
+- profile creation or import through the browser, export, or access to raw snapshots;
 - browser-supplied filesystem paths;
 - autosave or durable draft persistence;
 - implicit source or write-target discovery;

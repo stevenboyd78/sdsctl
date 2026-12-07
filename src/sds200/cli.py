@@ -2371,7 +2371,7 @@ def build_parser(
     )
     favorites = subparsers.add_parser(
         "favorites",
-        help="Browse and safely edit a local Favorites Workspace source",
+        help="Browse, edit, or import Favorites Lists",
     )
     favorites_commands = favorites.add_subparsers(
         dest="favorites_action",
@@ -2453,6 +2453,23 @@ def build_parser(
         type=_name_integer_parameter,
         metavar="NAME=INTEGER",
         help="Exact WSDL parameter in reviewed order; repeat for each parameter",
+    )
+    favorites_import = favorites_commands.add_parser(
+        "import-profile",
+        help="Create a saved Favorites profile from an offline copied directory",
+    )
+    favorites_import.add_argument(
+        "--copied-tree", type=Path, required=True, metavar="DIRECTORY",
+        help="Copied favorites_lists directory containing f_list.cfg and its HPD files",
+    )
+    favorites_import.add_argument(
+        "--favorites-profile-directory", type=Path, required=True, metavar="DIRECTORY",
+        help="Absolute private server directory used by sdsctl web",
+    )
+    favorites_import.add_argument("--name", required=True, help="Name for the new saved profile")
+    favorites_import.add_argument(
+        "--compatibility", choices=("sds100", "sds200", "shared"), required=True,
+        help="Scanner model or shared profile",
     )
     subparsers.add_parser(
         "capabilities",
@@ -7057,6 +7074,21 @@ def main(
             )
 
         if args.action == "favorites":
+            if args.favorites_action == "import-profile":
+                from .favorites_profile_import import import_favorites_copied_tree_profile
+                from .favorites_profile_store import FavoritesProfileCompatibility
+
+                profile = import_favorites_copied_tree_profile(
+                    args.copied_tree.expanduser(),
+                    args.favorites_profile_directory.expanduser(),
+                    name=args.name,
+                    compatibility=FavoritesProfileCompatibility(args.compatibility),
+                )
+                print(
+                    f"Imported {profile.name} ({profile.compatibility.value.upper()}) "
+                    f"at revision {profile.revision} with {profile.document_count} HPD file(s)."
+                )
+                return 0
             return _run_favorites_editor(
                 args,
                 configuration_paths=configuration_paths,

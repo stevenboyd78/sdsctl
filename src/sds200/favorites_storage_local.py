@@ -67,6 +67,7 @@ def _read_regular_file(
     path: Path,
     *,
     description: str,
+    max_bytes: int | None = None,
 ) -> bytes:
     try:
         initial = path.lstat()
@@ -128,19 +129,24 @@ def _read_regular_file(
                 f"{description} changed while being opened.",
             )
 
+        if max_bytes is not None and opened.st_size > max_bytes:
+            raise FavoritesCopiedTreeStorageError(path, "Favorites snapshot byte limit exceeded.")
+
         try:
             with os.fdopen(
                 descriptor,
                 "rb",
                 closefd=False,
             ) as handle:
-                content = handle.read()
+                content = handle.read() if max_bytes is None else handle.read(max_bytes + 1)
         except OSError as error:
             raise FavoritesCopiedTreeStorageError(
                 path,
                 f"Could not read {description}: {error}",
             ) from error
 
+        if max_bytes is not None and len(content) > max_bytes:
+            raise FavoritesCopiedTreeStorageError(path, "Favorites snapshot byte limit exceeded.")
         final = os.fstat(descriptor)
 
         if (
@@ -179,9 +185,14 @@ class FavoritesCopiedTreeStorageSource:
                 "Favorites copied-tree directory must be pathlib.Path."
             )
 
-    def read_snapshot(self) -> FavoritesStorageSnapshot:
-        """Read exact catalog and immediate HPD bytes without mutation."""
+    def read_snapshot(
+        self, *, max_snapshot_bytes: int | None = None, max_documents: int | None = None,
+    ) -> FavoritesStorageSnapshot:
+        """Read catalog and immediate HPD bytes, with optional cumulative bounds."""
 
+        for limit in (max_snapshot_bytes, max_documents):
+            if limit is not None and (type(limit) is not int or limit < 1):
+                raise ValueError("Favorites copied-tree read limits must be positive integers.")
         root = _directory_root(
             self.favorites_directory
         )
@@ -189,6 +200,7 @@ class FavoritesCopiedTreeStorageSource:
         catalog_bytes = _read_regular_file(
             root / "f_list.cfg",
             description="Favorites catalog file",
+            max_bytes=max_snapshot_bytes,
         )
 
         try:
@@ -206,6 +218,9 @@ class FavoritesCopiedTreeStorageSource:
         documents: list[
             FavoritesStorageDocument
         ] = []
+        remaining_bytes = (
+            None if max_snapshot_bytes is None else max_snapshot_bytes - len(catalog_bytes)
+        )
 
         for entry in entries:
             if entry.name == "f_list.cfg":
@@ -237,10 +252,17 @@ class FavoritesCopiedTreeStorageSource:
                 content=b"",
             )
 
+            if max_documents is not None and len(documents) >= max_documents:
+                raise FavoritesCopiedTreeStorageError(
+                    root, "Favorites snapshot document limit exceeded."
+                )
             content = _read_regular_file(
                 Path(entry.path),
                 description="Favorites HPD file",
+                max_bytes=remaining_bytes,
             )
+            if remaining_bytes is not None:
+                remaining_bytes -= len(content)
 
             documents.append(
                 FavoritesStorageDocument(
