@@ -1,7 +1,7 @@
 # Favorites web workspace
 
 The Favorites web workspace previews stored profiles and, with a separate
-opt-in, can rename a supported hierarchy entry and save a new profile
+opt-in, can rename supported hierarchy entries and save a new profile
 revision. It reuses the lossless Favorites parser, in-memory editor, and
 exact change review. Saved revisions belong to the server-side profile
 store. Device and file execution are outside this workflow.
@@ -121,13 +121,14 @@ previews through its shared admission context.
 1. Select the profile and choose **Edit profile**.
 2. Choose **Rename** on a hierarchy entry. Enter a different, nonempty name
    using up to 64 printable ASCII characters, then choose **Apply rename**.
-3. Use **Undo rename** to go back, or choose **Review change** to see the
-   current and proposed names.
-4. Choose **Save new revision** to append the reviewed change. Refresh saved
+3. Repeat **Rename** for any other entries. Use **Undo last rename** to back
+   out one applied edit, or choose **Review changes** to see each before and
+   after name with its place in the hierarchy.
+4. Choose **Save new revision** to append the reviewed changes. Refresh saved
    profiles from another browser to open the new current revision. Earlier
    revisions stay in the store and are available under **Revision history**.
 
-Each sign-in can have one draft with one pending rename. Reopening the same
+Each sign-in can have one draft. Reopening the same
 profile revision resumes that draft. Starting a draft for a different
 profile replaces the previous draft. Discarding the draft, logging out,
 expiry, or restarting the server drops the unsaved change. If another

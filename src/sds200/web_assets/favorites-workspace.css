@@ -312,7 +312,14 @@ select:disabled {
 .tree .hierarchy-marker { flex: 0 0 0.8em; text-align: center; }
 .tree .hierarchy-row > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .tree [hidden] { display: none; }
-.tree .rename-entry { flex-shrink: 0; width: auto; margin: 0.25rem; padding-inline: 0.5rem; }
+.tree .rename-entry {
+  align-self: center;
+  flex-shrink: 0;
+  width: auto;
+  margin: 0.25rem;
+  padding-inline: 0.5rem;
+  font-size: 0.875rem;
+}
 
 body[data-profile-editing="true"] .preview-only,
 [hidden] { display: none !important; }
@@ -324,7 +331,21 @@ body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--
 :is(.edit-tools, .export-tools) p:empty { display: none; }
 .edit-tools input { width: 100%; }
 .edit-tools form button { margin-top: var(--space-2); }
-.rename-summary dd { overflow-wrap: anywhere; }
+.rename-summary {
+  margin: 0 0 var(--space-3);
+  padding-inline-start: var(--space-4);
+}
+.rename-summary li {
+  margin-block-end: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  overflow-wrap: anywhere;
+}
+.rename-summary p { margin: 0 0 var(--space-1); color: var(--muted); }
+.rename-summary dt { color: var(--muted); font-size: 0.8rem; }
+.rename-summary dd { margin: 0 0 var(--space-1); font-weight: 750; }
 .revision-history { margin-block: var(--space-3); }
 .revision-history summary { font-weight: 750; cursor: pointer; }
 .revision-history form, .revision-history > button { margin-top: var(--space-2); }

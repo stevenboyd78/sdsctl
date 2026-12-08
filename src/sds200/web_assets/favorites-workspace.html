@@ -153,7 +153,7 @@
 
       <div id="favorites-edit-tools" class="edit-tools" hidden>
         <button id="favorites-open-draft" type="button" disabled>Edit profile</button>
-        <button id="favorites-undo-draft" type="button" hidden disabled>Undo rename</button>
+        <button id="favorites-undo-draft" type="button" hidden disabled>Undo last rename</button>
         <button id="favorites-reload-draft" type="button" hidden>Reload draft</button>
         <p id="favorites-edit-status" role="status" aria-live="polite"></p>
         <form id="favorites-rename-form" hidden>
@@ -163,6 +163,7 @@
             aria-describedby="favorites-rename-help" required>
           <p id="favorites-rename-help">Use up to 64 printable ASCII characters.</p>
           <button type="submit">Apply rename</button>
+          <button id="favorites-cancel-rename" type="button">Cancel rename</button>
         </form>
       </div>
     </section>
@@ -178,14 +179,11 @@
         </span>
       </div>
 
-      <dl id="favorites-review-summary" class="review-summary rename-summary" hidden>
-        <div><dt>Current name</dt><dd id="favorites-review-before">—</dd></div>
-        <div><dt>New name</dt><dd id="favorites-review-after">—</dd></div>
-      </dl>
+      <ol id="favorites-review-summary" class="rename-summary" aria-label="Reviewed renames" hidden></ol>
 
       <p id="favorites-review-help">Saved profiles are available for preview.</p>
 
-      <button id="favorites-review-draft" class="primary-action" type="button" hidden disabled>Review change</button>
+      <button id="favorites-review-draft" class="primary-action" type="button" hidden disabled>Review changes</button>
       <button id="favorites-save-draft" class="primary-action" type="button" hidden disabled>Save new revision</button>
       <button id="favorites-discard-draft" type="button" hidden disabled>Discard draft</button>
     </aside>
