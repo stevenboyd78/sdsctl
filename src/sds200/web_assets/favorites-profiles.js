@@ -12,6 +12,12 @@
   const PREVIEW_PROTOCOL = "sdsctl.favorites-profile-preview";
   const MAX_PROFILES = 64;
   const MAX_NODES = 100000;
+  const CHANNEL_KINDS = new Set(["conventional_channel", "trunk_channel"]);
+  const DRAFT_OPERATIONS = Object.freeze({
+    rename: {verb: "Rename", apply: "Apply rename", fields: ["Before", "After"]},
+    duplicate: {verb: "Duplicate", apply: "Add copy to draft", fields: ["Original", "Copy"]},
+    delete: {verb: "Remove", apply: "Remove from draft", fields: ["Removed channel"]},
+  });
   const PROFILE_KEYS = Object.freeze([
     "compatibility",
     "created_at_ns",
@@ -100,14 +106,15 @@
     "export-tools", "export-revision", "export-status",
     "import-tools", "import-form", "import-files", "import-name", "import-model",
     "import-help", "import-status",
-    "rename-form", "rename-entry", "rename-name", "cancel-rename", "review-state", "review-summary",
+    "entry-form", "edit-entry", "entry-name", "cancel-entry", "entry-operation",
+    "entry-operation-field", "entry-name-field", "entry-apply", "review-state", "review-summary",
     "review-help", "review-draft", "save-draft", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
   let activeProfile = null;
   let downloadBusy = false;
   let importBusy = false;
   let draft = null;
-  let renameNode = null;
+  let entryNode = null;
   let review = null;
   let draftBusy = false;
   let draftUncertain = false;
@@ -212,9 +219,11 @@
         || Object.keys(value.operations).sort().join("\u0000")
           !== "delete\u0000duplicate\u0000rename"
         || typeof value.operations.rename !== "boolean"
+        || typeof value.operations.duplicate !== "boolean"
+        || typeof value.operations.delete !== "boolean"
         || (!editable && value.operations.rename)
-        || value.operations.duplicate !== false
-        || value.operations.delete !== false) {
+        || ((value.operations.duplicate || value.operations.delete)
+          && (!editable || value.child_count !== 0 || !CHANNEL_KINDS.has(value.kind)))) {
       throw new Error("invalid preview node");
     }
     return Object.freeze({...value, operations: Object.freeze({...value.operations})});
@@ -308,21 +317,28 @@
         item.append(disclosure);
       }
       if (draft !== null && node.operations.rename) {
-        const rename = document.createElement("button");
-        rename.type = "button";
-        rename.className = "rename-entry";
-        rename.textContent = "Rename";
-        rename.setAttribute("aria-label", `Rename ${label}`);
-        rename.addEventListener("click", () => {
+        const button = document.createElement("button");
+        const channelActions = node.operations.duplicate || node.operations.delete;
+        const action = channelActions ? "Edit" : "Rename";
+        button.type = "button";
+        button.className = "edit-entry";
+        button.textContent = action;
+        button.setAttribute("aria-label", `${action} ${label}`);
+        button.addEventListener("click", () => {
           if (draftBusy || draftUncertain) return;
-          renameNode = node;
-          edit["rename-entry"].textContent = label;
-          edit["rename-name"].value = node.name ?? "";
+          entryNode = node;
+          edit["edit-entry"].textContent = label;
+          edit["entry-operation"].value = "rename";
+          edit["entry-name"].value = node.name ?? "";
           syncDraftControls();
-          edit["rename-name"].focus();
-          edit["rename-name"].select();
+          if (channelActions) {
+            edit["entry-operation"].focus();
+          } else {
+            edit["entry-name"].focus();
+            edit["entry-name"].select();
+          }
         });
-        item.append(rename);
+        item.append(button);
       }
       content.append(item);
       return {node, item, name, disclosure, caret, searchableName: label.toLowerCase()};
@@ -450,7 +466,7 @@
       historical
         ? "You are viewing a saved earlier revision. Return to the current revision to edit."
         : editing
-        ? "Select Edit profile to rename an entry and save a new profile revision."
+        ? "Select Edit profile to make changes and save a new profile revision."
         : "Exact revision loaded. This profile is available for preview.",
     );
     renderHierarchy(nodes);
@@ -700,18 +716,21 @@
     }
   }
 
-  function renderRenameReview() {
+  function renderEditReview() {
     const summary = edit["review-summary"];
     summary.hidden = review === null;
-    summary.replaceChildren(...(review?.renames ?? []).map((rename) => {
+    summary.replaceChildren(...(review?.edits ?? []).map((change) => {
       const row = document.createElement("li");
       const location = document.createElement("p");
-      location.textContent = [...rename.parents, rename.kind.replaceAll("_", " ")].join(" › ");
+      const {verb, fields} = DRAFT_OPERATIONS[change.operation];
+      const path = [...change.parents, change.kind.replaceAll("_", " ")].join(" › ");
+      location.textContent = `${verb} · ${path}`;
       const names = document.createElement("dl");
-      for (const [label, value] of [["Before", rename.before ?? "Unnamed"], ["After", rename.after]]) {
+      for (const [index, value] of [change.before ?? "Unnamed", change.after].entries()) {
+        if (value === null) continue;
         const key = document.createElement("dt");
         const name = document.createElement("dd");
-        key.textContent = label;
+        key.textContent = fields[index];
         name.textContent = value;
         names.append(key, name);
       }
@@ -743,20 +762,31 @@
     edit["undo-draft"].disabled = draftBusy || draftUncertain;
     edit["reload-draft"].hidden = !hasDraft || !draftUncertain;
     edit["reload-draft"].disabled = draftBusy;
-    edit["rename-form"].hidden = renameNode === null || draftUncertain;
-    for (const element of edit["rename-form"].elements) element.disabled = draftBusy;
+    edit["entry-form"].hidden = entryNode === null || draftUncertain;
+    for (const element of edit["entry-form"].elements) element.disabled = draftBusy;
+    const operation = edit["entry-operation"];
+    const channelActions = entryNode?.operations.duplicate || entryNode?.operations.delete;
+    edit["entry-operation-field"].hidden = !channelActions;
+    operation.disabled = draftBusy || !channelActions;
+    for (const option of operation.options) {
+      option.disabled = entryNode !== null && !entryNode.operations[option.value];
+    }
+    const removing = operation.value === "delete";
+    edit["entry-name-field"].hidden = removing;
+    edit["entry-name"].disabled = draftBusy || removing;
+    edit["entry-apply"].textContent = DRAFT_OPERATIONS[operation.value].apply;
     edit["review-draft"].hidden = !hasDraft || review?.confirmation_token != null;
     edit["review-draft"].disabled = draftBusy || draftUncertain || !draft?.dirty
-      || renameNode !== null;
+      || entryNode !== null;
     edit["save-draft"].hidden = review?.confirmation_token == null;
-    edit["save-draft"].disabled = draftBusy || draftUncertain || renameNode !== null;
+    edit["save-draft"].disabled = draftBusy || draftUncertain || entryNode !== null;
     edit["discard-draft"].hidden = !hasDraft;
     edit["discard-draft"].disabled = draftBusy || draftUncertain;
-    renderRenameReview();
+    renderEditReview();
     status(edit["review-state"], review?.blocked ? "unavailable" : "foundation",
       review === null ? "Not reviewed" : review.blocked ? "Blocked" : "Ready to save");
     text(edit["review-help"], review?.blocked
-      ? "These changes could not be validated. Undo the last rename or discard the draft."
+      ? "These changes could not be validated. Undo the last change or discard the draft."
       : "Saving adds a new server-side revision. Earlier revisions are kept.");
     if (locked) {
       picker.disabled = compatibilityFilter.disabled = true;
@@ -902,18 +932,18 @@
     const nodes = payload.nodes.map(node => decodeNode(node, true));
     draft = next;
     draftUncertain = false;
-    renameNode = review = null;
+    entryNode = review = null;
     status(selectionState, "foundation", "Editing draft");
     text(sourceState, "The hierarchy shows the current draft.");
     text(selectionMessage, draft.dirty
-      ? "Rename another entry or review your changes before saving."
-      : "Choose Rename next to an entry in the hierarchy.");
+      ? "Make another change or review your changes before saving."
+      : "Choose Edit or Rename next to an entry in the hierarchy.");
     if (hierarchySearch.value) hierarchySearch.value = "";
     renderHierarchy(nodes);
   }
 
   function finishDraft(message) {
-    draft = renameNode = review = null;
+    draft = entryNode = review = null;
     draftUncertain = false;
     text(edit["edit-status"], message);
     activeProfile = null;
@@ -963,25 +993,28 @@
       showDraft(await requestDraft("", {
         profile_id: activeProfile.profile_id, profile_revision: activeProfile.revision,
       }));
-      hierarchy.querySelector(".rename-entry")?.focus();
+      hierarchy.querySelector(".edit-entry")?.focus();
     });
     listen("undo-draft", async () => {
       showDraft(await requestDraft("/undo", {revision: draft.revision}));
-      text(edit["edit-status"], "Rename undone.");
-      hierarchy.querySelector(".rename-entry")?.focus();
+      text(edit["edit-status"], "Change undone.");
+      hierarchy.querySelector(".edit-entry")?.focus();
     });
     listen("reload-draft", async () => showDraft(await requestDraft("")));
     listen("review-draft", async () => {
       const result = (await requestDraft("/review", {revision: draft.revision})).review;
       if (result.workspace_id !== draft.workspace_id || result.revision !== draft.revision
-          || !Array.isArray(result.renames)
-          || result.renames.length !== draft.undo_count
-          || !result.renames.every((rename) => rename !== null
-            && NODE_KINDS.has(rename.kind)
-            && Array.isArray(rename.parents)
-            && rename.parents.every((parent) => typeof parent === "string")
-            && (rename.before === null || typeof rename.before === "string")
-            && typeof rename.after === "string")
+          || !Array.isArray(result.edits)
+          || result.edits.length !== draft.undo_count
+          || !result.edits.every((change) => change !== null
+            && Object.hasOwn(DRAFT_OPERATIONS, change.operation)
+            && NODE_KINDS.has(change.kind)
+            && (change.operation === "rename" || CHANNEL_KINDS.has(change.kind))
+            && Array.isArray(change.parents)
+            && change.parents.every((parent) => typeof parent === "string")
+            && (change.before === null || typeof change.before === "string")
+            && (change.operation === "delete" ? change.after === null
+              : typeof change.after === "string" && change.after.trim().length > 0))
           || typeof result.blocked !== "boolean"
           || (result.blocked ? result.confirmation_token !== null
             : !opaqueIdentifier(result.confirmation_token, 43))) {
@@ -1002,20 +1035,26 @@
       await requestDraft("/discard", {revision: draft.revision});
       await finishDraft("Draft discarded.");
     });
-    edit["cancel-rename"].addEventListener("click", () => {
-      const row = hierarchyPreview?.rows.find(({node}) => node === renameNode);
-      renameNode = null;
+    edit["cancel-entry"].addEventListener("click", () => {
+      const row = hierarchyPreview?.rows.find(({node}) => node === entryNode);
+      entryNode = null;
       syncDraftControls();
-      row?.item.querySelector(".rename-entry")?.focus();
+      row?.item.querySelector(".edit-entry")?.focus();
     });
-    edit["rename-form"].addEventListener("submit", (event) => {
+    edit["entry-operation"].addEventListener("change", () => {
+      const operation = edit["entry-operation"].value;
+      edit["entry-name"].value = operation === "rename" ? entryNode?.name ?? "" : "";
+      syncDraftControls();
+    });
+    edit["entry-form"].addEventListener("submit", (event) => {
       event.preventDefault();
-      if (renameNode === null) return;
+      const operation = edit["entry-operation"].value;
+      if (!entryNode?.operations[operation] || !Object.hasOwn(DRAFT_OPERATIONS, operation)) return;
       void runDraft(async () => {
-        showDraft(await requestDraft("/rename", {
-          revision: draft.revision, node_id: renameNode.node_id, name: edit["rename-name"].value,
-        }));
-        text(edit["edit-status"], "Rename is ready to review.");
+        const body = {revision: draft.revision, node_id: entryNode.node_id};
+        if (operation !== "delete") body.name = edit["entry-name"].value;
+        showDraft(await requestDraft(`/${operation}`, body));
+        text(edit["edit-status"], "Change is ready to review.");
       }, () => edit["review-draft"].disabled ? edit["undo-draft"] : edit["review-draft"]);
     });
     syncDraftControls();

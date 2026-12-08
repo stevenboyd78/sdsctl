@@ -509,23 +509,53 @@ class FavoritesProfilePreviewHTTP:
                 owner, self._drafts.summary(owner, workspace_id),
             ))
 
-        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/rename", include_in_schema=False)
-        async def rename_draft(workspace_id: str, request: Request) -> JSONResponse:
+        async def entry_request(
+            request: Request, *, with_name: bool,
+        ) -> tuple[bytes, int, str, str | None]:
             owner = draft_owner(request)
             _require_same_origin_creation(request)
-            payload = await _read_object(request, {"revision", "node_id", "name"})
-            revision, node, name = payload["revision"], payload["node_id"], payload["name"]
+            keys = {"revision", "node_id", "name"} if with_name else {"revision", "node_id"}
+            payload = await _read_object(request, keys)
+            revision, node = payload["revision"], payload["node_id"]
+            if type(revision) is not int or revision < 0:
+                raise _error(422, "Favorites draft revision is invalid.")
+            if not isinstance(node, str) or len(node) > 128:
+                raise _error(422, "Favorites draft entry is invalid.")
+            if not with_name:
+                return owner, revision, node, None
+            name = payload["name"]
             if (
-                type(revision) is not int or revision < 0
-                or not isinstance(node, str) or len(node) > 128
-                or not isinstance(name, str) or re.fullmatch(r"[ -~]{1,64}", name) is None
-                or not name.strip()
+                not isinstance(name, str) or not name.strip()
+                or re.fullmatch(r"[ -~]{1,64}", name) is None
             ):
                 raise _error(422, "Enter a nonempty name of up to 64 printable ASCII characters.")
+            return owner, revision, node, name
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/rename", include_in_schema=False)
+        async def rename_draft(workspace_id: str, request: Request) -> JSONResponse:
+            owner, revision, node, name = await entry_request(request, with_name=True)
+            assert name is not None
             return await self._run_draft(lambda: self._draft_state(
                 owner,
                 self._drafts.rename(owner, workspace_id, expected_revision=revision,
                                     node_id=node, name=name),
+            ))
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/duplicate", include_in_schema=False)
+        async def duplicate_draft(workspace_id: str, request: Request) -> JSONResponse:
+            owner, revision, node, name = await entry_request(request, with_name=True)
+            return await self._run_draft(lambda: self._draft_state(
+                owner,
+                self._drafts.duplicate(owner, workspace_id, expected_revision=revision,
+                                       node_id=node, name=name),
+            ))
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/delete", include_in_schema=False)
+        async def delete_draft(workspace_id: str, request: Request) -> JSONResponse:
+            owner, revision, node, _ = await entry_request(request, with_name=False)
+            return await self._run_draft(lambda: self._draft_state(
+                owner,
+                self._drafts.delete(owner, workspace_id, expected_revision=revision, node_id=node),
             ))
 
         async def revision_request(request: Request) -> tuple[bytes, int]:
@@ -549,20 +579,27 @@ class FavoritesProfilePreviewHTTP:
             owner, revision = await revision_request(request)
 
             def review_current_revision() -> dict[str, object]:
-                review, renames, token = self._drafts.review_profile_draft(
+                review, edits, token = self._drafts.review_profile_draft(
                     owner, workspace_id, expected_revision=revision
                 )
+                reviewed_edits = [
+                    {
+                        "operation": edit.operation,
+                        "kind": edit.kind.value,
+                        "parents": list(edit.parents),
+                        "before": edit.before,
+                        "after": edit.after,
+                    }
+                    for edit in edits
+                ]
                 return {"review": {
                     **present_favorites_web_review(review),
                     "confirmation_token": token,
+                    "edits": reviewed_edits,
                     "renames": [
-                        {
-                            "kind": rename.kind.value,
-                            "parents": list(rename.parents),
-                            "before": rename.before,
-                            "after": rename.after,
-                        }
-                        for rename in renames
+                        {key: value for key, value in edit.items() if key != "operation"}
+                        for edit in reviewed_edits
+                        if edit["operation"] == "rename"
                     ],
                 }}
 

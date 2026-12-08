@@ -153,17 +153,27 @@
 
       <div id="favorites-edit-tools" class="edit-tools" hidden>
         <button id="favorites-open-draft" type="button" disabled>Edit profile</button>
-        <button id="favorites-undo-draft" type="button" hidden disabled>Undo last rename</button>
+        <button id="favorites-undo-draft" type="button" hidden disabled>Undo last change</button>
         <button id="favorites-reload-draft" type="button" hidden>Reload draft</button>
         <p id="favorites-edit-status" role="status" aria-live="polite"></p>
-        <form id="favorites-rename-form" hidden>
-          <p>Renaming <strong id="favorites-rename-entry"></strong></p>
-          <label for="favorites-rename-name">New name</label>
-          <input id="favorites-rename-name" type="text" maxlength="64" autocomplete="off"
-            aria-describedby="favorites-rename-help" required>
-          <p id="favorites-rename-help">Use up to 64 printable ASCII characters.</p>
-          <button type="submit">Apply rename</button>
-          <button id="favorites-cancel-rename" type="button">Cancel rename</button>
+        <form id="favorites-entry-form" hidden>
+          <p>Editing <strong id="favorites-edit-entry"></strong></p>
+          <div id="favorites-entry-operation-field" hidden>
+            <label for="favorites-entry-operation">Change</label>
+            <select id="favorites-entry-operation">
+              <option value="rename">Rename</option>
+              <option value="duplicate">Duplicate channel</option>
+              <option value="delete">Remove channel</option>
+            </select>
+          </div>
+          <div id="favorites-entry-name-field">
+            <label for="favorites-entry-name">New name</label>
+            <input id="favorites-entry-name" type="text" maxlength="64" autocomplete="off"
+              aria-describedby="favorites-entry-help" required>
+            <p id="favorites-entry-help">Use up to 64 printable ASCII characters.</p>
+          </div>
+          <button id="favorites-entry-apply" type="submit">Apply rename</button>
+          <button id="favorites-cancel-entry" type="button">Cancel edit</button>
         </form>
       </div>
     </section>
@@ -179,7 +189,7 @@
         </span>
       </div>
 
-      <ol id="favorites-review-summary" class="rename-summary" aria-label="Reviewed renames" hidden></ol>
+      <ol id="favorites-review-summary" class="edit-summary" aria-label="Reviewed changes" hidden></ol>
 
       <p id="favorites-review-help">Saved profiles are available for preview.</p>
 
