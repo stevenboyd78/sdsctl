@@ -65,6 +65,27 @@
       </select>
       <button type="button" id="favorites-profiles-refresh" aria-disabled="true">Refresh profiles</button>
 
+      <details id="favorites-import-tools" class="revision-history" hidden>
+        <summary>Import a Favorites copy</summary>
+        <form id="favorites-import-form">
+          <label for="favorites-import-files">Copied Favorites files</label>
+          <input id="favorites-import-files" type="file" accept=".cfg,.hpd" multiple required
+            aria-describedby="favorites-import-help">
+          <p id="favorites-import-help">Select the copied f_list.cfg and its HPD files.</p>
+          <label for="favorites-import-name">New profile name</label>
+          <input id="favorites-import-name" type="text" autocomplete="off" maxlength="80" required>
+          <label for="favorites-import-model">Scanner compatibility</label>
+          <select id="favorites-import-model" required>
+            <option value="">Choose a model</option>
+            <option value="sds100">SDS100</option>
+            <option value="sds200">SDS200</option>
+            <option value="shared">Shared</option>
+          </select>
+          <button type="submit">Import as new profile</button>
+        </form>
+        <p id="favorites-import-status" role="status"></p>
+      </details>
+
       <details id="favorites-revision-history" class="revision-history" hidden>
         <summary>Revision history</summary>
         <form id="favorites-history-form">

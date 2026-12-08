@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import threading
@@ -42,6 +43,7 @@ _CREATION_HEADERS = {
 }
 _DRAFT_PATH = "/api/v1/favorites/profile-drafts"
 _EXPORT_PATH = "/api/v1/favorites/profile-exports"
+_IMPORT_PATH = "/api/v1/favorites/profile-imports"
 
 
 def _fast_password_key(password: bytes, salt: bytes) -> bytes:
@@ -391,6 +393,64 @@ def test_export_refuses_files_unsafe_to_extract(
     assert response.status_code == 422
     assert filename not in response.text
     assert profile_store.get_profile(PROFILE_ID) == revision
+
+
+def test_browser_import_creates_one_exact_profile_from_offline_files(tmp_path: Path) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    document = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    files = [
+        {"filename": name, "content": base64.b64encode(content).decode("ascii")}
+        for name, content in (("f_000001.hpd", document), ("f_list.cfg", catalog))
+    ]
+    body = {"name": "Portable sample", "compatibility": "sds100", "files": files}
+    with FavoritesProfileStore(tmp_path / "profiles") as store:
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Importing a Favorites copy must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with TestClient(app, base_url=ORIGIN) as client:
+            assert client.post(
+                _IMPORT_PATH, json=body, headers=_CREATION_HEADERS,
+            ).status_code == 401
+            _login(client, display=True)
+            assert client.post(
+                _IMPORT_PATH, json=body, headers=_CREATION_HEADERS,
+            ).status_code == 403
+            _login(client)
+            assert client.post(
+                _IMPORT_PATH, json=body, headers={"Origin": ORIGIN},
+            ).status_code == 403
+            for invalid in (
+                {**body, "compatibility": "any"},
+                {**body, "files": [files[1]]},
+                {**body, "files": [*files, files[0]]},
+                {**body, "files": [{**files[0], "content": "bad/base64!"}, files[1]]},
+                {**body, "files": [{**files[0], "filename": "../f_000001.hpd"}, files[1]]},
+            ):
+                assert client.post(
+                    _IMPORT_PATH, json=invalid, headers=_CREATION_HEADERS,
+                ).status_code == 422
+            assert not store.list_profiles()
+            response = client.post(_IMPORT_PATH, json=body, headers=_CREATION_HEADERS)
+            assert response.status_code == 201
+            assert response.headers["cache-control"] == "no-store"
+            assert "f_000001.hpd" not in response.text
+            assert str(store.database) not in response.text
+            saved = response.json()
+            assert (saved["name"], saved["compatibility"], saved["revision"]) == (
+                "Portable sample", "sds100", 1,
+            )
+            assert client.post(
+                _IMPORT_PATH,
+                json={**body, "name": "PORTABLE SAMPLE"},
+                headers=_CREATION_HEADERS,
+            ).status_code == 422
+        assert len(store.list_profiles()) == 1
+        assert store.get_profile(saved["profile_id"]).snapshot == FavoritesStorageSnapshot(
+            catalog, (FavoritesStorageDocument("f_000001.hpd", document),),
+        )
 
 
 def test_operator_opens_exact_path_free_preview_and_navigation(

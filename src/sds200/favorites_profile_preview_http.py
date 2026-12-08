@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import json
 import re
@@ -19,9 +20,14 @@ from starlette.concurrency import run_in_threadpool
 from .favorites_editing import FavoritesRecordEditError
 from .favorites_editor import FavoritesEditorError
 from .favorites_profile_http import present_favorites_profile_summary
+from .favorites_profile_import import validate_favorites_import_snapshot
 from .favorites_profile_store import (
+    FAVORITES_PROFILE_DEFAULT_MAX_DOCUMENTS,
+    FAVORITES_PROFILE_DEFAULT_MAX_SNAPSHOT_BYTES,
+    FavoritesProfileCompatibility,
     FavoritesProfileConflictError,
     FavoritesProfileLimitError,
+    FavoritesProfileNameError,
     FavoritesProfileNotFoundError,
     FavoritesProfileRevision,
     FavoritesProfileStore,
@@ -29,6 +35,7 @@ from .favorites_profile_store import (
     FavoritesProfileSummary,
 )
 from .favorites_profile_workspace import FavoritesProfileWorkspacePreviews
+from .favorites_storage import FavoritesStorageDocument, FavoritesStorageSnapshot
 from .favorites_web_presentation import (
     present_favorites_web_nodes,
     present_favorites_web_review,
@@ -49,9 +56,15 @@ FAVORITES_PROFILE_PREVIEW_PROTOCOL_VERSION = 1
 FAVORITES_PROFILE_PREVIEW_OWNER_STATE = "sdsctl_favorites_preview_owner"
 _DRAFT_PATH = "/api/v1/favorites/profile-drafts"
 _EXPORT_PATH = "/api/v1/favorites/profile-exports"
+_IMPORT_PATH = "/api/v1/favorites/profile-imports"
 
 _CSRF_HEADER = "x-sdsctl-favorites-preview"
 _MAX_BODY_BYTES = 1024
+# Allow base64 expansion and JSON filename escaping within a bounded request.
+_MAX_IMPORT_BODY_BYTES = (
+    4 * ((FAVORITES_PROFILE_DEFAULT_MAX_SNAPSHOT_BYTES + 2) // 3)
+    + (FAVORITES_PROFILE_DEFAULT_MAX_DOCUMENTS + 1) * 2048
+)
 _WORKER_WAIT_SECONDS = 1.0
 _WORKER_SLOTS = 2
 _HEADERS = {
@@ -127,18 +140,69 @@ async def _read_creation(request: Request) -> tuple[str, int]:
 
 
 async def _read_object(request: Request, keys: set[str]) -> dict[str, object]:
+    body = await _read_body(request, _MAX_BODY_BYTES, "Favorites preview request is invalid.")
+    return _decode_object(body, keys)
+
+
+async def _read_body(request: Request, limit: int, error_detail: str) -> bytearray:
     body = bytearray()
     async for chunk in request.stream():
+        if len(body) + len(chunk) > limit:
+            raise _error(422, error_detail)
         body.extend(chunk)
-        if len(body) > _MAX_BODY_BYTES:
-            raise _error(422, "Favorites preview request is invalid.")
+    return body
+
+
+def _decode_object(body: bytearray, keys: set[str]) -> dict[str, object]:
     try:
         payload = json.loads(body, object_pairs_hook=_unique_object)
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
-        raise _error(422, "Favorites preview request is invalid.") from None
+    except (ValueError, RecursionError):
+        raise _error(422, "Favorites request is invalid.") from None
     if not isinstance(payload, dict) or set(payload) != keys:
         raise _error(422, "Favorites profile request is invalid.")
     return payload
+
+
+def _decode_import(
+    body: bytearray,
+) -> tuple[str, FavoritesProfileCompatibility, FavoritesStorageSnapshot]:
+    payload = _decode_object(body, {"name", "compatibility", "files"})
+    name, raw_model, files = payload["name"], payload["compatibility"], payload["files"]
+    if (
+        not isinstance(name, str)
+        or not isinstance(raw_model, str)
+        or not isinstance(files, list)
+        or not 1 <= len(files) <= FAVORITES_PROFILE_DEFAULT_MAX_DOCUMENTS + 1
+    ):
+        raise ValueError("Invalid import fields")
+    model = FavoritesProfileCompatibility(raw_model)
+    entries: dict[str, bytes] = {}
+    remaining = FAVORITES_PROFILE_DEFAULT_MAX_SNAPSHOT_BYTES
+    for file in files:
+        if not isinstance(file, dict) or set(file) != {"filename", "content"}:
+            raise ValueError("Invalid import file")
+        filename, encoded = file["filename"], file["content"]
+        if (
+            not isinstance(filename, str)
+            or not isinstance(encoded, str)
+            or len(filename.encode("utf-8")) > 255
+            or filename in entries
+            or (filename != "f_list.cfg" and not filename.endswith(".hpd"))
+            or len(encoded) > 4 * ((remaining + 2) // 3)
+        ):
+            raise ValueError("Invalid import file")
+        data = base64.b64decode(encoded, validate=True)
+        remaining -= len(data)
+        if remaining < 0:
+            raise ValueError("Import exceeded the byte limit")
+        entries[filename] = data
+    if "f_list.cfg" not in entries or len(entries) - 1 > FAVORITES_PROFILE_DEFAULT_MAX_DOCUMENTS:
+        raise ValueError("Missing catalog or too many documents")
+    catalog = entries.pop("f_list.cfg")
+    documents = tuple(
+        FavoritesStorageDocument(filename, entries[filename]) for filename in sorted(entries)
+    )
+    return name, model, FavoritesStorageSnapshot(catalog, documents)
 
 
 def _archive_saved_revision(saved: FavoritesProfileRevision) -> tuple[str, bytes]:
@@ -208,7 +272,7 @@ class FavoritesProfilePreviewHTTP:
 
         if self._editing:
             self._attach_drafts(app)
-            self._attach_exports(app)
+            self._attach_transfers(app)
 
         @app.post(FAVORITES_PROFILE_PREVIEW_PATH, include_in_schema=False)
         async def open_preview(request: Request) -> JSONResponse:
@@ -331,7 +395,7 @@ class FavoritesProfilePreviewHTTP:
                 }
             )
 
-    def _attach_exports(self, app: FastAPI) -> None:
+    def _attach_transfers(self, app: FastAPI) -> None:
         @app.post(_EXPORT_PATH, include_in_schema=False)
         async def download_saved_revision(request: Request) -> Response:
             _require_no_query(request)
@@ -352,6 +416,35 @@ class FavoritesProfilePreviewHTTP:
                 media_type="application/zip",
                 headers={**_HEADERS, "Content-Disposition": f'attachment; filename="{filename}"'},
             )
+
+        @app.post(_IMPORT_PATH, include_in_schema=False)
+        async def import_copied_folder(request: Request) -> JSONResponse:
+            _require_no_query(request)
+            if not favorites_profile_editing_available(request):
+                raise _error(403, "Favorites imports require an individual LAN operator session.")
+            _require_same_origin_creation(request)
+            body = await _read_body(
+                request, _MAX_IMPORT_BODY_BYTES, "Favorites upload is too large.",
+            )
+
+            def save_new_profile() -> FavoritesProfileSummary:
+                name, model, snapshot = _decode_import(body)
+                validate_favorites_import_snapshot(snapshot)
+                return self._store.create_profile(name, model, snapshot).summary
+
+            try:
+                summary = await self._run(save_new_profile)
+            except FavoritesProfileNameError:
+                raise _error(422, "Use a valid, unique name for the Favorites profile.") from None
+            except ValueError:
+                raise _error(
+                    422, "Select a complete Favorites copy with its catalog and HPD files.",
+                ) from None
+            except FavoritesProfileLimitError:
+                raise _error(409, "The Favorites profile store limit has been reached.") from None
+            except FavoritesProfileStoreError:
+                raise _error(503, "Favorites profile store is unavailable.") from None
+            return _response(present_favorites_profile_summary(summary), status_code=201)
 
     async def _run_draft(self, operation: Callable[[], dict[str, object]]) -> JSONResponse:
         def execute() -> dict[str, object]:

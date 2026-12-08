@@ -74,9 +74,18 @@ packaging configuration.
 
 ## Import a copied Favorites directory
 
-Run the command on the host that serves the Favorites editor. Use an
-offline copy of the scanner's `favorites_lists` directory with its
-`f_list.cfg` catalog and matching HPD files. Run the import as the same
+Use an offline copy of the scanner's `favorites_lists` directory with its
+`f_list.cfg` catalog and matching HPD files.
+
+With Favorites editing enabled, a native HTTPS operator can expand
+**Import a Favorites copy** in the editor. Select the copied folder, or
+select the catalog and its HPD files together if your browser only offers a
+file picker. Enter a unique profile name and choose **SDS100**, **SDS200**,
+or **Shared**, then choose **Import as new profile**. The editor opens
+revision 1 of the new profile. The browser supports up to 256 HPD files
+and 16 MiB of catalog and document data combined.
+
+You can also run the import on the host that serves the editor. Use the same
 operating-system account that runs `sdsctl web`.
 
 ```sh
@@ -95,9 +104,10 @@ profile store directory must be outside the copy. An import with missing
 or ambiguous catalog references, symbolic links among the input files,
 or an existing profile name is rejected.
 
-When the dashboard is already open, use **Refresh profiles** to see the
-new profile. The import runs locally and does not require the web server
-to be running.
+After a command-line import, use **Refresh profiles** to see the new profile
+in an open editor. The CLI can import while the web server is stopped.
+Browser import sends only the selected file names and bytes to the profile
+store. A matching profile name is rejected by both import methods.
 
 ## Edit a saved profile
 
@@ -313,8 +323,7 @@ generic PATCH endpoint or raw file-replacement API.
 
 The current workspace omits:
 
-- profile creation or import through the browser, or access to raw snapshots
-  outside the explicit saved-revision download;
+- access to raw snapshots outside the explicit saved-revision download;
 - browser-supplied filesystem paths;
 - autosave or durable draft persistence;
 - implicit source or write-target discovery;

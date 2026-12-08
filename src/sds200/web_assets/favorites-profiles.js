@@ -5,6 +5,9 @@
   const PREVIEW_ENDPOINT = "api/v1/favorites/profile-previews";
   const DRAFT_ENDPOINT = "api/v1/favorites/profile-drafts";
   const EXPORT_ENDPOINT = "api/v1/favorites/profile-exports";
+  const IMPORT_ENDPOINT = "api/v1/favorites/profile-imports";
+  const MAX_IMPORT_BYTES = 16 * 1024 * 1024;
+  const MAX_IMPORT_FILES = 257;
   const PROFILE_PROTOCOL = "sdsctl.favorites-profiles";
   const PREVIEW_PROTOCOL = "sdsctl.favorites-profile-preview";
   const MAX_PROFILES = 64;
@@ -95,11 +98,14 @@
   const edit = editing ? Object.fromEntries([
     "edit-tools", "open-draft", "undo-draft", "reload-draft", "edit-status",
     "export-tools", "export-revision", "export-status",
+    "import-tools", "import-form", "import-files", "import-name", "import-model",
+    "import-help", "import-status",
     "rename-form", "rename-entry", "rename-name", "review-state", "review-summary",
     "review-before", "review-after", "review-help", "review-draft", "save-draft", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
   let activeProfile = null;
   let downloadBusy = false;
+  let importBusy = false;
   let draft = null;
   let renameNode = null;
   let review = null;
@@ -469,7 +475,7 @@
       : "No saved profiles are available on this server.");
     text(selectionMessage, hasProfiles
       ? "Choose a different scanner model or show all profiles."
-      : "Create or import remains deliberately unavailable in this read-only slice.");
+      : editing ? "Import a Favorites copy to create a profile." : "No Favorites profiles to preview.");
     resetHierarchy("No hierarchy available");
   }
 
@@ -654,8 +660,8 @@
     if (profilesLoading || draft !== null || draftBusy) return;
     activeProfile = null;
     configureRevisionHistory(null);
-    syncDraftControls();
     profilesLoading = true;
+    syncDraftControls();
     selectionGeneration += 1;
     pendingSelection = null;
     profiles = Object.freeze([]);
@@ -690,6 +696,7 @@
     } finally {
       profilesLoading = false;
       refresh?.setAttribute("aria-disabled", "false");
+      syncDraftControls();
     }
   }
 
@@ -704,10 +711,14 @@
     }
     edit["edit-tools"].hidden = false;
     edit["open-draft"].hidden = hasDraft;
-    edit["open-draft"].disabled = locked || activeProfile === null
+    edit["open-draft"].disabled = locked || importBusy || activeProfile === null
       || root.dataset.revisionView === "history";
     edit["export-tools"].hidden = activeProfile === null || hasDraft;
     edit["export-revision"].disabled = downloadBusy || locked || activeProfile === null;
+    edit["import-tools"].hidden = hasDraft;
+    for (const element of edit["import-form"].elements) {
+      element.disabled = locked || importBusy || profilesLoading;
+    }
     edit["undo-draft"].hidden = !draft?.dirty;
     edit["undo-draft"].disabled = draftBusy || draftUncertain;
     edit["reload-draft"].hidden = !hasDraft || !draftUncertain;
@@ -733,7 +744,7 @@
       refresh.setAttribute("aria-disabled", "true");
     } else if (!profilesLoading && activeProfile !== null) {
       picker.disabled = compatibilityFilter.disabled = false;
-      refresh.setAttribute("aria-disabled", "false");
+      refresh.setAttribute("aria-disabled", String(importBusy));
     }
   }
 
@@ -798,6 +809,71 @@
     }
   }
 
+  function readImportFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(",") + 1));
+      reader.onerror = () => reject(new Error("A selected Favorites file could not be read."));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function importProfile(event) {
+    event.preventDefault();
+    if (importBusy || profilesLoading || draft !== null || draftBusy) return;
+    const files = Array.from(edit["import-files"].files).filter((file) =>
+      (!file.webkitRelativePath || file.webkitRelativePath.split("/").length === 2)
+      && (file.name === "f_list.cfg" || file.name.endsWith(".hpd")));
+    const name = edit["import-name"].value.trim();
+    const compatibility = edit["import-model"].value;
+    if (!name || !COMPATIBILITY.has(compatibility)
+        || !files.some((file) => file.name === "f_list.cfg")
+        || files.length > MAX_IMPORT_FILES
+        || files.reduce((total, file) => total + file.size, 0) > MAX_IMPORT_BYTES) {
+      text(edit["import-status"], "Choose a catalog and its HPD files, up to 16 MiB, plus a name and scanner model.");
+      return;
+    }
+    importBusy = true;
+    syncDraftControls();
+    text(edit["import-status"], "Creating the saved profile…");
+    try {
+      const uploads = [];
+      for (const file of files) {
+        uploads.push({filename: file.name, content: await readImportFile(file)});
+      }
+      const response = await fetch(IMPORT_ENDPOINT, {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "error",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "X-SDSCTL-Favorites-Preview": "1",
+        },
+        body: JSON.stringify({name, compatibility, files: uploads}),
+      });
+      if (!response.ok) {
+        text(edit["import-status"], (await response.json()).detail || "The Favorites copy was rejected.");
+        return;
+      }
+      const profile = decodeProfile(await response.json());
+      if (profile.compatibility !== compatibility || profile.revision !== 1) {
+        throw new Error("Unexpected imported profile");
+      }
+      selectedProfileId = profile.profile_id;
+      compatibilityFilter.value = "all";
+      edit["import-form"].reset();
+      text(edit["import-status"], `Imported ${profile.name} as revision 1.`);
+      await loadProfiles();
+    } catch {
+      text(edit["import-status"], "Could not confirm the import. Refresh profiles before retrying.");
+    } finally {
+      importBusy = false;
+      syncDraftControls();
+    }
+  }
+
   function showDraft(payload) {
     const next = decodePreview(payload.draft, activeProfile, false);
     if (!Array.isArray(payload.nodes) || payload.nodes.length > MAX_NODES
@@ -855,6 +931,12 @@
   }
 
   if (edit !== null) {
+    const importFiles = edit["import-files"];
+    if ("webkitdirectory" in importFiles) {
+      importFiles.webkitdirectory = true;
+      text(edit["import-help"], "Select the copied favorites_lists folder containing f_list.cfg and its HPD files.");
+    }
+    edit["import-form"].addEventListener("submit", importProfile);
     edit["export-revision"].addEventListener("click", () => void downloadRevision());
     const listen = (id, action, focusAfter) =>
       edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
@@ -933,6 +1015,8 @@
     void loadProfiles();
   });
   hierarchySearch?.addEventListener("input", filterHierarchy);
-  refresh?.addEventListener("click", loadProfiles);
+  refresh?.addEventListener("click", () => {
+    if (!importBusy) void loadProfiles();
+  });
   void loadProfiles();
 })();

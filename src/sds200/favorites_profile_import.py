@@ -9,11 +9,20 @@ from .favorites_profile_store import (
     FavoritesProfileStoreLimits,
     FavoritesProfileSummary,
 )
-from .favorites_storage import project_favorites_storage_snapshot
+from .favorites_storage import FavoritesStorageSnapshot, project_favorites_storage_snapshot
 from .favorites_storage_local import (
     FavoritesCopiedTreeStorageError,
     FavoritesCopiedTreeStorageSource,
 )
+
+
+def validate_favorites_import_snapshot(snapshot: FavoritesStorageSnapshot) -> None:
+    """Require a complete, unambiguous catalog for either offline import entry point."""
+    workspace = project_favorites_storage_snapshot(snapshot)
+    if workspace.missing_entries:
+        raise ValueError("The copied Favorites catalog references missing HPD files.")
+    if workspace.ambiguous_entries or workspace.duplicate_catalog_filenames:
+        raise ValueError("The copied Favorites catalog has ambiguous HPD references.")
 
 
 def import_favorites_copied_tree_profile(
@@ -41,11 +50,7 @@ def import_favorites_copied_tree_profile(
             max_snapshot_bytes=limits.max_snapshot_bytes,
             max_documents=limits.max_documents,
         )
-        workspace = project_favorites_storage_snapshot(snapshot)
-        if workspace.missing_entries:
-            raise ValueError("The copied Favorites catalog references missing HPD files.")
-        if workspace.ambiguous_entries or workspace.duplicate_catalog_filenames:
-            raise ValueError("The copied Favorites catalog has ambiguous HPD references.")
+        validate_favorites_import_snapshot(snapshot)
         with FavoritesProfileStore(profile_directory, limits=limits) as store:
             return store.create_profile(name, compatibility, snapshot).summary
     except (FavoritesCopiedTreeStorageError, FavoritesProfileStoreError) as error:
