@@ -347,8 +347,14 @@ function initializeNativeMenu(logout, logoutButton) {
   closeButton.setAttribute("aria-label", "Close dashboard menu");
   menuHeader.append(title, closeButton);
   const views = make("nav", null, "native-menu-views");
-  views.setAttribute("aria-label", "Dashboard views");
-  views.hidden = true;
+  views.setAttribute("aria-label", "Dashboard navigation");
+  const favoritesEditorPath = document.documentElement.dataset.favoritesEditorPath;
+  views.hidden = !favoritesEditorPath;
+  if (favoritesEditorPath) {
+    const favoritesEditor = make("a", "Favorites editor");
+    favoritesEditor.href = webUrl(favoritesEditorPath);
+    views.append(favoritesEditor);
+  }
   const appearance = make("section", null, "native-menu-appearance");
   appearance.setAttribute("aria-label", "Appearance");
   appearance.append(make("h3", "Appearance"));

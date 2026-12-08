@@ -36,11 +36,15 @@ from .daemon_recording_file_client import (
 from .daemon_recording_file_protocol import RecordingFileResponseStatus
 from .daemon_waterfall_protocol import DaemonWaterfallRecord
 from .exceptions import DaemonRequestError, SDS200Error
-from .favorites_profile_browser import attach_favorites_profile_browser_routes
+from .favorites_profile_browser import (
+    FAVORITES_PROFILE_BROWSER_PATH,
+    attach_favorites_profile_browser_routes,
+)
 from .favorites_profile_http import attach_favorites_profile_read_routes
 from .favorites_profile_preview_http import (
     FAVORITES_PROFILE_PREVIEW_OWNER_STATE,
     FavoritesProfilePreviewHTTP,
+    favorites_profile_editing_available,
 )
 from .favorites_profile_store import FavoritesProfileStore
 from .front_panel_keys import FrontPanelKey
@@ -714,6 +718,11 @@ def create_web_dashboard_app(
                 shell = shell.replace(
                     '<html ', '<html data-display-audio="enabled" ', 1,
                 )
+        if favorites_profile_editing and favorites_profile_editing_available(request):
+            editor_path = FAVORITES_PROFILE_BROWSER_PATH.removeprefix("/")
+            shell = shell.replace(
+                '<html ', f'<html data-favorites-editor-path="{editor_path}" ', 1,
+            )
         return HTMLResponse(
             content=shell,
             headers=dict(_WEB_RESPONSE_HEADERS),
