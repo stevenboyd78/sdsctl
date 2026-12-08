@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import re
 import threading
+import unicodedata
+import zipfile
 from collections.abc import Callable
 from typing import TypeVar
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from .favorites_editing import FavoritesRecordEditError
@@ -20,6 +23,7 @@ from .favorites_profile_store import (
     FavoritesProfileConflictError,
     FavoritesProfileLimitError,
     FavoritesProfileNotFoundError,
+    FavoritesProfileRevision,
     FavoritesProfileStore,
     FavoritesProfileStoreError,
     FavoritesProfileSummary,
@@ -44,6 +48,7 @@ FAVORITES_PROFILE_PREVIEW_PROTOCOL = "sdsctl.favorites-profile-preview"
 FAVORITES_PROFILE_PREVIEW_PROTOCOL_VERSION = 1
 FAVORITES_PROFILE_PREVIEW_OWNER_STATE = "sdsctl_favorites_preview_owner"
 _DRAFT_PATH = "/api/v1/favorites/profile-drafts"
+_EXPORT_PATH = "/api/v1/favorites/profile-exports"
 
 _CSRF_HEADER = "x-sdsctl-favorites-preview"
 _MAX_BODY_BYTES = 1024
@@ -55,6 +60,8 @@ _HEADERS = {
     "X-Content-Type-Options": "nosniff",
 }
 _T = TypeVar("_T")
+_NON_PORTABLE_FILENAME = re.compile(r'[<>:"|?*\x00-\x1f]')
+_WINDOWS_DEVICE = re.compile(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]", re.I)
 
 
 def _error(status_code: int, detail: str) -> HTTPException:
@@ -134,6 +141,33 @@ async def _read_object(request: Request, keys: set[str]) -> dict[str, object]:
     return payload
 
 
+def _archive_saved_revision(saved: FavoritesProfileRevision) -> tuple[str, bytes]:
+    entries = {"f_list.cfg": saved.snapshot.catalog_bytes}
+    names = {"f_list.cfg"}
+    for document in saved.snapshot.documents:
+        name = document.filename
+        normalized = unicodedata.normalize("NFC", name).casefold()
+        if (
+            normalized in names
+            or _NON_PORTABLE_FILENAME.search(name)
+            or len(name.encode("utf-8")) > 255
+            or name.endswith((".", " "))
+            or _WINDOWS_DEVICE.fullmatch(name.partition(".")[0].rstrip())
+        ):
+            raise _error(
+                422, "The saved revision contains filenames that cannot be exported safely.",
+            )
+        names.add(normalized)
+        entries[name] = document.content
+
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(zipfile.ZipInfo(f"favorites_lists/{name}"), data)
+    filename = f"favorites-{saved.summary.compatibility.value}-r{saved.summary.revision}.zip"
+    return filename, output.getvalue()
+
+
 class FavoritesProfilePreviewHTTP:
     """Own bounded read-only preview routes and their process-local lifetime."""
 
@@ -174,6 +208,7 @@ class FavoritesProfilePreviewHTTP:
 
         if self._editing:
             self._attach_drafts(app)
+            self._attach_exports(app)
 
         @app.post(FAVORITES_PROFILE_PREVIEW_PATH, include_in_schema=False)
         async def open_preview(request: Request) -> JSONResponse:
@@ -294,6 +329,28 @@ class FavoritesProfilePreviewHTTP:
                     "revision": revision,
                     **present_favorites_web_nodes(nodes),
                 }
+            )
+
+    def _attach_exports(self, app: FastAPI) -> None:
+        @app.post(_EXPORT_PATH, include_in_schema=False)
+        async def download_saved_revision(request: Request) -> Response:
+            _require_no_query(request)
+            if not favorites_profile_editing_available(request):
+                raise _error(403, "Favorites downloads require an individual LAN operator session.")
+            _require_same_origin_creation(request)
+            profile_id, revision = await _read_creation(request)
+            try:
+                filename, archive = await self._run(lambda: _archive_saved_revision(
+                    self._store.get_profile(profile_id, revision=revision)
+                ))
+            except FavoritesProfileNotFoundError:
+                raise _error(404, "Saved Favorites revision is unavailable.") from None
+            except FavoritesProfileStoreError:
+                raise _error(503, "Favorites profile store is unavailable.") from None
+            return Response(
+                archive,
+                media_type="application/zip",
+                headers={**_HEADERS, "Content-Disposition": f'attachment; filename="{filename}"'},
             )
 
     async def _run_draft(self, operation: Callable[[], dict[str, object]]) -> JSONResponse:

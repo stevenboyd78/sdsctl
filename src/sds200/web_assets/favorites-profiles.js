@@ -4,6 +4,7 @@
   const PROFILE_ENDPOINT = "api/v1/favorites/profiles";
   const PREVIEW_ENDPOINT = "api/v1/favorites/profile-previews";
   const DRAFT_ENDPOINT = "api/v1/favorites/profile-drafts";
+  const EXPORT_ENDPOINT = "api/v1/favorites/profile-exports";
   const PROFILE_PROTOCOL = "sdsctl.favorites-profiles";
   const PREVIEW_PROTOCOL = "sdsctl.favorites-profile-preview";
   const MAX_PROFILES = 64;
@@ -93,10 +94,12 @@
   const editing = document.body?.dataset.profileEditing === "true";
   const edit = editing ? Object.fromEntries([
     "edit-tools", "open-draft", "undo-draft", "reload-draft", "edit-status",
+    "export-tools", "export-revision", "export-status",
     "rename-form", "rename-entry", "rename-name", "review-state", "review-summary",
     "review-before", "review-after", "review-help", "review-draft", "save-draft", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
   let activeProfile = null;
+  let downloadBusy = false;
   let draft = null;
   let renameNode = null;
   let review = null;
@@ -400,6 +403,7 @@
   function renderSelection(profile, historyRevision) {
     configureRevisionHistory(profile, historyRevision);
     activeProfile = null;
+    if (!downloadBusy && edit !== null) text(edit["export-status"], "");
     syncDraftControls();
     root.dataset.workspaceState = "preview-loading";
     status(selectionState, "foundation", "Opening preview");
@@ -444,7 +448,7 @@
         : "Exact revision loaded. This profile is available for preview.",
     );
     renderHierarchy(nodes);
-    activeProfile = historical ? null : profile;
+    activeProfile = profile;
     syncDraftControls();
   }
 
@@ -700,7 +704,10 @@
     }
     edit["edit-tools"].hidden = false;
     edit["open-draft"].hidden = hasDraft;
-    edit["open-draft"].disabled = locked || activeProfile === null;
+    edit["open-draft"].disabled = locked || activeProfile === null
+      || root.dataset.revisionView === "history";
+    edit["export-tools"].hidden = activeProfile === null || hasDraft;
+    edit["export-revision"].disabled = downloadBusy || locked || activeProfile === null;
     edit["undo-draft"].hidden = !draft?.dirty;
     edit["undo-draft"].disabled = draftBusy || draftUncertain;
     edit["reload-draft"].hidden = !hasDraft || !draftUncertain;
@@ -747,6 +754,48 @@
       throw error;
     }
     return response.json();
+  }
+
+  async function downloadRevision() {
+    if (activeProfile === null || downloadBusy || draft !== null || draftBusy) return;
+    const {profile_id, revision, compatibility, name} = activeProfile;
+    const filename = `favorites-${compatibility}-r${revision}.zip`;
+    downloadBusy = true;
+    syncDraftControls();
+    text(edit["export-status"], `Preparing ${name}, revision ${revision}…`);
+    try {
+      const response = await fetch(EXPORT_ENDPOINT, {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "error",
+        headers: {
+          Accept: "application/zip",
+          "Content-Type": "application/json",
+          "X-SDSCTL-Favorites-Preview": "1",
+        },
+        body: JSON.stringify({profile_id, profile_revision: revision}),
+      });
+      if (!response.ok) throw new Error((await response.json()).detail);
+      if (response.headers.get("Content-Type") !== "application/zip"
+          || response.headers.get("Content-Disposition") !== `attachment; filename="${filename}"`) {
+        throw new Error("The Favorites download response was invalid.");
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      text(edit["export-status"], `Download started for ${name}, revision ${revision}.`);
+    } catch (error) {
+      text(edit["export-status"], error.message || "The Favorites download failed.");
+    } finally {
+      downloadBusy = false;
+      syncDraftControls();
+    }
   }
 
   function showDraft(payload) {
@@ -806,6 +855,7 @@
   }
 
   if (edit !== null) {
+    edit["export-revision"].addEventListener("click", () => void downloadRevision());
     const listen = (id, action, focusAfter) =>
       edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
     listen("open-draft", async () => {

@@ -319,9 +319,9 @@ body[data-profile-editing="true"] .preview-only,
 
 body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--space-3); }
 
-.edit-tools { margin-top: var(--space-3); }
+:is(.edit-tools, .export-tools) { margin-top: var(--space-3); }
 .edit-tools form { margin-top: var(--space-3); }
-.edit-tools p:empty { display: none; }
+:is(.edit-tools, .export-tools) p:empty { display: none; }
 .edit-tools input { width: 100%; }
 .edit-tools form button { margin-top: var(--space-2); }
 .rename-summary dd { overflow-wrap: anywhere; }
