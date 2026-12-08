@@ -120,9 +120,13 @@ previews through its shared admission context.
 
 1. Select the profile and choose **Edit profile**.
 2. Choose **Edit** on a conventional or trunked channel to rename it,
-   duplicate it with a new name, or remove it from the draft. Other
+   duplicate it with a new name, or remove it from the draft. For supported
+   records, choose **Change frequency** to enter MHz with up to six decimal
+   places, or **Change talkgroup ID** to enter a plain decimal ID. Other
    hierarchy entries offer **Rename**. Names must contain 1–64 printable
-   ASCII characters.
+   ASCII characters. The editor offers tuning changes only for the documented
+   conventional channel and plain decimal talkgroup record shapes. It keeps
+   all other fields and source bytes in the saved profile.
 3. Make any other changes. Use **Undo last change** to undo one edit, or
    choose **Review changes** to see each operation and its place in the
    hierarchy.

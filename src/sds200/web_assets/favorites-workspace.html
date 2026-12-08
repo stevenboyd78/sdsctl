@@ -163,6 +163,7 @@
             <select id="favorites-entry-operation">
               <option value="rename">Rename</option>
               <option value="duplicate">Duplicate channel</option>
+              <option value="channel-value" hidden>Change channel value</option>
               <option value="delete">Remove channel</option>
             </select>
           </div>
@@ -171,6 +172,14 @@
             <input id="favorites-entry-name" type="text" maxlength="64" autocomplete="off"
               aria-describedby="favorites-entry-help" required>
             <p id="favorites-entry-help">Use up to 64 printable ASCII characters.</p>
+          </div>
+          <div id="favorites-channel-value-field" hidden>
+            <label for="favorites-channel-value" id="favorites-channel-value-label">
+              Channel value
+            </label>
+            <input id="favorites-channel-value" type="text" maxlength="11" autocomplete="off"
+              aria-describedby="favorites-channel-value-help" disabled required>
+            <p id="favorites-channel-value-help"></p>
           </div>
           <button id="favorites-entry-apply" type="submit">Apply rename</button>
           <button id="favorites-cancel-entry" type="button">Cancel edit</button>
