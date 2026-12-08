@@ -122,11 +122,16 @@ previews through its shared admission context.
 2. Choose **Edit** on a conventional or trunked channel to rename it,
    duplicate it with a new name, or remove it from the draft. For supported
    records, choose **Change frequency** to enter MHz with up to six decimal
-   places, or **Change talkgroup ID** to enter a plain decimal ID. Other
+   places, **Change talkgroup ID** to enter a plain decimal ID, or
+   **Change Avoid** to set the saved channel to **On** or **Off**. Other
    hierarchy entries offer **Rename**. Names must contain 1–64 printable
    ASCII characters. The editor offers tuning changes only for the documented
    conventional channel and plain decimal talkgroup record shapes. It keeps
-   all other fields and source bytes in the saved profile.
+   all other fields and source bytes in the saved profile. Avoid editing
+   applies to the documented conventional and trunked channel shapes with
+   an existing On or Off setting. It changes the saved profile revision.
+   See the C-Freq and TGID record tables in the
+   [Uniden SDS100/200 File Specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS200FirmwareUpdate/SDSx00_File_Specification_V1_08.pdf#page=17).
 3. Make any other changes. Use **Undo last change** to undo one edit, or
    choose **Review changes** to see each operation and its place in the
    hierarchy.

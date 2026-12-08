@@ -528,7 +528,7 @@ class FavoritesProfilePreviewHTTP:
             value = payload[field]
             if field == "value":
                 if not isinstance(value, str) or not 1 <= len(value) <= 11:
-                    raise _error(422, "Enter a frequency in MHz or a decimal talkgroup ID.")
+                    raise _error(422, "Enter a supported channel setting.")
                 return owner, revision, node, value
             if (
                 not isinstance(value, str) or not value.strip()
@@ -547,16 +547,32 @@ class FavoritesProfilePreviewHTTP:
                                     node_id=node, name=name),
             ))
 
-        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-value", include_in_schema=False)
-        async def set_draft_channel_value(workspace_id: str, request: Request) -> JSONResponse:
+        async def set_draft_channel_setting(
+            workspace_id: str,
+            request: Request,
+            operation: Literal["channel-value", "channel-avoid"],
+        ) -> JSONResponse:
             owner, revision, node, value = await entry_request(request, field="value")
             assert value is not None
             return await self._run_draft(lambda: self._draft_state(
                 owner,
-                self._drafts.set_channel_value(
-                    owner, workspace_id, expected_revision=revision, node_id=node, value=value,
+                self._drafts.edit_channel_setting(
+                    owner,
+                    workspace_id,
+                    expected_revision=revision,
+                    node_id=node,
+                    operation=operation,
+                    value=value,
                 ),
             ))
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-value", include_in_schema=False)
+        async def set_draft_channel_value(workspace_id: str, request: Request) -> JSONResponse:
+            return await set_draft_channel_setting(workspace_id, request, "channel-value")
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-avoid", include_in_schema=False)
+        async def set_draft_channel_avoid(workspace_id: str, request: Request) -> JSONResponse:
+            return await set_draft_channel_setting(workspace_id, request, "channel-avoid")
 
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/duplicate", include_in_schema=False)
         async def duplicate_draft(workspace_id: str, request: Request) -> JSONResponse:

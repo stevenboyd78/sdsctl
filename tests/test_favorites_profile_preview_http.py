@@ -690,6 +690,96 @@ def test_draft_tuning_edits_preserve_other_fields_and_historical_bytes(
     assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 
+def test_draft_saves_documented_channel_avoid_settings_with_exact_review(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Draft Avoid edits must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    conventional = "Synthetic Channel"
+    trunked = "Synthetic Dispatch"
+    extended = "Synthetic Talkgroup"
+
+    def node(payload: dict, name: str) -> dict:
+        return next(item for item in payload["nodes"] if item["name"] == name)
+
+    def avoid(owner: TestClient, payload: dict, name: str, value: object):
+        return _draft_post(
+            owner, payload["draft"], "channel-avoid", node_id=node(payload, name)["node_id"],
+            value=value,
+        )
+
+    with (
+        TestClient(app, base_url=ORIGIN) as client,
+        TestClient(app, base_url=ORIGIN) as display,
+    ):
+        _login(client)
+        _login(display, display=True)
+        initial = _open_draft(client).json()
+        assert node(initial, conventional)["channel_avoid"] == "Off"
+        assert node(initial, trunked)["channel_avoid"] == "Off"
+        assert "channel_avoid" not in node(initial, extended)
+        assert avoid(display, initial, conventional, "On").status_code == 403
+        assert avoid(client, initial, extended, "On").status_code == 422
+        assert avoid(client, initial, "Synthetic Department", "On").status_code == 422
+        for invalid in ("Off", "Temporary", "on", "On\t", True):
+            assert avoid(client, initial, conventional, invalid).status_code == 422
+
+        first = avoid(client, initial, conventional, "On").json()
+        assert first["draft"]["revision"] == 1
+        assert node(first, conventional)["channel_avoid"] == "On"
+        first_review = _draft_post(client, first["draft"], "review").json()["review"]
+        assert avoid(client, initial, trunked, "On").status_code == 409
+
+        both = avoid(client, first, trunked, "On").json()
+        assert node(both, trunked)["channel_avoid"] == "On"
+        assert _draft_post(
+            client, both["draft"], "save", confirmation_token=first_review["confirmation_token"],
+        ).status_code == 422
+        cleared = avoid(client, both, trunked, "Off").json()
+        assert node(cleared, trunked)["channel_avoid"] == "Off"
+        cleared_review = _draft_post(client, cleared["draft"], "review").json()["review"]
+        assert cleared_review["edits"][-1]["before"] == "On"
+        assert cleared_review["edits"][-1]["after"] == "Off"
+
+        restored = _draft_post(client, cleared["draft"], "undo").json()
+        assert node(restored, conventional)["channel_avoid"] == "On"
+        assert node(restored, trunked)["channel_avoid"] == "On"
+        reviewed = _draft_post(client, restored["draft"], "review").json()["review"]
+        assert reviewed["edits"] == [
+            first_review["edits"][0],
+            {
+                "operation": "channel-avoid",
+                "kind": "trunk_channel",
+                "parents": ["Synthetic Favorites", "Synthetic P25", "Synthetic Talkgroups"],
+                "entry": trunked,
+                "before": "Off",
+                "after": "On",
+            },
+        ]
+        assert reviewed["edits"][0]["operation"] == "channel-avoid"
+        assert reviewed["edits"][0]["entry"] == conventional
+        assert reviewed["edits"][0]["before"] == "Off"
+        assert reviewed["edits"][0]["after"] == "On"
+        assert profile_store.get_profile(PROFILE_ID) == original
+        saved = _draft_post(
+            client, restored["draft"], "save", confirmation_token=reviewed["confirmation_token"],
+        )
+        assert saved.status_code == 200
+        assert saved.json() == {"profile_id": PROFILE_ID, "revision": 2}
+
+    revised = profile_store.get_profile(PROFILE_ID).snapshot
+    assert revised.catalog_bytes == original.snapshot.catalog_bytes
+    assert revised.documents[0].content == original.snapshot.documents[0].content.replace(
+        b"Synthetic Channel\tOff\t155000000", b"Synthetic Channel\tOn\t155000000", 1,
+    ).replace(b"Synthetic Dispatch\tOff\t1000", b"Synthetic Dispatch\tOn\t1000", 1)
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == original
+
+
 def test_operator_opens_exact_path_free_preview_and_navigation(
     profile_store: FavoritesProfileStore,
 ) -> None:
@@ -796,7 +886,7 @@ def test_history_previews_preserve_the_requested_revision_and_stay_read_only(
         assert "Synthetic Channel" in {node["name"] for node in nodes}
         assert "Current Dispatch" not in {node["name"] for node in nodes}
         assert not any(any(node["operations"].values()) for node in nodes)
-        assert all("channel_value" not in node for node in nodes)
+        assert all("channel_value" not in node and "channel_avoid" not in node for node in nodes)
         assert _open_draft(client).status_code == 409
         assert _open(client, revision=2).status_code == 201
         assert response.headers["cache-control"] == "no-store"

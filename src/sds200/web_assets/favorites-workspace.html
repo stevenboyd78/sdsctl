@@ -164,6 +164,7 @@
               <option value="rename">Rename</option>
               <option value="duplicate">Duplicate channel</option>
               <option value="channel-value" hidden>Change channel value</option>
+              <option value="channel-avoid" hidden>Change Avoid</option>
               <option value="delete">Remove channel</option>
             </select>
           </div>
@@ -180,6 +181,13 @@
             <input id="favorites-channel-value" type="text" maxlength="11" autocomplete="off"
               aria-describedby="favorites-channel-value-help" disabled required>
             <p id="favorites-channel-value-help"></p>
+          </div>
+          <div id="favorites-channel-avoid-field" hidden>
+            <label for="favorites-channel-avoid">Avoid in saved profile</label>
+            <select id="favorites-channel-avoid" disabled>
+              <option value="Off">Off</option>
+              <option value="On">On</option>
+            </select>
           </div>
           <button id="favorites-entry-apply" type="submit">Apply rename</button>
           <button id="favorites-cancel-entry" type="button">Cancel edit</button>

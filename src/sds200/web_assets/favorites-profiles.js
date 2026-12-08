@@ -17,6 +17,7 @@
     rename: {verb: "Rename", apply: "Apply rename", fields: ["Before", "After"]},
     duplicate: {verb: "Duplicate", apply: "Add copy to draft", fields: ["Original", "Copy"]},
     "channel-value": {apply: "Apply change", fields: ["Before", "After"]},
+    "channel-avoid": {verb: "Change Avoid", apply: "Apply change", fields: ["Before", "After"]},
     delete: {verb: "Remove", apply: "Remove from draft", fields: ["Removed channel"]},
   });
   const PROFILE_KEYS = Object.freeze([
@@ -57,7 +58,7 @@
     "operations",
     "parent_node_id",
   ]);
-  const TUNING_NODE_KEYS = Object.freeze(["channel_value", ...NODE_KEYS]);
+  const CHANNEL_SETTING_KEYS = Object.freeze(["channel_avoid", "channel_value"]);
   const COMPATIBILITY = new Set(["sds100", "sds200", "shared"]);
   const NODE_KINDS = new Set([
     "favorites_list",
@@ -111,6 +112,7 @@
     "entry-form", "edit-entry", "entry-name", "cancel-entry", "entry-operation",
     "entry-operation-field", "entry-name-field", "entry-apply", "review-state", "review-summary",
     "channel-value", "channel-value-field", "channel-value-label", "channel-value-help",
+    "channel-avoid", "channel-avoid-field",
     "review-help", "review-draft", "save-draft", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
   let activeProfile = null;
@@ -212,17 +214,26 @@
         && /^(?:0|[1-9][0-9]{0,9})$/.test(value) && Number(value) <= 2147483647);
   }
 
-  function channelValueAllowed(node) {
-    return node?.channel_value !== undefined;
+  function validChannelAvoid(value) {
+    return value === "Off" || value === "On";
+  }
+
+  function operationAllowed(node, operation) {
+    if (operation === "channel-value") return node?.channel_value !== undefined;
+    if (operation === "channel-avoid") return node?.channel_avoid !== undefined;
+    return node?.operations[operation] === true;
   }
 
   function decodeNode(value, editable = false) {
+    const settings = CHANNEL_SETTING_KEYS.filter(key => editable && value?.[key] !== undefined);
+    const keys = settings.length > 0 ? [...settings, ...NODE_KEYS] : NODE_KEYS;
     if (value === null
         || typeof value !== "object"
         || Array.isArray(value)
-        || !exactKeys(value, channelValueAllowed(value) ? TUNING_NODE_KEYS : NODE_KEYS)
-        || (channelValueAllowed(value)
-          && (!editable || value.child_count !== 0 || !validChannelValue(value.kind, value.channel_value)))
+        || !exactKeys(value, keys)
+        || (settings.length > 0 && (value.child_count !== 0 || !CHANNEL_KINDS.has(value.kind)))
+        || (value.channel_value !== undefined && !validChannelValue(value.kind, value.channel_value))
+        || (value.channel_avoid !== undefined && !validChannelAvoid(value.channel_avoid))
         || !opaqueIdentifier(value.node_id)
         || (value.parent_node_id !== null && !opaqueIdentifier(value.parent_node_id))
         || !NODE_KINDS.has(value.kind)
@@ -347,6 +358,7 @@
           edit["entry-operation"].value = "rename";
           edit["entry-name"].value = node.name ?? "";
           edit["channel-value"].value = node.channel_value ?? "";
+          edit["channel-avoid"].value = node.channel_avoid ?? "Off";
           syncDraftControls();
           if (channelActions) {
             edit["entry-operation"].focus();
@@ -743,7 +755,8 @@
       const frequency = change.kind === "conventional_channel";
       const {verb, fields} = DRAFT_OPERATIONS[change.operation];
       const action = tuning ? (frequency ? "Change frequency" : "Change talkgroup ID") : verb;
-      const hierarchy = [...change.parents, tuning ? change.entry : change.kind.replaceAll("_", " ")];
+      const entry = change.entry ?? change.kind.replaceAll("_", " ");
+      const hierarchy = [...change.parents, entry];
       location.textContent = `${action} · ${hierarchy.join(" › ")}`;
       const names = document.createElement("dl");
       for (const [index, value] of [change.before ?? "Unnamed", change.after].entries()) {
@@ -789,27 +802,32 @@
     edit["entry-operation-field"].hidden = !channelActions;
     operation.disabled = draftBusy || !channelActions;
     for (const option of operation.options) {
+      const setting = option.value === "channel-value" || option.value === "channel-avoid";
+      if (setting) option.hidden = !operationAllowed(entryNode, option.value);
+      option.disabled = entryNode !== null && !operationAllowed(entryNode, option.value);
       if (option.value === "channel-value") {
         const frequency = entryNode?.kind === "conventional_channel";
-        option.hidden = option.disabled = !channelValueAllowed(entryNode);
         option.textContent = frequency ? "Change frequency" : "Change talkgroup ID";
-      } else {
-        option.disabled = entryNode !== null && !entryNode.operations[option.value];
       }
     }
     const tuning = operation.value === "channel-value";
+    const avoiding = operation.value === "channel-avoid";
     const naming = operation.value === "rename" || operation.value === "duplicate";
     const frequency = entryNode?.kind === "conventional_channel";
     edit["entry-name-field"].hidden = !naming;
     edit["entry-name"].disabled = draftBusy || !naming;
     edit["channel-value-field"].hidden = !tuning;
     edit["channel-value"].disabled = draftBusy || !tuning;
+    edit["channel-avoid-field"].hidden = !avoiding;
+    edit["channel-avoid"].disabled = draftBusy || !avoiding;
     edit["channel-value"].inputMode = frequency ? "decimal" : "numeric";
     edit["channel-value"].pattern = frequency ? "[0-9]{1,4}(\\.[0-9]{1,6})?" : "(0|[1-9][0-9]{0,9})";
     text(edit["channel-value-label"], frequency ? "Frequency (MHz)" : "Talkgroup ID");
     text(edit["channel-value-help"], frequency ? "Enter MHz with up to six decimal places."
       : "Enter a decimal talkgroup ID from 0 through 2147483647.");
     edit["entry-apply"].textContent = DRAFT_OPERATIONS[operation.value].apply;
+    edit["entry-apply"].disabled = draftBusy
+      || (avoiding && edit["channel-avoid"].value === entryNode?.channel_avoid);
     edit["review-draft"].hidden = !hasDraft || review?.confirmation_token != null;
     edit["review-draft"].disabled = draftBusy || draftUncertain || !draft?.dirty
       || entryNode !== null;
@@ -1053,7 +1071,10 @@
             && (change.operation !== "channel-value"
               || (typeof change.entry === "string" && change.entry.length <= 1024
                 && validChannelValue(change.kind, change.before)
-                && validChannelValue(change.kind, change.after))))
+                && validChannelValue(change.kind, change.after)))
+            && (change.operation !== "channel-avoid"
+              || (typeof change.entry === "string" && change.entry.length <= 1024
+                && validChannelAvoid(change.before) && validChannelAvoid(change.after))))
           || typeof result.blocked !== "boolean"
           || (result.blocked ? result.confirmation_token !== null
             : !opaqueIdentifier(result.confirmation_token, 43))) {
@@ -1084,14 +1105,16 @@
       const operation = edit["entry-operation"].value;
       edit["entry-name"].value = operation === "rename" ? entryNode?.name ?? "" : "";
       edit["channel-value"].value = entryNode?.channel_value ?? "";
+      edit["channel-avoid"].value = entryNode?.channel_avoid ?? "Off";
       syncDraftControls();
     });
+    edit["channel-avoid"].addEventListener("change", syncDraftControls);
     edit["entry-form"].addEventListener("submit", (event) => {
       event.preventDefault();
       const operation = edit["entry-operation"].value;
       const tuning = operation === "channel-value";
       if (!Object.hasOwn(DRAFT_OPERATIONS, operation)
-          || !(tuning ? channelValueAllowed(entryNode) : entryNode?.operations[operation])) return;
+          || !operationAllowed(entryNode, operation)) return;
       const body = {revision: draft.revision, node_id: entryNode.node_id};
       if (tuning) {
         const input = edit["channel-value"];
@@ -1101,6 +1124,8 @@
           return;
         }
         body.value = input.value;
+      } else if (operation === "channel-avoid") {
+        body.value = edit["channel-avoid"].value;
       } else if (operation !== "delete") {
         body.name = edit["entry-name"].value;
       }

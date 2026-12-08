@@ -18,6 +18,7 @@ from sds200 import (
     rename_favorites_record,
     select_favorites_record_target,
 )
+from sds200.favorites_editing import favorites_channel_avoid, replace_favorites_channel_avoid
 
 _FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "favorites"
 _CATALOG = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
@@ -533,6 +534,19 @@ def test_target_rejects_document_reordering() -> None:
             target,
             "Renamed",
         )
+
+
+def test_unrecognized_saved_avoid_value_remains_opaque() -> None:
+    hpd = _HPD.replace(
+        b"Synthetic Channel\tOff\t155000000", b"Synthetic Channel\tFutureMode\t155000000", 1,
+    )
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert target.record.field_count == 18
+    assert favorites_channel_avoid(target.record) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported Avoid setting"):
+        replace_favorites_channel_avoid(original, target, "On")
+    assert original.documents[0].content == hpd
 
 
 def test_delete_conventional_channel_preserves_other_bytes() -> None:
