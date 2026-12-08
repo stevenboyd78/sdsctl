@@ -68,7 +68,7 @@ Ingress; ordinary loopback mode and generic container exposure reject it. The
 directory is opened through the same owner-only profile-store checks before the
 web server starts, and the store is synchronously closed when server execution
 returns or startup fails. Omitting the option preserves the existing dashboard
-and creates no profile directory or routes. This option does not create,
+and creates no profile directory or routes. This option alone does not create,
 import, mutate, export, or write a profile and does not add Home Assistant App
 packaging configuration.
 
@@ -142,7 +142,24 @@ refresh the profile and open the latest saved version. The editing controls
 apply to the current revision. History is available wherever read-only
 profile previews are enabled.
 
-### Read-only profile workspace previews
+## Download a saved revision
+
+With `--favorites-profile-editing` enabled, sign in as a native HTTPS operator.
+Open the current profile or choose an earlier revision under **Revision
+history**, then select **Download saved revision**. The download is a ZIP with
+one `favorites_lists` directory containing the exact saved `f_list.cfg` and
+Favorites documents. Extract it to a normal local directory to keep an offline
+copy. You can also use that extracted directory with
+[`sdsctl favorites import-profile`](#import-a-copied-favorites-directory).
+Choose the profile name and scanner compatibility again on reimport.
+
+The download represents the displayed immutable revision. Unsaved renames
+stay in the draft. Preview-only sessions and Home Assistant Ingress do not
+offer downloads. Archives contain no profile store paths or credentials. If
+filenames would collide during extraction or are unsupported across operating
+systems, the editor refuses the download and keeps the original filenames.
+
+## Read-only profile workspace previews
 
 `FavoritesProfileWorkspacePreviews` is the first internal bridge between a
 durable profile and the bounded process-local workspace model. A trusted
@@ -296,7 +313,8 @@ generic PATCH endpoint or raw file-replacement API.
 
 The current workspace omits:
 
-- profile creation or import through the browser, export, or access to raw snapshots;
+- profile creation or import through the browser, or access to raw snapshots
+  outside the explicit saved-revision download;
 - browser-supplied filesystem paths;
 - autosave or durable draft persistence;
 - implicit source or write-target discovery;

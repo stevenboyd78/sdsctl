@@ -122,7 +122,12 @@
       <div id="favorites-selection-message" class="empty-state editor-empty" role="status" aria-live="polite">
         <span class="empty-icon" aria-hidden="true">⌁</span>
         <h3>Waiting for a saved profile</h3>
-        <p>A bounded read-only preview will show path-free hierarchy names. Editing and exact source bytes remain unavailable.</p>
+        <p>Open a saved profile to see its hierarchy.</p>
+      </div>
+
+      <div id="favorites-export-tools" class="export-tools" hidden>
+        <button id="favorites-export-revision" type="button" disabled>Download saved revision</button>
+        <p id="favorites-export-status" role="status"></p>
       </div>
 
       <div id="favorites-edit-tools" class="edit-tools" hidden>

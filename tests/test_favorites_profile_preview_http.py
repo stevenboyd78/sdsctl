@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import threading
+import zipfile
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -39,6 +41,7 @@ _CREATION_HEADERS = {
     "X-SDSCTL-Favorites-Preview": "1",
 }
 _DRAFT_PATH = "/api/v1/favorites/profile-drafts"
+_EXPORT_PATH = "/api/v1/favorites/profile-exports"
 
 
 def _fast_password_key(password: bytes, salt: bytes) -> bytes:
@@ -307,6 +310,87 @@ def test_preview_routes_are_exact_and_expose_no_mutation_surface(
         for methods in routes.values()
         for method in methods
     )
+
+
+def test_export_returns_only_the_exact_saved_favorites_files(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    snapshot = original.snapshot
+    document = snapshot.documents[0]
+    changed = FavoritesStorageSnapshot(snapshot.catalog_bytes, (FavoritesStorageDocument(
+        document.filename, document.content.replace(b"Synthetic Channel", b"Current Dispatch", 1),
+    ),))
+    current = profile_store.save_revision(
+        PROFILE_ID, expected_revision=1, snapshot=changed,
+        compatibility=FavoritesProfileCompatibility.SHARED,
+    )
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Downloading a saved revision must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    body = {"profile_id": PROFILE_ID, "profile_revision": 1}
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.post(_EXPORT_PATH, json=body, headers=_CREATION_HEADERS).status_code == 401
+        _login(client, display=True)
+        assert client.post(_EXPORT_PATH, json=body, headers=_CREATION_HEADERS).status_code == 403
+        _login(client)
+        headers = {**_CREATION_HEADERS, "Sec-Fetch-Site": "cross-site"}
+        assert client.post(_EXPORT_PATH, json=body, headers=headers).status_code == 403
+        assert client.post(
+            f"{_EXPORT_PATH}?revision=2", json=body, headers=_CREATION_HEADERS,
+        ).status_code == 422
+        assert client.post(
+            _EXPORT_PATH, json={**body, "profile_revision": 3}, headers=_CREATION_HEADERS,
+        ).status_code == 404
+        for revision, model, expected in ((1, "sds100", snapshot), (2, "shared", changed)):
+            response = client.post(
+                _EXPORT_PATH,
+                json={**body, "profile_revision": revision},
+                headers=_CREATION_HEADERS,
+            )
+            assert response.status_code == 200
+            assert response.headers["cache-control"] == "no-store"
+            assert response.headers["content-type"] == "application/zip"
+            assert response.headers["cross-origin-resource-policy"] == "same-origin"
+            assert response.headers["content-disposition"] == (
+                f'attachment; filename="favorites-{model}-r{revision}.zip"'
+            )
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                assert archive.namelist() == [
+                    "favorites_lists/f_list.cfg",
+                    *(f"favorites_lists/{item.filename}" for item in expected.documents),
+                ]
+                assert archive.read("favorites_lists/f_list.cfg") == expected.catalog_bytes
+                for item in expected.documents:
+                    assert archive.read(f"favorites_lists/{item.filename}") == item.content
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == original
+    assert profile_store.get_profile(PROFILE_ID) == current
+
+
+@pytest.mark.parametrize("filename", ["F_LIST.cfg", "CON.hpd", "File:Zone.hpd"])
+def test_export_refuses_files_unsafe_to_extract(
+    profile_store: FavoritesProfileStore, filename: str,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    snapshot = FavoritesStorageSnapshot(
+        original.snapshot.catalog_bytes,
+        (*original.snapshot.documents, FavoritesStorageDocument(filename, b"")),
+    )
+    revision = profile_store.save_revision(PROFILE_ID, expected_revision=1, snapshot=snapshot)
+    app = create_web_dashboard_app(
+        lambda: None, lan_authentication=_authentication(),
+        favorites_profile_store=profile_store, favorites_profile_editing=True,
+    )
+    body = {"profile_id": PROFILE_ID, "profile_revision": 2}
+    with TestClient(app, base_url=ORIGIN) as client:
+        _login(client)
+        response = client.post(_EXPORT_PATH, json=body, headers=_CREATION_HEADERS)
+    assert response.status_code == 422
+    assert filename not in response.text
+    assert profile_store.get_profile(PROFILE_ID) == revision
 
 
 def test_operator_opens_exact_path_free_preview_and_navigation(
