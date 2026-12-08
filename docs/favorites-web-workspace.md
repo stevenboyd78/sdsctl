@@ -103,7 +103,8 @@ to be running.
 
 Add `--favorites-profile-editing` to the existing `sdsctl web` invocation
 with `--authenticated-lan` and `--favorites-profile-directory /absolute/private/path`.
-Sign in as an operator and open `/favorites`. The editing flag is separate
+Sign in as an operator and choose **Favorites editor** from the dashboard
+**Menu**. You can also open `/favorites` directly. The editing flag is separate
 from enabling profile previews. Home Assistant Ingress supports read-only
 previews through its shared admission context.
 

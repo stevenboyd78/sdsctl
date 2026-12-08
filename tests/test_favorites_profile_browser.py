@@ -66,6 +66,7 @@ def test_browser_shell_is_opt_in_operator_only_and_strictly_read_only(
     store: FavoritesProfileStore,
 ) -> None:
     with TestClient(create_web_dashboard_app(lambda: None)) as client:
+        assert "data-favorites-editor-path" not in client.get("/").text
         assert client.get(FAVORITES_PROFILE_BROWSER_PATH).status_code == 404
         assert client.get("/assets/favorites-profiles.js").status_code == 404
         assert client.get("/favorites-profiles.js").status_code == 404
@@ -78,6 +79,7 @@ def test_browser_shell_is_opt_in_operator_only_and_strictly_read_only(
     with TestClient(app, base_url=ORIGIN) as client:
         assert client.get(FAVORITES_PROFILE_BROWSER_PATH).status_code == 401
         _login(client)
+        assert "data-favorites-editor-path" not in client.get("/").text
         page = client.get(FAVORITES_PROFILE_BROWSER_PATH)
         appearance = client.get("/favorites-appearance.js")
         profiles = client.get("/favorites-profiles.js")
@@ -128,6 +130,25 @@ def test_browser_shell_is_opt_in_operator_only_and_strictly_read_only(
     }
 
 
+def test_dashboard_advertises_favorites_editor_to_editing_operator(
+    store: FavoritesProfileStore,
+) -> None:
+    app = create_web_dashboard_app(
+        lambda: None,
+        lan_authentication=_authentication(),
+        favorites_profile_store=store,
+        favorites_profile_editing=True,
+    )
+    with TestClient(app, base_url=ORIGIN) as client:
+        _login(client)
+        dashboard = client.get("/")
+        editor = client.get(FAVORITES_PROFILE_BROWSER_PATH)
+
+    assert 'data-favorites-editor-path="favorites"' in dashboard.text
+    assert editor.status_code == 200
+    assert 'data-profile-editing="true"' in editor.text
+
+
 def test_display_identity_cannot_read_browser_shell_or_assets(
     store: FavoritesProfileStore,
 ) -> None:
@@ -135,9 +156,11 @@ def test_display_identity_cannot_read_browser_shell_or_assets(
         lambda: None,
         lan_authentication=_authentication(),
         favorites_profile_store=store,
+        favorites_profile_editing=True,
     )
     with TestClient(app, base_url=ORIGIN) as client:
         _login(client, display=True)
+        assert "data-favorites-editor-path" not in client.get("/").text
         page = client.get(FAVORITES_PROFILE_BROWSER_PATH)
         script = client.get("/favorites-profiles.js")
         legacy_script = client.get("/assets/favorites-profiles.js")
@@ -162,6 +185,7 @@ def test_home_assistant_ingress_admits_only_trusted_peer(
         app,
         client=(WEB_DASHBOARD_HOME_ASSISTANT_INGRESS_CLIENT, 50000),
     ) as trusted:
+        assert "data-favorites-editor-path" not in trusted.get("/").text
         admitted = trusted.get(FAVORITES_PROFILE_BROWSER_PATH)
 
     assert denied.status_code == 403
