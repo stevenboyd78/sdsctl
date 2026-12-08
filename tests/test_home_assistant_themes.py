@@ -74,7 +74,7 @@ def test_built_in_home_assistant_theme_registry_is_ordered_and_immutable() -> No
     )
     assert tuple(theme.resource_url for theme in registry.themes) == (
         "/local/sds200/sds200-card.js?v="
-        "263439642bea86b5f006d68e90ae3e938d4e2ddff9d49fb2be73168d9732a62d",
+        "aca1c2441fefbc9e6d0d3c747c71ad70b9fc560094de8e0e9862c1d59044a154",
         "/local/sds200/sds200-display-card.js?v="
         "0a39d159082c5aa52719c8797fc63137181b8dc00ef6eee5c190fd6fc50cae7f",
         "/local/sds200/sds200-waterfall-card.js?v="
@@ -91,7 +91,7 @@ def test_built_in_home_assistant_theme_registry_is_ordered_and_immutable() -> No
         registry.themes[0].label = "Changed"  # type: ignore[misc]
 
 
-def test_mqtt_modules_preserve_pre_extraction_bytes() -> None:
+def test_mqtt_modules_match_reviewed_asset_bytes() -> None:
     registry = built_in_home_assistant_theme_registry()
     hashes = {
         theme.identifier: hashlib.sha256(
@@ -102,7 +102,7 @@ def test_mqtt_modules_preserve_pre_extraction_bytes() -> None:
     }
 
     assert hashes == {
-        "compact": "263439642bea86b5f006d68e90ae3e938d4e2ddff9d49fb2be73168d9732a62d",
+        "compact": "aca1c2441fefbc9e6d0d3c747c71ad70b9fc560094de8e0e9862c1d59044a154",
         "sds200-display": "0a39d159082c5aa52719c8797fc63137181b8dc00ef6eee5c190fd6fc50cae7f",
     }
 

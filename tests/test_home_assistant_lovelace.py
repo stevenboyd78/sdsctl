@@ -79,7 +79,7 @@ global.window = {{}};
 def test_lovelace_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-card.js?v="
-        "263439642bea86b5f006d68e90ae3e938d4e2ddff9d49fb2be73168d9732a62d"
+        "aca1c2441fefbc9e6d0d3c747c71ad70b9fc560094de8e0e9862c1d59044a154"
     )
 
 
@@ -160,6 +160,72 @@ process.stdout.write(JSON.stringify({
     assert result["config"]["palette"] == "nord"
     assert result["properties"]["--sds200-card-background"] == "#2E3440"
     assert result["properties"]["--sds200-card-success"] == "#A3BE8C"
+
+
+def test_compact_card_keeps_native_shell_and_clears_palette_on_theme_switch() -> None:
+    result = run_card_javascript(
+        """
+function node(tag) {
+  const styles = new Map();
+  return {
+    tag,
+    styles,
+    style: {
+      setProperty: (name, value) => styles.set(name, value),
+      removeProperty: (name) => styles.delete(name),
+    },
+    dataset: {},
+    children: [],
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    setAttribute() {},
+  };
+}
+
+const card = Object.assign(Object.create(Sds200Card.prototype), {
+  _card: null,
+  ownerDocument: {createElement: node},
+  shadowRoot: node("shadow-root"),
+  _states: {},
+});
+const config = {
+  type: "custom:sds200-card",
+  uix: {class: "scanner"},
+  entities: {channel: "sensor.fixture_scanner_channel"},
+  palette: "nord",
+};
+card.setConfig(config);
+const shell = card.shadowRoot.children[1];
+const paletteBackground = shell.styles.get("--sds200-card-background");
+const extension = node("style");
+shell.append(extension);
+
+card._updateStates({"sensor.fixture_scanner_channel": {state: "Dispatch"}}, () => {});
+const shellUnchanged = card.shadowRoot.children[1] === shell;
+const shownChannel = shell.children[0].children[0].children[1].textContent;
+
+card.setConfig({...config, palette: "theme"});
+process.stdout.write(JSON.stringify({
+  shellTag: shell.tag,
+  shellUnchanged,
+  paletteBackground,
+  restoredTheme: shell.dataset.palette === "theme" && shell.styles.size === 0,
+  extensionRetained: shell.children.includes(extension),
+  extensionConfig: card.config.uix,
+  shownChannel,
+}));
+"""
+    )
+
+    assert result == {
+        "shellTag": "ha-card",
+        "shellUnchanged": True,
+        "paletteBackground": "#2E3440",
+        "restoredTheme": True,
+        "extensionRetained": True,
+        "extensionConfig": {"class": "scanner"},
+        "shownChannel": "Dispatch",
+    }
 
 
 def test_lovelace_card_preserves_old_layout_when_new_details_are_unselected() -> None:
