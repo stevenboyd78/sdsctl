@@ -233,8 +233,18 @@ class _Workspace:
         default_factory=dict,
         repr=False,
     )
-    profile_rename: tuple[str | None, str] | None = None
+    profile_renames: list[FavoritesProfileRename] = field(default_factory=list, repr=False)
     profile_review_token: str | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class FavoritesProfileRename:
+    """One applied draft rename and the labels used to locate its entry."""
+
+    kind: FavoritesNavigationKind
+    parents: tuple[str, ...]
+    before: str | None
+    after: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -710,7 +720,7 @@ class FavoritesWebWorkspaces:
                     kind=node.kind,
                     name=node.name,
                     child_count=len(node.children),
-                    can_rename=not workspace.read_only and workspace.profile_rename is None,
+                    can_rename=not workspace.read_only,
                     can_duplicate=not workspace.read_only and workspace.source_revision is None
                     and node.kind
                     in (
@@ -771,18 +781,20 @@ class FavoritesWebWorkspaces:
             path = self._node_path_locked(workspace, node_id)
             profile_rename = None
             if workspace.source_revision is not None:
-                previous_name = workspace.editor.node(path).name
-                if workspace.profile_rename is not None:
-                    raise FavoritesEditorError("Undo the pending rename before editing again.")
-                if not name.strip() or name == previous_name:
+                node = workspace.editor.node(path)
+                if not name.strip() or name == node.name:
                     raise FavoritesEditorError("Enter a different, nonempty name.")
-                profile_rename = (previous_name, name)
-            workspace.editor.rename(
-                path,
-                name,
-            )
-            workspace.profile_rename = profile_rename
-            return self._after_mutation_locked(workspace)
+                parents = tuple(
+                    workspace.editor.node(FavoritesNavigationPath(path.indexes[:depth])).name
+                    or "Unnamed"
+                    for depth in range(1, len(path.indexes))
+                )
+                profile_rename = FavoritesProfileRename(node.kind, parents, node.name, name)
+            workspace.editor.rename(path, name)
+            changed = self._after_mutation_locked(workspace)
+            if profile_rename is not None:
+                workspace.profile_renames.append(profile_rename)
+            return changed
 
     def duplicate(
         self,
@@ -848,7 +860,8 @@ class FavoritesWebWorkspaces:
             self._before_mutation_locked(workspace)
             if not workspace.editor.undo():
                 raise RuntimeError("Favorites web workspace undo state changed unexpectedly.")
-            workspace.profile_rename = None
+            if workspace.profile_renames:
+                workspace.profile_renames.pop()
             return self._after_mutation_locked(workspace)
 
     def reset(
@@ -869,7 +882,7 @@ class FavoritesWebWorkspaces:
             self._before_mutation_locked(workspace)
             if not workspace.editor.reset():
                 raise RuntimeError("Favorites web workspace reset state changed unexpectedly.")
-            workspace.profile_rename = None
+            workspace.profile_renames.clear()
             return self._after_mutation_locked(workspace)
 
     def review(
@@ -934,18 +947,18 @@ class FavoritesWebWorkspaces:
 
     def review_profile_draft(
         self, owner_secret: bytes, workspace_id: str, *, expected_revision: int
-    ) -> tuple[FavoritesWebWorkspaceReview, tuple[str | None, str], str | None]:
+    ) -> tuple[FavoritesWebWorkspaceReview, tuple[FavoritesProfileRename, ...], str | None]:
         """Bind a fresh single-use approval to this owner's exact draft revision."""
 
         owner = _owner_digest(owner_secret)
         with self._lock:
             workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
-            if workspace.source_revision is None or workspace.profile_rename is None:
-                raise FavoritesEditorError("Rename one entry before reviewing the profile.")
+            if workspace.source_revision is None or not workspace.profile_renames:
+                raise FavoritesEditorError("Rename an entry before reviewing the profile.")
             review = self.review(owner_secret, workspace_id, expected_revision=expected_revision)
             token = None if review.blocked else secrets.token_urlsafe(32)
             workspace.profile_review_token = token
-            return review, workspace.profile_rename, token
+            return review, tuple(workspace.profile_renames), token
 
     def save_profile_draft(
         self,

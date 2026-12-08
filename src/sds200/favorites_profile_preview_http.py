@@ -549,14 +549,21 @@ class FavoritesProfilePreviewHTTP:
             owner, revision = await revision_request(request)
 
             def review_current_revision() -> dict[str, object]:
-                review, (before, after), token = self._drafts.review_profile_draft(
+                review, renames, token = self._drafts.review_profile_draft(
                     owner, workspace_id, expected_revision=revision
                 )
                 return {"review": {
                     **present_favorites_web_review(review),
                     "confirmation_token": token,
-                    "before": before,
-                    "after": after,
+                    "renames": [
+                        {
+                            "kind": rename.kind.value,
+                            "parents": list(rename.parents),
+                            "before": rename.before,
+                            "after": rename.after,
+                        }
+                        for rename in renames
+                    ],
                 }}
 
             return await self._run_draft(review_current_revision)

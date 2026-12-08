@@ -56,7 +56,7 @@ def test_shell_applies_appearance_before_styles_and_exposes_no_write_authority()
     assert "cannot contact a scanner, execute a write, or retain a draft" in source
     assert "filesystem path, raw Favorites bytes, credential, or confirmation token" in source
     assert 'data-profile-editing="true"' not in source
-    assert "hidden disabled>Review change</button>" in source
+    assert "hidden disabled>Review changes</button>" in source
     assert "hidden disabled>Discard draft</button>" in source
     assert "hidden disabled>Save new revision</button>" in source
     assert 'aria-labelledby="favorites-selected-name"' in source

@@ -100,8 +100,8 @@
     "export-tools", "export-revision", "export-status",
     "import-tools", "import-form", "import-files", "import-name", "import-model",
     "import-help", "import-status",
-    "rename-form", "rename-entry", "rename-name", "review-state", "review-summary",
-    "review-before", "review-after", "review-help", "review-draft", "save-draft", "discard-draft",
+    "rename-form", "rename-entry", "rename-name", "cancel-rename", "review-state", "review-summary",
+    "review-help", "review-draft", "save-draft", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
   let activeProfile = null;
   let downloadBusy = false;
@@ -700,6 +700,26 @@
     }
   }
 
+  function renderRenameReview() {
+    const summary = edit["review-summary"];
+    summary.hidden = review === null;
+    summary.replaceChildren(...(review?.renames ?? []).map((rename) => {
+      const row = document.createElement("li");
+      const location = document.createElement("p");
+      location.textContent = [...rename.parents, rename.kind.replaceAll("_", " ")].join(" › ");
+      const names = document.createElement("dl");
+      for (const [label, value] of [["Before", rename.before ?? "Unnamed"], ["After", rename.after]]) {
+        const key = document.createElement("dt");
+        const name = document.createElement("dd");
+        key.textContent = label;
+        name.textContent = value;
+        names.append(key, name);
+      }
+      row.append(location, names);
+      return row;
+    }));
+  }
+
   function syncDraftControls() {
     if (edit === null) return;
     const hasDraft = draft !== null;
@@ -719,25 +739,24 @@
     for (const element of edit["import-form"].elements) {
       element.disabled = locked || importBusy || profilesLoading;
     }
-    edit["undo-draft"].hidden = !draft?.dirty;
+    edit["undo-draft"].hidden = !draft?.undo_count;
     edit["undo-draft"].disabled = draftBusy || draftUncertain;
     edit["reload-draft"].hidden = !hasDraft || !draftUncertain;
     edit["reload-draft"].disabled = draftBusy;
     edit["rename-form"].hidden = renameNode === null || draftUncertain;
-    edit["rename-form"].querySelector("button").disabled = draftBusy;
+    for (const element of edit["rename-form"].elements) element.disabled = draftBusy;
     edit["review-draft"].hidden = !hasDraft || review?.confirmation_token != null;
-    edit["review-draft"].disabled = draftBusy || draftUncertain || !draft?.dirty;
+    edit["review-draft"].disabled = draftBusy || draftUncertain || !draft?.dirty
+      || renameNode !== null;
     edit["save-draft"].hidden = review?.confirmation_token == null;
-    edit["save-draft"].disabled = draftBusy || draftUncertain;
+    edit["save-draft"].disabled = draftBusy || draftUncertain || renameNode !== null;
     edit["discard-draft"].hidden = !hasDraft;
     edit["discard-draft"].disabled = draftBusy || draftUncertain;
-    edit["review-summary"].hidden = review === null;
-    text(edit["review-before"], review?.before ?? "—");
-    text(edit["review-after"], review?.after ?? "—");
+    renderRenameReview();
     status(edit["review-state"], review?.blocked ? "unavailable" : "foundation",
       review === null ? "Not reviewed" : review.blocked ? "Blocked" : "Ready to save");
     text(edit["review-help"], review?.blocked
-      ? "This change could not be validated. Undo the rename or discard the draft."
+      ? "These changes could not be validated. Undo the last rename or discard the draft."
       : "Saving adds a new server-side revision. Earlier revisions are kept.");
     if (locked) {
       picker.disabled = compatibilityFilter.disabled = true;
@@ -887,7 +906,7 @@
     status(selectionState, "foundation", "Editing draft");
     text(sourceState, "The hierarchy shows the current draft.");
     text(selectionMessage, draft.dirty
-      ? "Review your rename before saving or undo it to edit another entry."
+      ? "Rename another entry or review your changes before saving."
       : "Choose Rename next to an entry in the hierarchy.");
     if (hierarchySearch.value) hierarchySearch.value = "";
     renderHierarchy(nodes);
@@ -955,8 +974,14 @@
     listen("review-draft", async () => {
       const result = (await requestDraft("/review", {revision: draft.revision})).review;
       if (result.workspace_id !== draft.workspace_id || result.revision !== draft.revision
-          || typeof result.after !== "string"
-          || (result.before !== null && typeof result.before !== "string")
+          || !Array.isArray(result.renames)
+          || result.renames.length !== draft.undo_count
+          || !result.renames.every((rename) => rename !== null
+            && NODE_KINDS.has(rename.kind)
+            && Array.isArray(rename.parents)
+            && rename.parents.every((parent) => typeof parent === "string")
+            && (rename.before === null || typeof rename.before === "string")
+            && typeof rename.after === "string")
           || typeof result.blocked !== "boolean"
           || (result.blocked ? result.confirmation_token !== null
             : !opaqueIdentifier(result.confirmation_token, 43))) {
@@ -977,6 +1002,12 @@
       await requestDraft("/discard", {revision: draft.revision});
       await finishDraft("Draft discarded.");
     });
+    edit["cancel-rename"].addEventListener("click", () => {
+      const row = hierarchyPreview?.rows.find(({node}) => node === renameNode);
+      renameNode = null;
+      syncDraftControls();
+      row?.item.querySelector(".rename-entry")?.focus();
+    });
     edit["rename-form"].addEventListener("submit", (event) => {
       event.preventDefault();
       if (renameNode === null) return;
@@ -985,7 +1016,7 @@
           revision: draft.revision, node_id: renameNode.node_id, name: edit["rename-name"].value,
         }));
         text(edit["edit-status"], "Rename is ready to review.");
-      }, () => edit["review-draft"]);
+      }, () => edit["review-draft"].disabled ? edit["undo-draft"] : edit["review-draft"]);
     });
     syncDraftControls();
   }

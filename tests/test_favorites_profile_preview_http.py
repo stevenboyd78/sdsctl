@@ -175,7 +175,8 @@ def test_opt_in_profile_draft_undo_review_save_and_reopen_in_another_session(
         reviewed = _draft_post(first, changed_draft, "review")
         assert reviewed.status_code == 200
         review = reviewed.json()["review"]
-        assert (review["before"], review["after"], review["blocked"]) == (
+        rename, = review["renames"]
+        assert (rename["before"], rename["after"], review["blocked"]) == (
             "Synthetic Channel", "Reviewed Channel", False,
         )
         assert review["changed_source_count"] == 1
@@ -451,6 +452,62 @@ def test_browser_import_creates_one_exact_profile_from_offline_files(tmp_path: P
         assert store.get_profile(saved["profile_id"]).snapshot == FavoritesStorageSnapshot(
             catalog, (FavoritesStorageDocument("f_000001.hpd", document),),
         )
+
+
+def test_draft_batches_renames_undoes_the_last_and_saves_one_revision(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Draft edits must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    with TestClient(app, base_url=ORIGIN) as client:
+        _login(client)
+        first = _rename_channel(client, _open_draft(client).json()).json()
+        one_review = _draft_post(client, first["draft"], "review").json()["review"]
+        department = next(node for node in first["nodes"] if node["name"] == "Synthetic Department")
+        second = _draft_post(
+            client, first["draft"], "rename", node_id=department["node_id"], name="Dispatch",
+        ).json()
+        assert second["draft"]["undo_count"] == 2
+        assert _draft_post(
+            client, second["draft"], "save", confirmation_token=one_review["confirmation_token"],
+        ).status_code == 422
+        undone = _draft_post(client, second["draft"], "undo").json()
+        assert undone["draft"]["undo_count"] == 1
+        undo_review = _draft_post(client, undone["draft"], "review").json()["review"]
+        assert undo_review["renames"] == one_review["renames"]
+        department = next(
+            node for node in undone["nodes"] if node["name"] == "Synthetic Department"
+        )
+        redone = _draft_post(
+            client, undone["draft"], "rename", node_id=department["node_id"], name="Dispatch",
+        ).json()["draft"]
+        reviewed = _draft_post(client, redone, "review").json()["review"]
+        assert reviewed["renames"] == [
+            one_review["renames"][0],
+            {
+                "kind": "conventional_department",
+                "parents": ["Synthetic Favorites", "Synthetic Conventional"],
+                "before": "Synthetic Department",
+                "after": "Dispatch",
+            },
+        ]
+        assert reviewed["renames"][0]["parents"][-1] == "Synthetic Department"
+        saved = _draft_post(
+            client, redone, "save", confirmation_token=reviewed["confirmation_token"],
+        )
+        assert saved.status_code == 200
+        assert saved.json()["revision"] == 2
+    latest = profile_store.get_profile(PROFILE_ID).snapshot
+    assert latest.catalog_bytes == original.snapshot.catalog_bytes
+    assert latest.documents[0].content == original.snapshot.documents[0].content.replace(
+        b"Synthetic Channel", b"Reviewed Channel", 1,
+    ).replace(b"Synthetic Department", b"Dispatch", 1)
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 
 def test_operator_opens_exact_path_free_preview_and_navigation(
