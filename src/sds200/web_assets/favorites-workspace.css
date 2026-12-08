@@ -312,7 +312,7 @@ select:disabled {
 .tree .hierarchy-marker { flex: 0 0 0.8em; text-align: center; }
 .tree .hierarchy-row > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .tree [hidden] { display: none; }
-.tree .rename-entry {
+.tree .edit-entry {
   align-self: center;
   flex-shrink: 0;
   width: auto;
@@ -329,13 +329,14 @@ body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--
 :is(.edit-tools, .export-tools) { margin-top: var(--space-3); }
 .edit-tools form { margin-top: var(--space-3); }
 :is(.edit-tools, .export-tools) p:empty { display: none; }
-.edit-tools input { width: 100%; }
+.edit-tools :is(input, select) { width: 100%; }
+.edit-tools form > div + div { margin-top: var(--space-2); }
 .edit-tools form button { margin-top: var(--space-2); }
-.rename-summary {
+.edit-summary {
   margin: 0 0 var(--space-3);
   padding-inline-start: var(--space-4);
 }
-.rename-summary li {
+.edit-summary li {
   margin-block-end: var(--space-2);
   padding: var(--space-2);
   border: 1px solid var(--border);
@@ -343,9 +344,9 @@ body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--
   background: var(--surface-raised);
   overflow-wrap: anywhere;
 }
-.rename-summary p { margin: 0 0 var(--space-1); color: var(--muted); }
-.rename-summary dt { color: var(--muted); font-size: 0.8rem; }
-.rename-summary dd { margin: 0 0 var(--space-1); font-weight: 750; }
+.edit-summary p { margin: 0 0 var(--space-1); color: var(--muted); }
+.edit-summary dt { color: var(--muted); font-size: 0.8rem; }
+.edit-summary dd { margin: 0 0 var(--space-1); font-weight: 750; }
 .revision-history { margin-block: var(--space-3); }
 .revision-history summary { font-weight: 750; cursor: pointer; }
 .revision-history form, .revision-history > button { margin-top: var(--space-2); }

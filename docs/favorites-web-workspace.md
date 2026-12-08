@@ -119,11 +119,13 @@ from enabling profile previews. Home Assistant Ingress supports read-only
 previews through its shared admission context.
 
 1. Select the profile and choose **Edit profile**.
-2. Choose **Rename** on a hierarchy entry. Enter a different, nonempty name
-   using up to 64 printable ASCII characters, then choose **Apply rename**.
-3. Repeat **Rename** for any other entries. Use **Undo last rename** to back
-   out one applied edit, or choose **Review changes** to see each before and
-   after name with its place in the hierarchy.
+2. Choose **Edit** on a conventional or trunked channel to rename it,
+   duplicate it with a new name, or remove it from the draft. Other
+   hierarchy entries offer **Rename**. Names must contain 1–64 printable
+   ASCII characters.
+3. Make any other changes. Use **Undo last change** to undo one edit, or
+   choose **Review changes** to see each operation and its place in the
+   hierarchy.
 4. Choose **Save new revision** to append the reviewed changes. Refresh saved
    profiles from another browser to open the new current revision. Earlier
    revisions stay in the store and are available under **Revision history**.
@@ -137,7 +139,7 @@ latest revision. A blocked review offers Undo or Discard.
 
 Draft routes require a native operator session and an exact workspace
 revision. Changes require same-origin JSON requests. Review creates an opaque
-approval for the owner, draft, and revision. Rename, undo, and a new review
+approval for the owner, draft, and revision. An edit, undo, or new review
 invalidate the prior approval. Save uses the original profile ID and checks
 its base revision atomically before appending the exact reviewed snapshot.
 Draft and review responses are no-store. Payloads use opaque identifiers,

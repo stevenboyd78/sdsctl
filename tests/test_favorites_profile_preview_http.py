@@ -129,7 +129,7 @@ def _draft_post(client: TestClient, draft: dict, action: str, **fields):
 
 def _rename_channel(client: TestClient, payload: dict, name: str = "Reviewed Channel"):
     node = next(node for node in payload["nodes"] if node["name"] == "Synthetic Channel")
-    assert node["operations"] == {"rename": True, "duplicate": False, "delete": False}
+    assert node["operations"] == {"rename": True, "duplicate": True, "delete": True}
     return _draft_post(client, payload["draft"], "rename", node_id=node["node_id"], name=name)
 
 
@@ -507,6 +507,91 @@ def test_draft_batches_renames_undoes_the_last_and_saves_one_revision(
     assert latest.documents[0].content == original.snapshot.documents[0].content.replace(
         b"Synthetic Channel", b"Reviewed Channel", 1,
     ).replace(b"Synthetic Department", b"Dispatch", 1)
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == original
+
+
+@pytest.mark.parametrize(
+    ("channel", "group", "kind"),
+    [
+        ("Synthetic Channel", "Synthetic Department", "conventional_channel"),
+        ("Synthetic Dispatch", "Synthetic Talkgroups", "trunk_channel"),
+    ],
+)
+def test_draft_reviews_channel_copy_removal_and_preserves_original_revision(
+    profile_store: FavoritesProfileStore, channel: str, group: str, kind: str,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Draft edits must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+
+    def node_id(payload: dict, name: str) -> str:
+        return next(node["node_id"] for node in payload["nodes"] if node["name"] == name)
+
+    copy = "Copied Dispatch"
+    with TestClient(app, base_url=ORIGIN) as client:
+        _login(client)
+        initial = _open_draft(client).json()
+        source_id = node_id(initial, channel)
+        assert _draft_post(
+            client, initial["draft"], "delete", node_id=node_id(initial, group),
+        ).status_code == 422
+        assert _draft_post(
+            client, initial["draft"], "duplicate", node_id=source_id, name=" ",
+        ).status_code == 422
+        duplicated = _draft_post(
+            client, initial["draft"], "duplicate", node_id=source_id, name=copy,
+        ).json()
+        assert node_id(duplicated, copy)
+        assert _draft_post(
+            client, initial["draft"], "delete", node_id=source_id,
+        ).status_code == 409
+        first_review = _draft_post(client, duplicated["draft"], "review").json()["review"]
+        copied = first_review["edits"][0]
+        assert copied == {
+            "operation": "duplicate", "kind": kind, "parents": copied["parents"],
+            "before": channel, "after": copy,
+        }
+        assert copied["parents"][-1] == group
+
+        def remove_channel(payload: dict) -> dict:
+            response = _draft_post(
+                client, payload["draft"], "delete", node_id=node_id(payload, channel),
+            )
+            assert response.status_code == 200
+            updated = response.json()
+            assert channel not in {node["name"] for node in updated["nodes"]}
+            assert node_id(updated, copy)
+            return updated
+
+        removed = remove_channel(duplicated)
+        assert _draft_post(
+            client, removed["draft"], "save", confirmation_token=first_review["confirmation_token"],
+        ).status_code == 422
+        undone = _draft_post(client, removed["draft"], "undo").json()
+        assert node_id(undone, channel)
+        assert node_id(undone, copy)
+        removed = remove_channel(undone)
+        reviewed = _draft_post(client, removed["draft"], "review").json()["review"]
+        assert reviewed["edits"] == [copied, {
+            **copied, "operation": "delete", "after": None,
+        }]
+        assert reviewed["renames"] == []
+        assert profile_store.get_profile(PROFILE_ID) == original
+        saved = _draft_post(
+            client, removed["draft"], "save", confirmation_token=reviewed["confirmation_token"],
+        )
+        assert saved.status_code == 200
+        assert saved.json() == {"profile_id": PROFILE_ID, "revision": 2}
+
+    latest = profile_store.get_profile(PROFILE_ID).snapshot
+    assert latest.catalog_bytes == original.snapshot.catalog_bytes
+    assert latest.documents[0].content == original.snapshot.documents[0].content.replace(
+        channel.encode(), copy.encode(), 1,
+    )
     assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 

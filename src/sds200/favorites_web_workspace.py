@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from hmac import compare_digest
 from pathlib import Path
+from typing import Literal
 
 from .favorites_catalog import FavoritesCatalogError
 from .favorites_comparison import (
@@ -63,6 +64,11 @@ _WORKSPACE_ID = re.compile(r"[A-Za-z0-9_-]{24,128}")
 _NODE_ID = re.compile(r"[A-Za-z0-9_-]{16,128}")
 _TokenFactory = Callable[[], str]
 _Clock = Callable[[], float]
+_ProfileOperation = Literal["rename", "duplicate", "delete"]
+_CHANNEL_KINDS = (
+    FavoritesNavigationKind.CONVENTIONAL_CHANNEL,
+    FavoritesNavigationKind.TRUNK_CHANNEL,
+)
 
 
 class FavoritesWebWorkspaceError(RuntimeError):
@@ -233,18 +239,19 @@ class _Workspace:
         default_factory=dict,
         repr=False,
     )
-    profile_renames: list[FavoritesProfileRename] = field(default_factory=list, repr=False)
+    profile_edits: list[FavoritesProfileEdit] = field(default_factory=list, repr=False)
     profile_review_token: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
-class FavoritesProfileRename:
-    """One applied draft rename and the labels used to locate its entry."""
+class FavoritesProfileEdit:
+    """One applied draft edit and the labels used to locate its entry."""
 
+    operation: _ProfileOperation
     kind: FavoritesNavigationKind
     parents: tuple[str, ...]
     before: str | None
-    after: str
+    after: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -721,18 +728,8 @@ class FavoritesWebWorkspaces:
                     name=node.name,
                     child_count=len(node.children),
                     can_rename=not workspace.read_only,
-                    can_duplicate=not workspace.read_only and workspace.source_revision is None
-                    and node.kind
-                    in (
-                        FavoritesNavigationKind.CONVENTIONAL_CHANNEL,
-                        FavoritesNavigationKind.TRUNK_CHANNEL,
-                    ),
-                    can_delete=not workspace.read_only and workspace.source_revision is None
-                    and node.kind
-                    in (
-                        FavoritesNavigationKind.CONVENTIONAL_CHANNEL,
-                        FavoritesNavigationKind.TRUNK_CHANNEL,
-                    ),
+                    can_duplicate=not workspace.read_only and node.kind in _CHANNEL_KINDS,
+                    can_delete=not workspace.read_only and node.kind in _CHANNEL_KINDS,
                 )
                 for node in nodes
             )
@@ -748,14 +745,52 @@ class FavoritesWebWorkspaces:
                 "Favorites web workspace mutation limit was reached."
             )
 
-    def _after_mutation_locked(self, workspace: _Workspace) -> FavoritesWebWorkspaceSummary:
+    def _profile_edit_locked(
+        self,
+        workspace: _Workspace,
+        path: FavoritesNavigationPath,
+        operation: _ProfileOperation,
+        name: str | None = None,
+    ) -> FavoritesProfileEdit | None:
+        if workspace.source_revision is None:
+            return None
+        node = workspace.editor.node(path)
+        if operation != "rename" and node.kind not in _CHANNEL_KINDS:
+            raise FavoritesEditorError("Choose a conventional or trunked channel.")
+        if operation != "delete" and (name is None or not name.strip()):
+            raise FavoritesEditorError("Enter a nonempty name.")
+        if operation == "rename" and name == node.name:
+            raise FavoritesEditorError("Enter a different, nonempty name.")
+        parents = tuple(
+            workspace.editor.node(FavoritesNavigationPath(path.indexes[:depth])).name or "Unnamed"
+            for depth in range(1, len(path.indexes))
+        )
+        return FavoritesProfileEdit(operation, node.kind, parents, node.name, name)
+
+    def _after_mutation_locked(
+        self, workspace: _Workspace, profile_edit: FavoritesProfileEdit | None = None
+    ) -> FavoritesWebWorkspaceSummary:
         record_count = len(workspace.editor.records())
+        snapshot_bytes = workspace.snapshot_bytes
+        if workspace.source_revision is not None:
+            snapshot = workspace.editor.intended_snapshot
+            snapshot_bytes = len(snapshot.catalog_bytes) + sum(
+                len(document.content) for document in snapshot.documents
+            )
+        limit = None
         if record_count > self._limits.max_records:
+            limit = "record"
+        elif snapshot_bytes > self._limits.max_snapshot_bytes:
+            limit = "byte"
+        if limit is not None:
             if not workspace.editor.undo():
                 raise RuntimeError("Favorites web workspace mutation rollback failed.")
             raise FavoritesWebWorkspaceLimitError(
-                "Favorites web workspace record limit was exceeded."
+                f"Favorites web workspace {limit} limit was exceeded."
             )
+        workspace.snapshot_bytes = snapshot_bytes
+        if profile_edit is not None:
+            workspace.profile_edits.append(profile_edit)
         workspace.revision += 1
         workspace.mutation_count += 1
         workspace.record_count = record_count
@@ -779,22 +814,9 @@ class FavoritesWebWorkspaces:
             workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
             self._before_mutation_locked(workspace)
             path = self._node_path_locked(workspace, node_id)
-            profile_rename = None
-            if workspace.source_revision is not None:
-                node = workspace.editor.node(path)
-                if not name.strip() or name == node.name:
-                    raise FavoritesEditorError("Enter a different, nonempty name.")
-                parents = tuple(
-                    workspace.editor.node(FavoritesNavigationPath(path.indexes[:depth])).name
-                    or "Unnamed"
-                    for depth in range(1, len(path.indexes))
-                )
-                profile_rename = FavoritesProfileRename(node.kind, parents, node.name, name)
+            profile_edit = self._profile_edit_locked(workspace, path, "rename", name)
             workspace.editor.rename(path, name)
-            changed = self._after_mutation_locked(workspace)
-            if profile_rename is not None:
-                workspace.profile_renames.append(profile_rename)
-            return changed
+            return self._after_mutation_locked(workspace, profile_edit)
 
     def duplicate(
         self,
@@ -811,17 +833,14 @@ class FavoritesWebWorkspaces:
         with self._lock:
             workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
             self._before_mutation_locked(workspace)
-            if workspace.source_revision is not None:
-                raise FavoritesWebWorkspaceNotFoundError()
             if workspace.record_count >= self._limits.max_records:
                 raise FavoritesWebWorkspaceLimitError(
                     "Favorites web workspace record limit was reached."
                 )
-            workspace.editor.duplicate(
-                self._node_path_locked(workspace, node_id),
-                name=name,
-            )
-            return self._after_mutation_locked(workspace)
+            path = self._node_path_locked(workspace, node_id)
+            profile_edit = self._profile_edit_locked(workspace, path, "duplicate", name)
+            workspace.editor.duplicate(path, name=name)
+            return self._after_mutation_locked(workspace, profile_edit)
 
     def delete(
         self,
@@ -837,10 +856,10 @@ class FavoritesWebWorkspaces:
         with self._lock:
             workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
             self._before_mutation_locked(workspace)
-            if workspace.source_revision is not None:
-                raise FavoritesWebWorkspaceNotFoundError()
-            workspace.editor.delete(self._node_path_locked(workspace, node_id))
-            return self._after_mutation_locked(workspace)
+            path = self._node_path_locked(workspace, node_id)
+            profile_edit = self._profile_edit_locked(workspace, path, "delete")
+            workspace.editor.delete(path)
+            return self._after_mutation_locked(workspace, profile_edit)
 
     def undo(
         self,
@@ -860,8 +879,8 @@ class FavoritesWebWorkspaces:
             self._before_mutation_locked(workspace)
             if not workspace.editor.undo():
                 raise RuntimeError("Favorites web workspace undo state changed unexpectedly.")
-            if workspace.profile_renames:
-                workspace.profile_renames.pop()
+            if workspace.profile_edits:
+                workspace.profile_edits.pop()
             return self._after_mutation_locked(workspace)
 
     def reset(
@@ -882,7 +901,7 @@ class FavoritesWebWorkspaces:
             self._before_mutation_locked(workspace)
             if not workspace.editor.reset():
                 raise RuntimeError("Favorites web workspace reset state changed unexpectedly.")
-            workspace.profile_renames.clear()
+            workspace.profile_edits.clear()
             return self._after_mutation_locked(workspace)
 
     def review(
@@ -947,18 +966,18 @@ class FavoritesWebWorkspaces:
 
     def review_profile_draft(
         self, owner_secret: bytes, workspace_id: str, *, expected_revision: int
-    ) -> tuple[FavoritesWebWorkspaceReview, tuple[FavoritesProfileRename, ...], str | None]:
+    ) -> tuple[FavoritesWebWorkspaceReview, tuple[FavoritesProfileEdit, ...], str | None]:
         """Bind a fresh single-use approval to this owner's exact draft revision."""
 
         owner = _owner_digest(owner_secret)
         with self._lock:
             workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
-            if workspace.source_revision is None or not workspace.profile_renames:
-                raise FavoritesEditorError("Rename an entry before reviewing the profile.")
+            if workspace.source_revision is None or not workspace.profile_edits:
+                raise FavoritesEditorError("Edit an entry before reviewing the profile.")
             review = self.review(owner_secret, workspace_id, expected_revision=expected_revision)
             token = None if review.blocked else secrets.token_urlsafe(32)
             workspace.profile_review_token = token
-            return review, tuple(workspace.profile_renames), token
+            return review, tuple(workspace.profile_edits), token
 
     def save_profile_draft(
         self,

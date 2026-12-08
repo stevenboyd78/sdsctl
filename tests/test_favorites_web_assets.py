@@ -61,7 +61,8 @@ def test_shell_applies_appearance_before_styles_and_exposes_no_write_authority()
     assert "hidden disabled>Save new revision</button>" in source
     assert 'aria-labelledby="favorites-selected-name"' in source
     assert 'aria-labelledby="editor-heading"' not in source
-    assert '<form id="favorites-rename-form" hidden>' in source
+    assert '<form id="favorites-entry-form" hidden>' in source
+    assert '<div id="favorites-entry-operation-field" hidden>' in source
     assert "action=" not in source
     assert "password" not in source.casefold()
     assert "confirmation_token" not in source
