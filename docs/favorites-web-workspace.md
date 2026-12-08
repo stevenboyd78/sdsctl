@@ -132,6 +132,11 @@ previews through its shared admission context.
    an existing On or Off setting. It changes the saved profile revision.
    See the C-Freq and TGID record tables in the
    [Uniden SDS100/200 File Specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS200FirmwareUpdate/SDSx00_File_Specification_V1_08.pdf#page=17).
+   To populate an empty department, choose **Edit** and **Copy channel here**
+   when a compatible source channel is available from another department in the
+   same system. Choose the source and enter a new name. A blank frequency or
+   talkgroup ID keeps the source value. Review shows the destination, the source
+   channel, and the settings carried into the new record.
 3. Make any other changes. Use **Undo last change** to undo one edit, or
    choose **Review changes** to see each operation and its place in the
    hierarchy.

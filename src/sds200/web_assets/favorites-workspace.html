@@ -163,10 +163,19 @@
             <select id="favorites-entry-operation">
               <option value="rename">Rename</option>
               <option value="duplicate">Duplicate channel</option>
+              <option value="copy-channel" hidden>Copy channel here</option>
               <option value="channel-value" hidden>Change channel value</option>
               <option value="channel-avoid" hidden>Change Avoid</option>
               <option value="delete">Remove channel</option>
             </select>
+          </div>
+          <div id="favorites-copy-source-field" hidden>
+            <label for="favorites-copy-source">Source channel</label>
+            <select id="favorites-copy-source" aria-describedby="favorites-copy-source-help"
+              disabled required></select>
+            <p id="favorites-copy-source-help">
+              The new channel inherits the source settings, including Avoid and alerts.
+            </p>
           </div>
           <div id="favorites-entry-name-field">
             <label for="favorites-entry-name">New name</label>

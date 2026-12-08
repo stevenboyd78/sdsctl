@@ -8,6 +8,7 @@ not accept arbitrary dataclasses, internal editor objects, or ``repr`` output.
 from __future__ import annotations
 
 from .favorites_web_workspace import (
+    FavoritesProfileEdit,
     FavoritesWebNode,
     FavoritesWebWorkspaceReview,
     FavoritesWebWorkspaceSummary,
@@ -54,6 +55,8 @@ def present_favorites_web_node(node: FavoritesWebNode) -> dict[str, object]:
         "child_count": node.child_count,
         **({"channel_value": node.channel_value} if node.channel_value is not None else {}),
         **({"channel_avoid": node.channel_avoid} if node.channel_avoid is not None else {}),
+        **({"can_supply_channel_copy": True} if node.can_supply_channel_copy else {}),
+        **({"can_receive_channel_copy": True} if node.can_receive_channel_copy else {}),
         "operations": {
             "rename": node.can_rename,
             "duplicate": node.can_duplicate,
@@ -70,6 +73,29 @@ def present_favorites_web_nodes(
     if type(nodes) is not tuple or any(not isinstance(node, FavoritesWebNode) for node in nodes):
         raise TypeError("Favorites web presentation requires an exact node tuple.")
     return {"nodes": [present_favorites_web_node(node) for node in nodes]}
+
+
+def present_favorites_profile_edit(edit: FavoritesProfileEdit) -> dict[str, object]:
+    """Present a draft edit with channel-copy evidence when applicable."""
+
+    result: dict[str, object] = {
+        "operation": edit.operation,
+        "kind": edit.kind.value,
+        "parents": list(edit.parents),
+        "before": edit.before,
+        "after": edit.after,
+    }
+    if edit.entry is not None:
+        result["entry"] = edit.entry
+    if edit.channel_copy is not None:
+        result["channel_copy"] = {
+            "source_parents": list(edit.channel_copy.source_parents),
+            "channel_value": edit.channel_copy.channel_value,
+            "inherited": [
+                {"name": name, "value": value} for name, value in edit.channel_copy.inherited
+            ],
+        }
+    return result
 
 
 def present_favorites_web_review(
@@ -102,6 +128,7 @@ def present_favorites_web_review(
 
 
 __all__ = [
+    "present_favorites_profile_edit",
     "present_favorites_web_node",
     "present_favorites_web_nodes",
     "present_favorites_web_review",

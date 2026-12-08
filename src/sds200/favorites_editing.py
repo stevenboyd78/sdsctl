@@ -112,6 +112,21 @@ _DECIMAL_CHANNEL_VALUE = re.compile(r"0|[1-9][0-9]{0,9}")
 _FREQUENCY_MHZ = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,6})?")
 _MAX_TALKGROUP_DECIMAL = 2**31 - 1
 
+_CHANNEL_COPY_DEPARTMENT_COUNTS = {"C-Group": 11, "T-Group": 10}
+# Uniden v1.08 lists these fields in order after the channel's tuning value.
+_CHANNEL_COPY_FIELD_LABELS = {
+    "C-Freq": (
+        "Modulation", "Audio option", "Service type ID", "Attenuator", "Delay",
+        "Volume offset", "Alert tone", "Alert volume", "Alert color", "Alert pattern",
+        "Number tag", "Priority channel",
+    ),
+    "TGID": (
+        "Audio type", "Service type ID", "Delay", "Volume offset", "Alert tone",
+        "Alert volume", "Alert color", "Alert pattern", "Number tag", "Priority channel",
+        "TDMA slot",
+    ),
+}
+
 
 _NAME_FIELD_INDEX = {
     "F-List": 0,
@@ -593,10 +608,44 @@ def favorites_channel_value(record: FavoritesSourceRecord) -> str | None:
     return _format_frequency_mhz(hertz)
 
 
+def can_copy_into_favorites_department(record: FavoritesSourceRecord) -> bool:
+    """Recognize a standard, positionally owned department anchor."""
+
+    return (
+        record.field_count == _CHANNEL_COPY_DEPARTMENT_COUNTS.get(record.command)
+        and record.fields[:2] == ("", "")
+        and bool(record.line_ending)
+    )
+
+
+def favorites_channel_copy_settings(
+    record: FavoritesSourceRecord,
+) -> tuple[tuple[str, str], ...] | None:
+    """Return inherited settings only for a reviewable, positionally owned donor."""
+
+    avoid = favorites_channel_avoid(record)
+    if (
+        avoid is None
+        or favorites_channel_value(record) is None
+        or record.fields[:2] != ("", "")
+        or not record.line_ending
+    ):
+        return None
+    fields = record.fields[_CHANNEL_VALUE_FIELD_INDEX + 1:]
+    if any(len(value) > 64 or re.fullmatch(r"[ -~]*", value) is None for value in fields):
+        return None
+    return (
+        ("Avoid", avoid),
+        *zip(_CHANNEL_COPY_FIELD_LABELS[record.command], fields, strict=True),
+    )
+
+
 def replace_favorites_channel_value(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    allow_unchanged: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Apply an exact conventional frequency or decimal talkgroup ID edit."""
 
@@ -618,7 +667,10 @@ def replace_favorites_channel_value(
             )
         replacement = value
     if replacement == target.record.fields[_CHANNEL_VALUE_FIELD_INDEX]:
-        raise FavoritesRecordEditError("Enter a different channel value.")
+        if not allow_unchanged:
+            raise FavoritesRecordEditError("Enter a different channel value.")
+        _require_current_target(snapshot, target)
+        return snapshot, before, before
 
     intended = _replace_favorites_record_field(
         snapshot, target, _CHANNEL_VALUE_FIELD_INDEX, replacement,

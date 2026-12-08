@@ -37,6 +37,7 @@ from .favorites_profile_store import (
 from .favorites_profile_workspace import FavoritesProfileWorkspacePreviews
 from .favorites_storage import FavoritesStorageDocument, FavoritesStorageSnapshot
 from .favorites_web_presentation import (
+    present_favorites_profile_edit,
     present_favorites_web_nodes,
     present_favorites_web_review,
     present_favorites_web_summary,
@@ -509,6 +510,22 @@ class FavoritesProfilePreviewHTTP:
                 owner, self._drafts.summary(owner, workspace_id),
             ))
 
+        def draft_entry(payload: dict[str, object]) -> tuple[int, str]:
+            revision, node = payload["revision"], payload["node_id"]
+            if type(revision) is not int or revision < 0:
+                raise _error(422, "Favorites draft revision is invalid.")
+            if not isinstance(node, str) or len(node) > 128:
+                raise _error(422, "Favorites draft entry is invalid.")
+            return revision, node
+
+        def draft_name(value: object) -> str:
+            if (
+                not isinstance(value, str) or not value.strip()
+                or re.fullmatch(r"[ -~]{1,64}", value) is None
+            ):
+                raise _error(422, "Enter a nonempty name of up to 64 printable ASCII characters.")
+            return value
+
         async def entry_request(
             request: Request, *, field: Literal["name", "value"] | None = None,
         ) -> tuple[bytes, int, str, str | None]:
@@ -518,11 +535,7 @@ class FavoritesProfilePreviewHTTP:
             if field is not None:
                 keys.add(field)
             payload = await _read_object(request, keys)
-            revision, node = payload["revision"], payload["node_id"]
-            if type(revision) is not int or revision < 0:
-                raise _error(422, "Favorites draft revision is invalid.")
-            if not isinstance(node, str) or len(node) > 128:
-                raise _error(422, "Favorites draft entry is invalid.")
+            revision, node = draft_entry(payload)
             if field is None:
                 return owner, revision, node, None
             value = payload[field]
@@ -530,12 +543,7 @@ class FavoritesProfilePreviewHTTP:
                 if not isinstance(value, str) or not 1 <= len(value) <= 11:
                     raise _error(422, "Enter a supported channel setting.")
                 return owner, revision, node, value
-            if (
-                not isinstance(value, str) or not value.strip()
-                or re.fullmatch(r"[ -~]{1,64}", value) is None
-            ):
-                raise _error(422, "Enter a nonempty name of up to 64 printable ASCII characters.")
-            return owner, revision, node, value
+            return owner, revision, node, draft_name(value)
 
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/rename", include_in_schema=False)
         async def rename_draft(workspace_id: str, request: Request) -> JSONResponse:
@@ -573,6 +581,29 @@ class FavoritesProfilePreviewHTTP:
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-avoid", include_in_schema=False)
         async def set_draft_channel_avoid(workspace_id: str, request: Request) -> JSONResponse:
             return await set_draft_channel_setting(workspace_id, request, "channel-avoid")
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/copy-channel", include_in_schema=False)
+        async def copy_draft_channel(workspace_id: str, request: Request) -> JSONResponse:
+            owner = draft_owner(request)
+            _require_same_origin_creation(request)
+            payload = await _read_object(
+                request, {"revision", "node_id", "source_node_id", "name", "value"},
+            )
+            revision, node = draft_entry(payload)
+            source_node = payload["source_node_id"]
+            name = draft_name(payload["name"])
+            value = payload["value"]
+            if not isinstance(source_node, str) or len(source_node) > 128:
+                raise _error(422, "Choose a source channel from this draft.")
+            if value is not None and (not isinstance(value, str) or not 1 <= len(value) <= 11):
+                raise _error(422, "Enter a supported channel setting.")
+            return await self._run_draft(lambda: self._draft_state(
+                owner,
+                self._drafts.copy_channel(
+                    owner, workspace_id, expected_revision=revision, node_id=node,
+                    source_node_id=source_node, name=name, value=value,
+                ),
+            ))
 
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/duplicate", include_in_schema=False)
         async def duplicate_draft(workspace_id: str, request: Request) -> JSONResponse:
@@ -615,17 +646,7 @@ class FavoritesProfilePreviewHTTP:
                 review, edits, token = self._drafts.review_profile_draft(
                     owner, workspace_id, expected_revision=revision
                 )
-                reviewed_edits = [
-                    {
-                        "operation": edit.operation,
-                        "kind": edit.kind.value,
-                        "parents": list(edit.parents),
-                        "before": edit.before,
-                        "after": edit.after,
-                        **({"entry": edit.entry} if edit.entry is not None else {}),
-                    }
-                    for edit in edits
-                ]
+                reviewed_edits = [present_favorites_profile_edit(edit) for edit in edits]
                 return {"review": {
                     **present_favorites_web_review(review),
                     "confirmation_token": token,

@@ -780,6 +780,178 @@ def test_draft_saves_documented_channel_avoid_settings_with_exact_review(
     assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 
+def test_draft_copies_channels_into_empty_same_system_departments(tmp_path: Path) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    lines = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes().splitlines(keepends=True)
+    conventional = next(line for line in lines if line.startswith(b"Conventional\t"))
+    c_group = next(line for line in lines if line.startswith(b"C-Group\t"))
+    t_group = next(line for line in lines if line.startswith(b"T-Group\t"))
+    empty_conventional = c_group.replace(b"Synthetic Department", b"Empty Conventional")
+    empty_talkgroups = t_group.replace(b"Synthetic Talkgroups", b"Empty Talkgroups")
+    bound_group = empty_conventional.replace(
+        b"C-Group\t\t\t", b"C-Group\tDepartmentId=7\t\t",
+    ).replace(b"Empty Conventional", b"Bound Conventional")
+    hpd = b"".join(lines).replace(c_group, empty_conventional + bound_group + c_group, 1).replace(
+        t_group, empty_talkgroups + t_group, 1,
+    )
+    hpd += conventional.replace(b"Synthetic Conventional", b"Other System") + c_group.replace(
+        b"Synthetic Department", b"Other Department",
+    )
+    original = FavoritesStorageSnapshot(
+        catalog, (FavoritesStorageDocument("f_000001.hpd", hpd),),
+    )
+
+    def node(payload: dict, name: str) -> dict:
+        return next(item for item in payload["nodes"] if item["name"] == name)
+
+    def copy(
+        client: TestClient,
+        payload: dict,
+        dest: str,
+        donor: str,
+        name: str,
+        value: object = None,
+    ):
+        return _draft_post(
+            client, payload["draft"], "copy-channel",
+            node_id=node(payload, dest)["node_id"],
+            source_node_id=node(payload, donor)["node_id"],
+            name=name, value=value,
+        )
+
+    with FavoritesProfileStore(
+        tmp_path / "profiles", token_factory=lambda: PROFILE_ID,
+    ) as store:
+        store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, original)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Copying Favorites channels must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with (
+            TestClient(app, base_url=ORIGIN) as client,
+            TestClient(app, base_url=ORIGIN) as display,
+            TestClient(app, base_url=ORIGIN) as other,
+        ):
+            _login(client)
+            _login(display, display=True)
+            _login(other)
+            opened = _open_draft(client).json()
+            foreign = _open_draft(other).json()
+            assert node(opened, "Empty Conventional")["can_receive_channel_copy"] is True
+            assert node(opened, "Empty Talkgroups")["can_receive_channel_copy"] is True
+            assert node(opened, "Synthetic Channel")["can_supply_channel_copy"] is True
+            assert node(opened, "Synthetic Dispatch")["can_supply_channel_copy"] is True
+            assert "can_supply_channel_copy" not in node(opened, "Synthetic Talkgroup")
+            assert "can_receive_channel_copy" not in node(opened, "Bound Conventional")
+            assert "can_receive_channel_copy" not in node(opened, "Synthetic Department")
+            assert copy(
+                display, opened, "Empty Conventional", "Synthetic Channel", "Blocked",
+            ).status_code == 403
+            assert _draft_post(
+                client, opened["draft"], "copy-channel",
+                node_id=node(opened, "Empty Conventional")["node_id"],
+                source_node_id=node(foreign, "Synthetic Channel")["node_id"],
+                name="Foreign donor", value=None,
+            ).status_code == 404
+            for destination, donor in (
+                ("Synthetic Department", "Synthetic Channel"),
+                ("Empty Talkgroups", "Synthetic Channel"),
+                ("Empty Talkgroups", "Synthetic Talkgroup"),
+                ("Other Department", "Synthetic Channel"),
+                ("Bound Conventional", "Synthetic Channel"),
+            ):
+                assert copy(client, opened, destination, donor, "Blocked").status_code == 422
+            assert copy(
+                client, opened, "Empty Conventional", "Synthetic Channel", "   ",
+            ).status_code == 422
+            assert copy(
+                client, opened, "Empty Conventional", "Synthetic Channel", "Bad tuning", "1e2",
+            ).status_code == 422
+
+            added = copy(
+                client, opened, "Empty Conventional", "Synthetic Channel", "New Channel",
+                "155.000001",
+            )
+            assert added.status_code == 200
+            first = added.json()
+            assert first["draft"]["revision"] == 1
+            assert first["draft"]["undo_count"] == 1
+            assert node(first, "New Channel")["parent_node_id"] == node(
+                first, "Empty Conventional",
+            )["node_id"]
+            assert node(first, "New Channel")["channel_value"] == "155.000001"
+            assert node(first, "Synthetic Channel")["channel_value"] == "155"
+            first_review = _draft_post(client, first["draft"], "review").json()["review"]
+            assert first_review["blocked"] is False
+            assert first_review["edits"][0]["parents"] == [
+                "Synthetic Favorites", "Synthetic Conventional", "Empty Conventional",
+            ]
+            copy_review = first_review["edits"][0]["channel_copy"]
+            assert copy_review["source_parents"] == [
+                "Synthetic Favorites", "Synthetic Conventional", "Synthetic Department",
+            ]
+            assert copy_review["channel_value"] == "155.000001"
+            assert {"name": "Modulation", "value": "NFM"} in copy_review["inherited"]
+            assert {"name": "Avoid", "value": "Off"} in copy_review["inherited"]
+            assert copy(
+                client, opened, "Empty Talkgroups", "Synthetic Dispatch", "Stale",
+            ).status_code == 409
+            assert _draft_post(
+                client, first["draft"], "copy-channel",
+                node_id=node(first, "Empty Talkgroups")["node_id"],
+                source_node_id=node(opened, "Synthetic Dispatch")["node_id"],
+                name="Stale donor", value=None,
+            ).status_code == 404
+
+            both = copy(
+                client, first, "Empty Talkgroups", "Synthetic Dispatch", "New Talkgroup",
+            ).json()
+            assert node(both, "New Talkgroup")["channel_value"] == "1000"
+            assert node(both, "Synthetic Dispatch")["channel_value"] == "1000"
+            assert _draft_post(
+                client, both["draft"], "save",
+                confirmation_token=first_review["confirmation_token"],
+            ).status_code == 422
+            undone = _draft_post(client, both["draft"], "undo").json()
+            assert not any(item["name"] == "New Talkgroup" for item in undone["nodes"])
+            assert node(undone, "Empty Talkgroups")["can_receive_channel_copy"] is True
+            assert node(undone, "New Channel")["channel_value"] == "155.000001"
+
+            both = copy(
+                client, undone, "Empty Talkgroups", "Synthetic Dispatch", "New Talkgroup", "1002",
+            ).json()
+            mixed = _rename_channel(client, both, "Renamed Original Channel").json()
+            reviewed = _draft_post(client, mixed["draft"], "review").json()["review"]
+            assert [edit["operation"] for edit in reviewed["edits"]] == [
+                "copy-channel", "copy-channel", "rename",
+            ]
+            assert reviewed["edits"][1]["channel_copy"]["channel_value"] == "1002"
+            assert reviewed["edits"][2]["before"] == "Synthetic Channel"
+            assert store.get_profile(PROFILE_ID).snapshot == original
+            saved = _draft_post(
+                client, mixed["draft"], "save", confirmation_token=reviewed["confirmation_token"],
+            )
+            assert saved.status_code == 200 and saved.json()["revision"] == 2
+
+        current = store.get_profile(PROFILE_ID).snapshot
+        c_leaf = next(line for line in lines if line.startswith(b"C-Freq\t"))
+        t_leaf = next(line for line in lines if line.startswith(b"TGID\t"))
+        c_copy = c_leaf.replace(
+            b"Synthetic Channel\tOff\t155000000", b"New Channel\tOff\t155000001",
+        )
+        t_copy = t_leaf.replace(b"Synthetic Dispatch\tOff\t1000", b"New Talkgroup\tOff\t1002")
+        expected = hpd.replace(
+            empty_conventional, empty_conventional + c_copy, 1,
+        ).replace(
+            empty_talkgroups, empty_talkgroups + t_copy, 1,
+        ).replace(b"Synthetic Channel\t", b"Renamed Original Channel\t", 1)
+        assert current.catalog_bytes == catalog
+        assert current.documents[0].content == expected
+        assert store.get_profile(PROFILE_ID, revision=1).snapshot == original
+
+
 def test_operator_opens_exact_path_free_preview_and_navigation(
     profile_store: FavoritesProfileStore,
 ) -> None:

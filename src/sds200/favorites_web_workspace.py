@@ -24,7 +24,12 @@ from .favorites_comparison import (
     FavoritesComparisonChangeKind,
     FavoritesComparisonSource,
 )
-from .favorites_editing import favorites_channel_avoid, favorites_channel_value
+from .favorites_editing import (
+    can_copy_into_favorites_department,
+    favorites_channel_avoid,
+    favorites_channel_copy_settings,
+    favorites_channel_value,
+)
 from .favorites_editor import (
     FavoritesEditorError,
     FavoritesEditorSession,
@@ -35,8 +40,10 @@ from .favorites_editor import (
 from .favorites_file import FavoritesFileParseError
 from .favorites_hierarchy import (
     FavoritesConventionalChannel,
+    FavoritesConventionalDepartment,
     FavoritesHierarchyError,
     FavoritesTrunkChannel,
+    FavoritesTrunkDepartment,
 )
 from .favorites_navigation import (
     FavoritesNavigationKind,
@@ -70,7 +77,7 @@ _NODE_ID = re.compile(r"[A-Za-z0-9_-]{16,128}")
 _TokenFactory = Callable[[], str]
 _Clock = Callable[[], float]
 _ChannelOperation = Literal["channel-value", "channel-avoid"]
-_ProfileOperation = Literal["rename", "duplicate", "delete", _ChannelOperation]
+_ProfileOperation = Literal["rename", "duplicate", "delete", "copy-channel", _ChannelOperation]
 _CHANNEL_KINDS = (
     FavoritesNavigationKind.CONVENTIONAL_CHANNEL,
     FavoritesNavigationKind.TRUNK_CHANNEL,
@@ -188,6 +195,8 @@ class FavoritesWebNode:
     can_delete: bool
     channel_value: str | None = None
     channel_avoid: str | None = None
+    can_supply_channel_copy: bool = False
+    can_receive_channel_copy: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,6 +261,15 @@ class _Workspace:
 
 
 @dataclass(frozen=True, slots=True)
+class FavoritesProfileChannelCopy:
+    """Path-free provenance and settings shown before a copied channel is saved."""
+
+    source_parents: tuple[str, ...]
+    channel_value: str
+    inherited: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class FavoritesProfileEdit:
     """One applied draft edit and the labels used to locate its entry."""
 
@@ -261,6 +279,7 @@ class FavoritesProfileEdit:
     before: str | None
     after: str | None
     entry: str | None = None
+    channel_copy: FavoritesProfileChannelCopy | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -750,6 +769,18 @@ class FavoritesWebWorkspaces:
                     can_delete=not workspace.read_only and node.kind in _CHANNEL_KINDS,
                     channel_value=favorites_channel_value(channel) if channel is not None else None,
                     channel_avoid=favorites_channel_avoid(channel) if channel is not None else None,
+                    can_supply_channel_copy=(
+                        channel is not None and favorites_channel_copy_settings(channel) is not None
+                    ),
+                    can_receive_channel_copy=(
+                        profile_draft
+                        and not node.children
+                        and isinstance(
+                            node.source,
+                            FavoritesConventionalDepartment | FavoritesTrunkDepartment,
+                        )
+                        and can_copy_into_favorites_department(node.source.source.record)
+                    ),
                 ))
             return tuple(nodes)
 
@@ -875,6 +906,54 @@ class FavoritesWebWorkspaces:
                 FavoritesProfileEdit(
                     operation, node.kind, parents, before, after,
                     entry=node.name or "Unnamed",
+                ),
+            )
+
+    def copy_channel(
+        self,
+        owner_secret: bytes,
+        workspace_id: str,
+        *,
+        expected_revision: int,
+        node_id: str,
+        source_node_id: str,
+        name: str,
+        value: str | None,
+    ) -> FavoritesWebWorkspaceSummary:
+        """Copy one exact donor to an empty department in a saved-profile draft."""
+
+        owner = _owner_digest(owner_secret)
+        with self._lock:
+            workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
+            self._before_mutation_locked(workspace)
+            if workspace.source_revision is None:
+                raise FavoritesWebWorkspaceNotFoundError()
+            if workspace.record_count >= self._limits.max_records:
+                raise FavoritesWebWorkspaceLimitError(
+                    "Favorites web workspace record limit was reached."
+                )
+            target = self._node_path_locked(workspace, node_id)
+            source = self._node_path_locked(workspace, source_node_id)
+            source_node = workspace.editor.node(source)
+            target_parents = (
+                *self._profile_edit_parents(workspace, target),
+                workspace.editor.node(target).name or "Unnamed",
+            )
+            source_parents = self._profile_edit_parents(workspace, source)
+            effective_value, settings = workspace.editor.copy_channel_to_empty_department(
+                target, source, name=name, value=value,
+            )
+            return self._after_mutation_locked(
+                workspace,
+                FavoritesProfileEdit(
+                    "copy-channel",
+                    source_node.kind,
+                    target_parents,
+                    source_node.name,
+                    name,
+                    channel_copy=FavoritesProfileChannelCopy(
+                        source_parents, effective_value, settings,
+                    ),
                 ),
             )
 
