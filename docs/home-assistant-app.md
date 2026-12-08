@@ -561,10 +561,10 @@ entities:
 With `palette: theme`, the compact Scanner card follows the active Home
 Assistant theme through the native `ha-card` element. This includes the card's
 background, border, and shadow, plus the theme's title and text styling.
-You can select a theme for just this card with Home Assistant's ordinary
-`theme` option. If you already use [UIX](https://github.com/Lint-Free-Technology/uix),
-its usual card styling can target the native `ha-card` surface. Choosing an
-explicit scanner palette still sets the scanner colors independently.
+Choose the theme in Home Assistant's dashboard or profile settings.
+[UIX's custom card styling](https://github.com/Lint-Free-Technology/uix/blob/master/docs/source/developers/cards.md)
+can target the native `ha-card` surface. An explicit scanner palette sets the
+scanner colors independently.
 
 Use the actual entity IDs created by the SDS200 MQTT Discovery device. The card
 remains deliberately read-only. Milestone 20.12.3 scanner controls are separate
