@@ -55,6 +55,10 @@ def present_favorites_web_node(node: FavoritesWebNode) -> dict[str, object]:
         "child_count": node.child_count,
         **({"channel_value": node.channel_value} if node.channel_value is not None else {}),
         **({"channel_avoid": node.channel_avoid} if node.channel_avoid is not None else {}),
+        **(
+            {"channel_attenuation": node.channel_attenuation}
+            if node.channel_attenuation is not None else {}
+        ),
         **({"can_supply_channel_copy": True} if node.can_supply_channel_copy else {}),
         **({"can_receive_channel_copy": True} if node.can_receive_channel_copy else {}),
         "operations": {

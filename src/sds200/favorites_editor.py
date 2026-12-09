@@ -17,6 +17,7 @@ from .favorites_editing import (
     favorites_channel_copy_settings,
     favorites_channel_value,
     rename_favorites_record,
+    replace_favorites_channel_attenuation,
     replace_favorites_channel_avoid,
     replace_favorites_channel_value,
     select_favorites_record_target,
@@ -463,6 +464,15 @@ class FavoritesEditorSession:
         """Apply a saved Avoid setting and return its reviewed before and after values."""
 
         intended, before, after = replace_favorites_channel_avoid(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
+
+    def set_channel_attenuation(self, path: FavoritesNavigationPath, value: str) -> tuple[str, str]:
+        """Apply saved conventional-channel attenuation and return its reviewed values."""
+
+        intended, before, after = replace_favorites_channel_attenuation(
             self._intended_snapshot, self.target(path), value,
         )
         self._replace_intended(intended)

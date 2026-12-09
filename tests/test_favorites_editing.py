@@ -18,7 +18,12 @@ from sds200 import (
     rename_favorites_record,
     select_favorites_record_target,
 )
-from sds200.favorites_editing import favorites_channel_avoid, replace_favorites_channel_avoid
+from sds200.favorites_editing import (
+    favorites_channel_attenuation,
+    favorites_channel_avoid,
+    replace_favorites_channel_attenuation,
+    replace_favorites_channel_avoid,
+)
 
 _FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "favorites"
 _CATALOG = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
@@ -546,6 +551,46 @@ def test_unrecognized_saved_avoid_value_remains_opaque() -> None:
     assert favorites_channel_avoid(target.record) is None
     with pytest.raises(FavoritesRecordEditError, match="supported Avoid setting"):
         replace_favorites_channel_avoid(original, target, "On")
+    assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize(("before", "after"), [("Off", "On"), ("On", "Off")])
+def test_replace_attenuation_preserves_exact_other_bytes(before: str, after: str) -> None:
+    original_field = b"\tNFM\t\t2\tOff\t2\t"
+    before_field = f"\tNFM\t\t2\t{before}\t2\t".encode("ascii")
+    after_field = f"\tNFM\t\t2\t{after}\t2\t".encode("ascii")
+    hpd = _HPD.replace(original_field, before_field, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+
+    assert favorites_channel_attenuation(target.record) == before
+    intended, saved_before, saved_after = replace_favorites_channel_attenuation(
+        original, target, after,
+    )
+    assert (saved_before, saved_after) == (before, after)
+    assert intended.catalog_bytes == original.catalog_bytes
+    assert intended.documents[0].content == _HPD.replace(original_field, after_field, 1)
+    assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (b"\tNFM\t\t2\tOff\t2\t", b"\tNFM\t\t2\tFutureMode\t2\t"),
+        (b"\tNFM\t\t2\tOff\t2\t", b"\tNFM\t\t2\t\t2\t"),
+        (b"\tNFM\t\t2\tOff\t2\t", b"\tNFM\t\t2\tOff\tFutureField\t2\t"),
+        (b"\tNFM\t\t2\tOff\t2\t", b"\tNFM\t\t2\tOff\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\tC-FreqId=1\t\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\t\tC-GroupId=1\t"),
+    ],
+)
+def test_unsupported_conventional_attenuation_remains_opaque(old: bytes, new: bytes) -> None:
+    hpd = _HPD.replace(old, new, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert favorites_channel_attenuation(target.record) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported attenuation setting"):
+        replace_favorites_channel_attenuation(original, target, "On")
     assert original.documents[0].content == hpd
 
 

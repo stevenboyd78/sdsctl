@@ -43,6 +43,7 @@ from .favorites_web_presentation import (
     present_favorites_web_summary,
 )
 from .favorites_web_workspace import (
+    FavoritesChannelSettingOperation,
     FavoritesWebWorkspaceConflictError,
     FavoritesWebWorkspaceError,
     FavoritesWebWorkspaceLimitError,
@@ -558,7 +559,7 @@ class FavoritesProfilePreviewHTTP:
         async def set_draft_channel_setting(
             workspace_id: str,
             request: Request,
-            operation: Literal["channel-value", "channel-avoid"],
+            operation: FavoritesChannelSettingOperation,
         ) -> JSONResponse:
             owner, revision, node, value = await entry_request(request, field="value")
             assert value is not None
@@ -581,6 +582,12 @@ class FavoritesProfilePreviewHTTP:
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-avoid", include_in_schema=False)
         async def set_draft_channel_avoid(workspace_id: str, request: Request) -> JSONResponse:
             return await set_draft_channel_setting(workspace_id, request, "channel-avoid")
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-attenuation", include_in_schema=False)
+        async def set_draft_channel_attenuation(
+            workspace_id: str, request: Request,
+        ) -> JSONResponse:
+            return await set_draft_channel_setting(workspace_id, request, "channel-attenuation")
 
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/copy-channel", include_in_schema=False)
         async def copy_draft_channel(workspace_id: str, request: Request) -> JSONResponse:

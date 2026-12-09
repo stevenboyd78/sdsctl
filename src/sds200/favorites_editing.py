@@ -106,8 +106,10 @@ class FavoritesRecordTarget:
 # An observed extended TGID shape can shift both Avoid and the tuning value.
 _CHANNEL_AVOID_FIELD_INDEX = 3
 _CHANNEL_VALUE_FIELD_INDEX = 4
+# The v1.08 C-Freq table places Attenuator between FuncTagId and Delay.
+_CHANNEL_ATTENUATION_FIELD_INDEX = 8
 _CHANNEL_FIELD_COUNTS = {"C-Freq": 18, "TGID": 17}
-_CHANNEL_AVOID_VALUES = frozenset({"Off", "On"})
+_CHANNEL_TOGGLE_VALUES = frozenset({"Off", "On"})
 _DECIMAL_CHANNEL_VALUE = re.compile(r"0|[1-9][0-9]{0,9}")
 _FREQUENCY_MHZ = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,6})?")
 _MAX_TALKGROUP_DECIMAL = 2**31 - 1
@@ -566,7 +568,7 @@ def favorites_channel_avoid(record: FavoritesSourceRecord) -> str | None:
     if record.field_count != _CHANNEL_FIELD_COUNTS.get(record.command):
         return None
     value = record.fields[_CHANNEL_AVOID_FIELD_INDEX]
-    return value if value in _CHANNEL_AVOID_VALUES else None
+    return value if value in _CHANNEL_TOGGLE_VALUES else None
 
 
 def replace_favorites_channel_avoid(
@@ -579,10 +581,43 @@ def replace_favorites_channel_avoid(
     before = favorites_channel_avoid(target.record)
     if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
         raise FavoritesRecordEditError("This channel does not have a supported Avoid setting.")
-    if value not in _CHANNEL_AVOID_VALUES or value == before:
+    if value not in _CHANNEL_TOGGLE_VALUES or value == before:
         raise FavoritesRecordEditError("Choose a different Avoid setting.")
     intended = _replace_favorites_record_field(
         snapshot, target, _CHANNEL_AVOID_FIELD_INDEX, value,
+    )
+    return intended, before, value
+
+
+def favorites_channel_attenuation(record: FavoritesSourceRecord) -> str | None:
+    """Return saved attenuation for a standard, positionally owned C-Freq row."""
+
+    if (
+        record.command != "C-Freq"
+        or record.field_count != _CHANNEL_FIELD_COUNTS["C-Freq"]
+        or record.fields[:2] != ("", "")
+    ):
+        return None
+    value = record.fields[_CHANNEL_ATTENUATION_FIELD_INDEX]
+    return value if value in _CHANNEL_TOGGLE_VALUES else None
+
+
+def replace_favorites_channel_attenuation(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Apply one saved attenuator setting while preserving all other source bytes."""
+
+    before = favorites_channel_attenuation(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError(
+            "This channel does not have a supported attenuation setting."
+        )
+    if type(value) is not str or value not in _CHANNEL_TOGGLE_VALUES or value == before:
+        raise FavoritesRecordEditError("Choose a different attenuation setting.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_ATTENUATION_FIELD_INDEX, value,
     )
     return intended, before, value
 

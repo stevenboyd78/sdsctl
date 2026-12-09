@@ -780,6 +780,99 @@ def test_draft_saves_documented_channel_avoid_settings_with_exact_review(
     assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 
+def test_draft_reviews_and_exports_exact_channel_attenuation(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Draft attenuation edits must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    conventional = "Synthetic Channel"
+    trunked = "Synthetic Dispatch"
+
+    def node(payload: dict, name: str) -> dict:
+        return next(item for item in payload["nodes"] if item["name"] == name)
+
+    def change(
+        owner: TestClient, payload: dict, name: str, value: object,
+        operation: str = "channel-attenuation",
+    ):
+        return _draft_post(
+            owner, payload["draft"], operation, node_id=node(payload, name)["node_id"],
+            value=value,
+        )
+
+    expected_hpd = original.snapshot.documents[0].content.replace(
+        b"\tNFM\t\t2\tOff\t2\t", b"\tNFM\t\t2\tOn\t2\t", 1,
+    )
+    with (
+        TestClient(app, base_url=ORIGIN) as client,
+        TestClient(app, base_url=ORIGIN) as display,
+    ):
+        _login(client)
+        _login(display, display=True)
+        initial = _open_draft(client).json()
+        assert node(initial, conventional)["channel_attenuation"] == "Off"
+        assert all(
+            "channel_attenuation" not in item
+            for item in initial["nodes"] if item["name"] != conventional
+        )
+        assert change(display, initial, conventional, "On").status_code == 403
+        assert change(client, initial, trunked, "On").status_code == 422
+        assert change(client, initial, "Synthetic Department", "On").status_code == 422
+        for invalid in ("Off", "on", "On\t", "Auto", True):
+            assert change(client, initial, conventional, invalid).status_code == 422
+
+        first = change(client, initial, conventional, "On").json()
+        assert node(first, conventional)["channel_attenuation"] == "On"
+        assert node(first, conventional)["channel_avoid"] == "Off"
+        assert change(client, initial, conventional, "On").status_code == 409
+        mixed = change(client, first, conventional, "On", "channel-avoid").json()
+        assert node(mixed, conventional)["channel_attenuation"] == "On"
+        assert node(mixed, conventional)["channel_avoid"] == "On"
+        initial_review = _draft_post(client, mixed["draft"], "review").json()["review"]
+        assert [edit["operation"] for edit in initial_review["edits"]] == [
+            "channel-attenuation", "channel-avoid",
+        ]
+
+        restored = _draft_post(client, mixed["draft"], "undo").json()
+        assert node(restored, conventional)["channel_avoid"] == "Off"
+        assert node(restored, conventional)["channel_attenuation"] == "On"
+        assert _draft_post(
+            client, restored["draft"], "save",
+            confirmation_token=initial_review["confirmation_token"],
+        ).status_code == 422
+        reviewed = _draft_post(client, restored["draft"], "review").json()["review"]
+        assert reviewed["edits"] == [{
+            "operation": "channel-attenuation",
+            "kind": "conventional_channel",
+            "parents": ["Synthetic Favorites", "Synthetic Conventional", "Synthetic Department"],
+            "entry": conventional,
+            "before": "Off",
+            "after": "On",
+        }]
+        assert profile_store.get_profile(PROFILE_ID) == original
+        assert _draft_post(
+            client, restored["draft"], "save", confirmation_token=reviewed["confirmation_token"],
+        ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+        for revision, hpd in ((1, original.snapshot.documents[0].content), (2, expected_hpd)):
+            response = client.post(
+                _EXPORT_PATH, headers=_CREATION_HEADERS,
+                json={"profile_id": PROFILE_ID, "profile_revision": revision},
+            )
+            assert response.status_code == 200
+            assert response.headers["content-type"] == "application/zip"
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                assert archive.read("favorites_lists/f_list.cfg") == original.snapshot.catalog_bytes
+                assert archive.read("favorites_lists/f_000001.hpd") == hpd
+
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == original
+    assert profile_store.get_profile(PROFILE_ID).snapshot.documents[0].content == expected_hpd
+
+
 def test_draft_copies_channels_into_empty_same_system_departments(tmp_path: Path) -> None:
     catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
     lines = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes().splitlines(keepends=True)
@@ -1058,7 +1151,10 @@ def test_history_previews_preserve_the_requested_revision_and_stay_read_only(
         assert "Synthetic Channel" in {node["name"] for node in nodes}
         assert "Current Dispatch" not in {node["name"] for node in nodes}
         assert not any(any(node["operations"].values()) for node in nodes)
-        assert all("channel_value" not in node and "channel_avoid" not in node for node in nodes)
+        assert all(
+            {"channel_value", "channel_avoid", "channel_attenuation"}.isdisjoint(node)
+            for node in nodes
+        )
         assert _open_draft(client).status_code == 409
         assert _open(client, revision=2).status_code == 201
         assert response.headers["cache-control"] == "no-store"

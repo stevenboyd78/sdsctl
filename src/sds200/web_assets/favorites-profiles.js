@@ -14,12 +14,17 @@
   const MAX_NODES = 100000;
   const CHANNEL_KINDS = new Set(["conventional_channel", "trunk_channel"]);
   const DEPARTMENT_KINDS = new Set(["conventional_department", "trunk_department"]);
+  const CHANNEL_TOGGLE_FIELDS = Object.freeze({
+    "channel-avoid": "channel_avoid",
+    "channel-attenuation": "channel_attenuation",
+  });
   const DRAFT_OPERATIONS = Object.freeze({
     rename: {verb: "Rename", apply: "Apply rename", fields: ["Before", "After"]},
     duplicate: {verb: "Duplicate", apply: "Add copy to draft", fields: ["Original", "Copy"]},
     "copy-channel": {verb: "Copy channel", apply: "Copy to draft", fields: ["Source", "New name"]},
     "channel-value": {apply: "Apply change", fields: ["Before", "After"]},
     "channel-avoid": {verb: "Change Avoid", apply: "Apply change", fields: ["Before", "After"]},
+    "channel-attenuation": {verb: "Change attenuation", apply: "Apply change", fields: ["Before", "After"]},
     delete: {verb: "Remove", apply: "Remove from draft", fields: ["Removed channel"]},
   });
   const PROFILE_KEYS = Object.freeze([
@@ -61,7 +66,8 @@
     "parent_node_id",
   ]);
   const DRAFT_NODE_KEYS = Object.freeze([
-    "can_receive_channel_copy", "can_supply_channel_copy", "channel_avoid", "channel_value",
+    "can_receive_channel_copy", "can_supply_channel_copy",
+    "channel_attenuation", "channel_avoid", "channel_value",
   ]);
   const COMPATIBILITY = new Set(["sds100", "sds200", "shared"]);
   const NODE_KINDS = new Set([
@@ -116,7 +122,8 @@
     "entry-form", "edit-entry", "entry-name", "cancel-entry", "entry-operation",
     "entry-operation-field", "entry-name-field", "entry-apply", "review-state", "review-summary",
     "channel-value", "channel-value-field", "channel-value-label", "channel-value-help",
-    "channel-avoid", "channel-avoid-field", "copy-source", "copy-source-field",
+    "channel-avoid", "channel-avoid-field", "channel-attenuation", "channel-attenuation-field",
+    "copy-source", "copy-source-field",
     "review-help", "review-draft", "save-draft", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
   let activeProfile = null;
@@ -229,13 +236,21 @@
         && typeof field.name === "string" && typeof field.value === "string");
   }
 
-  function validChannelAvoid(value) {
+  function validChannelToggle(value) {
     return value === "Off" || value === "On";
+  }
+
+  function resetChannelToggles(node) {
+    for (const [operation, field] of Object.entries(CHANNEL_TOGGLE_FIELDS)) {
+      edit[operation].value = node?.[field] ?? "Off";
+    }
   }
 
   function operationAllowed(node, operation) {
     if (operation === "channel-value") return node?.channel_value !== undefined;
-    if (operation === "channel-avoid") return node?.channel_avoid !== undefined;
+    if (Object.hasOwn(CHANNEL_TOGGLE_FIELDS, operation)) {
+      return node?.[CHANNEL_TOGGLE_FIELDS[operation]] !== undefined;
+    }
     if (operation === "copy-channel") {
       return node?.can_receive_channel_copy === true && edit["copy-source"].options.length > 1;
     }
@@ -257,7 +272,9 @@
             || value.channel_value === undefined || value.channel_avoid === undefined))
         || (value.channel_value !== undefined && !validChannelValue(value.kind, value.channel_value))
         || (value.channel_avoid !== undefined
-          && (!CHANNEL_KINDS.has(value.kind) || !validChannelAvoid(value.channel_avoid)))
+          && (!CHANNEL_KINDS.has(value.kind) || !validChannelToggle(value.channel_avoid)))
+        || (value.channel_attenuation !== undefined
+          && (value.kind !== "conventional_channel" || !validChannelToggle(value.channel_attenuation)))
         || !opaqueIdentifier(value.node_id)
         || (value.parent_node_id !== null && !opaqueIdentifier(value.parent_node_id))
         || !NODE_KINDS.has(value.kind)
@@ -405,7 +422,7 @@
           }
           edit["copy-source"].replaceChildren(options);
           edit["channel-value"].value = node.channel_value ?? "";
-          edit["channel-avoid"].value = node.channel_avoid ?? "Off";
+          resetChannelToggles(node);
           syncDraftControls();
           if (copying) {
             edit["copy-source"].focus();
@@ -875,7 +892,8 @@
     edit["entry-operation-field"].hidden = !entryOperations;
     operation.disabled = draftBusy || !entryOperations;
     for (const option of operation.options) {
-      const optional = ["channel-value", "channel-avoid", "copy-channel"].includes(option.value);
+      const optional = ["channel-value", "copy-channel"].includes(option.value)
+        || Object.hasOwn(CHANNEL_TOGGLE_FIELDS, option.value);
       if (optional) option.hidden = !operationAllowed(entryNode, option.value);
       option.disabled = entryNode !== null && !operationAllowed(entryNode, option.value);
       if (option.value === "channel-value") {
@@ -884,7 +902,7 @@
       }
     }
     const tuning = operation.value === "channel-value";
-    const avoiding = operation.value === "channel-avoid";
+    const toggleField = CHANNEL_TOGGLE_FIELDS[operation.value];
     const copying = operation.value === "copy-channel";
     const naming = operation.value === "rename" || operation.value === "duplicate" || copying;
     const frequency = entryNode?.kind === "conventional_channel"
@@ -899,8 +917,11 @@
     channelValue.disabled = draftBusy || (!tuning && !copying);
     channelValue.required = tuning;
     channelValue.placeholder = copying ? source?.channel_value ?? "" : "";
-    edit["channel-avoid-field"].hidden = !avoiding;
-    edit["channel-avoid"].disabled = draftBusy || !avoiding;
+    for (const toggleOperation of Object.keys(CHANNEL_TOGGLE_FIELDS)) {
+      const selected = operation.value === toggleOperation;
+      edit[`${toggleOperation}-field`].hidden = !selected;
+      edit[toggleOperation].disabled = draftBusy || !selected;
+    }
     channelValue.inputMode = frequency ? "decimal" : "numeric";
     channelValue.pattern = frequency ? "[0-9]{1,4}(\\.[0-9]{1,6})?" : "(0|[1-9][0-9]{0,9})";
     text(edit["channel-value-label"], frequency ? "Frequency (MHz)" : "Talkgroup ID");
@@ -910,7 +931,7 @@
       ? `${formatHelp} Leave blank to keep the source value.` : formatHelp);
     edit["entry-apply"].textContent = DRAFT_OPERATIONS[operation.value].apply;
     edit["entry-apply"].disabled = draftBusy
-      || (avoiding && edit["channel-avoid"].value === entryNode?.channel_avoid)
+      || (toggleField !== undefined && edit[operation.value].value === entryNode?.[toggleField])
       || (copying && source === undefined);
     edit["review-draft"].hidden = !hasDraft || review?.confirmation_token != null;
     edit["review-draft"].disabled = draftBusy || draftUncertain || !draft?.dirty
@@ -1156,9 +1177,10 @@
               || (typeof change.entry === "string" && change.entry.length <= 1024
                 && validChannelValue(change.kind, change.before)
                 && validChannelValue(change.kind, change.after)))
-            && (change.operation !== "channel-avoid"
+            && (!Object.hasOwn(CHANNEL_TOGGLE_FIELDS, change.operation)
               || (typeof change.entry === "string" && change.entry.length <= 1024
-                && validChannelAvoid(change.before) && validChannelAvoid(change.after)))
+                && (change.operation !== "channel-attenuation" || change.kind === "conventional_channel")
+                && validChannelToggle(change.before) && validChannelToggle(change.after)))
             && (change.operation === "copy-channel"
               ? validChannelCopy(change.kind, change.channel_copy) : change.channel_copy === undefined))
           || typeof result.blocked !== "boolean"
@@ -1191,10 +1213,12 @@
       const operation = edit["entry-operation"].value;
       edit["entry-name"].value = operation === "rename" ? entryNode?.name ?? "" : "";
       edit["channel-value"].value = entryNode?.channel_value ?? "";
-      edit["channel-avoid"].value = entryNode?.channel_avoid ?? "Off";
+      resetChannelToggles(entryNode);
       syncDraftControls();
     });
-    edit["channel-avoid"].addEventListener("change", syncDraftControls);
+    for (const operation of Object.keys(CHANNEL_TOGGLE_FIELDS)) {
+      edit[operation].addEventListener("change", syncDraftControls);
+    }
     edit["copy-source"].addEventListener("change", syncDraftControls);
     edit["entry-form"].addEventListener("submit", (event) => {
       event.preventDefault();
@@ -1219,8 +1243,8 @@
           body.source_node_id = source.node_id;
           body.name = edit["entry-name"].value;
         }
-      } else if (operation === "channel-avoid") {
-        body.value = edit["channel-avoid"].value;
+      } else if (Object.hasOwn(CHANNEL_TOGGLE_FIELDS, operation)) {
+        body.value = edit[operation].value;
       } else if (operation !== "delete") {
         body.name = edit["entry-name"].value;
       }

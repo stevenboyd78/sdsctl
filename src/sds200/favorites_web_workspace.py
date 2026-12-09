@@ -26,6 +26,7 @@ from .favorites_comparison import (
 )
 from .favorites_editing import (
     can_copy_into_favorites_department,
+    favorites_channel_attenuation,
     favorites_channel_avoid,
     favorites_channel_copy_settings,
     favorites_channel_value,
@@ -76,8 +77,10 @@ _WORKSPACE_ID = re.compile(r"[A-Za-z0-9_-]{24,128}")
 _NODE_ID = re.compile(r"[A-Za-z0-9_-]{16,128}")
 _TokenFactory = Callable[[], str]
 _Clock = Callable[[], float]
-_ChannelOperation = Literal["channel-value", "channel-avoid"]
-_ProfileOperation = Literal["rename", "duplicate", "delete", "copy-channel", _ChannelOperation]
+FavoritesChannelSettingOperation = Literal["channel-value", "channel-avoid", "channel-attenuation"]
+_ProfileOperation = Literal[
+    "rename", "duplicate", "delete", "copy-channel", FavoritesChannelSettingOperation,
+]
 _CHANNEL_KINDS = (
     FavoritesNavigationKind.CONVENTIONAL_CHANNEL,
     FavoritesNavigationKind.TRUNK_CHANNEL,
@@ -197,6 +200,7 @@ class FavoritesWebNode:
     channel_avoid: str | None = None
     can_supply_channel_copy: bool = False
     can_receive_channel_copy: bool = False
+    channel_attenuation: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -769,6 +773,9 @@ class FavoritesWebWorkspaces:
                     can_delete=not workspace.read_only and node.kind in _CHANNEL_KINDS,
                     channel_value=favorites_channel_value(channel) if channel is not None else None,
                     channel_avoid=favorites_channel_avoid(channel) if channel is not None else None,
+                    channel_attenuation=(
+                        favorites_channel_attenuation(channel) if channel is not None else None
+                    ),
                     can_supply_channel_copy=(
                         channel is not None and favorites_channel_copy_settings(channel) is not None
                     ),
@@ -881,7 +888,7 @@ class FavoritesWebWorkspaces:
         *,
         expected_revision: int,
         node_id: str,
-        operation: _ChannelOperation,
+        operation: FavoritesChannelSettingOperation,
         value: str,
     ) -> FavoritesWebWorkspaceSummary:
         """Apply one supported channel setting to an exact saved-profile draft."""
@@ -895,12 +902,12 @@ class FavoritesWebWorkspaces:
             path = self._node_path_locked(workspace, node_id)
             node = workspace.editor.node(path)
             parents = self._profile_edit_parents(workspace, path)
-            setter = (
-                workspace.editor.set_channel_avoid
-                if operation == "channel-avoid"
-                else workspace.editor.set_channel_value
-            )
-            before, after = setter(path, value)
+            setters = {
+                "channel-value": workspace.editor.set_channel_value,
+                "channel-avoid": workspace.editor.set_channel_avoid,
+                "channel-attenuation": workspace.editor.set_channel_attenuation,
+            }
+            before, after = setters[operation](path, value)
             return self._after_mutation_locked(
                 workspace,
                 FavoritesProfileEdit(

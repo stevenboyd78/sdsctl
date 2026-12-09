@@ -129,13 +129,17 @@ previews through its shared admission context.
    duplicate it with a new name, or remove it from the draft. For supported
    records, choose **Change frequency** to enter MHz with up to six decimal
    places, **Change talkgroup ID** to enter a plain decimal ID, or
-   **Change Avoid** to set the saved channel to **On** or **Off**. Other
-   hierarchy entries offer **Rename**. Names must contain 1–64 printable
+   **Change Avoid** to set the saved channel to **On** or **Off**. Choose
+   **Change attenuation** to switch the saved attenuator on a supported
+   conventional channel. Other hierarchy entries offer **Rename**.
+   Names must contain 1–64 printable
    ASCII characters. The editor offers tuning changes only for the documented
    conventional channel and plain decimal talkgroup record shapes. It keeps
    all other fields and source bytes in the saved profile. Avoid editing
    applies to the documented conventional and trunked channel shapes with
-   an existing On or Off setting. It changes the saved profile revision.
+   an existing On or Off setting. Attenuation editing applies to standard
+   conventional rows with blank ID fields and an existing On or Off setting.
+   These changes create a saved profile revision after review.
    See the C-Freq and TGID record tables in the
    [Uniden SDS100/200 File Specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS200FirmwareUpdate/SDSx00_File_Specification_V1_08.pdf#page=17).
    To populate an empty department, choose **Edit** and **Copy channel here**
