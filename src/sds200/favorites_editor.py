@@ -20,6 +20,7 @@ from .favorites_editing import (
     replace_favorites_channel_attenuation,
     replace_favorites_channel_avoid,
     replace_favorites_channel_delay,
+    replace_favorites_channel_priority,
     replace_favorites_channel_value,
     select_favorites_record_target,
 )
@@ -483,6 +484,15 @@ class FavoritesEditorSession:
         """Apply saved conventional-channel delay and return its reviewed values."""
 
         intended, before, after = replace_favorites_channel_delay(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
+
+    def set_channel_priority(self, path: FavoritesNavigationPath, value: str) -> tuple[str, str]:
+        """Apply a saved Priority flag and return its reviewed values."""
+
+        intended, before, after = replace_favorites_channel_priority(
             self._intended_snapshot, self.target(path), value,
         )
         self._replace_intended(intended)

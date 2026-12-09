@@ -176,6 +176,7 @@
               <option value="channel-avoid" hidden>Change Avoid</option>
               <option value="channel-attenuation" hidden>Change attenuation</option>
               <option value="channel-delay" hidden>Change delay</option>
+              <option value="channel-priority" hidden>Change Priority</option>
               <option value="delete">Remove channel</option>
             </select>
           </div>
@@ -231,6 +232,13 @@
             </select>
             <p id="favorites-channel-delay-help">Negative values resume scanning after that many seconds,
               even if the transmission continues.</p>
+          </div>
+          <div id="favorites-channel-priority-field" hidden>
+            <label for="favorites-channel-priority">Channel Priority in saved profile</label>
+            <select id="favorites-channel-priority" disabled>
+              <option value="Off">Off</option>
+              <option value="On">On</option>
+            </select>
           </div>
           <button id="favorites-entry-apply" type="submit">Apply rename</button>
           <button id="favorites-cancel-entry" type="button">Cancel edit</button>

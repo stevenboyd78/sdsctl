@@ -136,7 +136,9 @@ previews through its shared admission context.
    scanning to resume after that many seconds, even during a transmission.
    See the channel settings in the
    [Easier to Read SDS100/200 Digital Scanner Manual](https://new.marksscanners.com/SDS/100_200.shtml).
-   Other hierarchy entries offer **Rename**.
+   Choose **Change Priority** to set the saved channel priority to **On** or
+   **Off** on a supported conventional or trunked channel. Other hierarchy
+   entries offer **Rename**.
    Names must contain 1–64 printable
    ASCII characters. The editor offers tuning changes only for the documented
    conventional channel and plain decimal talkgroup record shapes. It keeps
@@ -145,8 +147,9 @@ previews through its shared admission context.
    an existing On or Off setting. Attenuation editing applies to standard
    conventional rows with blank ID fields and an existing On or Off setting.
    Delay editing applies to those standard conventional row shapes when the
-   saved delay is one of the documented values. These changes create a saved
-   profile revision after review.
+   saved delay is one of the documented values. Priority editing applies to
+   standard rows with blank ID fields and an existing On or Off priority flag.
+   These edits create a saved profile revision after review.
    See the C-Freq and TGID record tables in the
    [Uniden SDS100/200 File Specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS200FirmwareUpdate/SDSx00_File_Specification_V1_08.pdf#page=17).
    To populate an empty department, choose **Edit** and **Copy channel here**

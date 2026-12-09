@@ -952,6 +952,90 @@ def test_draft_reviews_and_exports_canonical_channel_delay(
 
 
 
+def test_draft_reviews_and_exports_exact_channel_priority(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Draft Priority edits must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    conventional, trunked = "Synthetic Channel", "Synthetic Dispatch"
+
+    def edit(client: TestClient, state: dict, name: str, value: object):
+        node_id = next(node["node_id"] for node in state["nodes"] if node["name"] == name)
+        return _draft_post(client, state["draft"], "channel-priority", node_id=node_id, value=value)
+
+    def priority(state: dict) -> dict[str, str]:
+        return {
+            node["name"]: node["channel_priority"]
+            for node in state["nodes"] if "channel_priority" in node
+        }
+
+    with (
+        TestClient(app, base_url=ORIGIN) as client,
+        TestClient(app, base_url=ORIGIN) as display,
+    ):
+        _login(client)
+        _login(display, display=True)
+        initial = _open_draft(client).json()
+        assert priority(initial) == {conventional: "Off", trunked: "Off"}
+        assert edit(display, initial, conventional, "On").status_code == 403
+        assert edit(client, initial, "Synthetic Talkgroup", "On").status_code == 422
+        for invalid in ("Off", "on", "On ", "1", "Auto", True):
+            assert edit(client, initial, conventional, invalid).status_code == 422
+
+        first = edit(client, initial, conventional, "On").json()
+        assert priority(first) == {conventional: "On", trunked: "Off"}
+        assert edit(client, initial, trunked, "On").status_code == 409
+        both = edit(client, first, trunked, "On").json()
+        temporary = edit(client, both, conventional, "Off").json()
+        undone = _draft_post(client, temporary["draft"], "undo").json()
+        assert priority(undone) == {conventional: "On", trunked: "On"}
+
+        review = _draft_post(client, undone["draft"], "review").json()["review"]
+        assert review["edits"] == [
+            {
+                "operation": "channel-priority",
+                "kind": kind,
+                "parents": ["Synthetic Favorites", system, department],
+                "entry": name,
+                "before": "Off",
+                "after": "On",
+            }
+            for kind, system, department, name in (
+                ("conventional_channel", "Synthetic Conventional", "Synthetic Department",
+                 conventional),
+                ("trunk_channel", "Synthetic P25", "Synthetic Talkgroups", trunked),
+            )
+        ]
+        assert profile_store.get_profile(PROFILE_ID) == original
+        assert _draft_post(
+            client, undone["draft"], "save", confirmation_token=review["confirmation_token"],
+        ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+
+        source_hpd = original.snapshot.documents[0].content
+        for name, old_tail, new_tail in (
+            (b"Synthetic Channel", b"\tOff\tOn\tOff\tOff\r\n", b"\tOff\tOn\tOff\tOn\r\n"),
+            (b"Synthetic Dispatch", b"\tOn\tOff\tOff\tAny\r\n", b"\tOn\tOff\tOn\tAny\r\n"),
+        ):
+            row = next(row for row in source_hpd.splitlines(keepends=True) if name in row)
+            assert row.endswith(old_tail)
+            source_hpd = source_hpd.replace(row, row.removesuffix(old_tail) + new_tail, 1)
+        response = client.post(
+            _EXPORT_PATH, headers=_CREATION_HEADERS,
+            json={"profile_id": PROFILE_ID, "profile_revision": 2},
+        )
+        assert response.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            assert archive.read("favorites_lists/f_list.cfg") == original.snapshot.catalog_bytes
+            assert archive.read("favorites_lists/f_000001.hpd") == source_hpd
+
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == original
+
+
 def test_draft_copies_channels_into_empty_same_system_departments(tmp_path: Path) -> None:
     catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
     lines = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes().splitlines(keepends=True)
@@ -1230,7 +1314,10 @@ def test_history_previews_preserve_the_requested_revision_and_stay_read_only(
         assert "Synthetic Channel" in {node["name"] for node in nodes}
         assert "Current Dispatch" not in {node["name"] for node in nodes}
         assert not any(any(node["operations"].values()) for node in nodes)
-        editable_fields = {"channel_value", "channel_avoid", "channel_attenuation", "channel_delay"}
+        editable_fields = {
+            "channel_value", "channel_avoid", "channel_attenuation", "channel_delay",
+            "channel_priority",
+        }
         assert all(editable_fields.isdisjoint(node) for node in nodes)
         assert _open_draft(client).status_code == 409
         assert _open(client, revision=2).status_code == 201

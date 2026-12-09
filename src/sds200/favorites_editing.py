@@ -113,6 +113,10 @@ _CONVENTIONAL_CHANNEL_DELAY_VALUES = frozenset(
     {"-10", "-5", "0", "1", "2", "3", "4", "5", "10", "30"},
 )
 _CHANNEL_FIELD_COUNTS = {"C-Freq": 18, "TGID": 17}
+# Priority follows Number tag in both rows and precedes TDMA Slot in TGID.
+_CHANNEL_PRIORITY_FIELD_INDICES = {"C-Freq": 16, "TGID": 14}
+_CHANNEL_NUMBER_TAG = re.compile(r"Off|[0-9]{1,3}")
+_TGID_TDMA_SLOTS = frozenset({"1", "2", "Any"})
 _CHANNEL_TOGGLE_VALUES = frozenset({"Off", "On"})
 _DECIMAL_CHANNEL_VALUE = re.compile(r"0|[1-9][0-9]{0,9}")
 _FREQUENCY_MHZ = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,6})?")
@@ -674,6 +678,39 @@ def favorites_channel_value(record: FavoritesSourceRecord) -> str | None:
     if hertz == 0:
         return None
     return _format_frequency_mhz(hertz)
+
+
+def favorites_channel_priority(record: FavoritesSourceRecord) -> str | None:
+    """Return saved Priority for one unbound, standard channel row."""
+
+    field_index = _CHANNEL_PRIORITY_FIELD_INDICES.get(record.command)
+    if field_index is None or favorites_channel_value(record) is None:
+        return None
+    fields = record.fields
+    if fields[:2] != ("", "") or _CHANNEL_NUMBER_TAG.fullmatch(fields[field_index - 1]) is None:
+        return None
+    if record.command == "TGID" and fields[-1] not in _TGID_TDMA_SLOTS:
+        return None
+    value = fields[field_index]
+    return value if value in _CHANNEL_TOGGLE_VALUES else None
+
+
+def replace_favorites_channel_priority(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace only the Priority flag of the exact saved channel record."""
+
+    before = favorites_channel_priority(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported Priority setting.")
+    if type(value) is not str or value not in _CHANNEL_TOGGLE_VALUES or value == before:
+        raise FavoritesRecordEditError("Choose a different Priority setting.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_PRIORITY_FIELD_INDICES[target.record.command], value,
+    )
+    return intended, before, value
 
 
 def can_copy_into_favorites_department(record: FavoritesSourceRecord) -> bool:

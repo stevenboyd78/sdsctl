@@ -19,6 +19,7 @@
     "channel-avoid": "channel_avoid",
     "channel-attenuation": "channel_attenuation",
     "channel-delay": "channel_delay",
+    "channel-priority": "channel_priority",
   });
   const DRAFT_OPERATIONS = Object.freeze({
     rename: {verb: "Rename", apply: "Apply rename", fields: ["Before", "After"]},
@@ -28,6 +29,7 @@
     "channel-avoid": {verb: "Change Avoid", apply: "Apply change", fields: ["Before", "After"]},
     "channel-attenuation": {verb: "Change attenuation", apply: "Apply change", fields: ["Before", "After"]},
     "channel-delay": {verb: "Change delay", apply: "Apply change", fields: ["Before", "After"]},
+    "channel-priority": {verb: "Change Priority", apply: "Apply change", fields: ["Before", "After"]},
     delete: {verb: "Remove", apply: "Remove from draft", fields: ["Removed channel"]},
   });
   const PROFILE_KEYS = Object.freeze([
@@ -70,7 +72,7 @@
   ]);
   const DRAFT_NODE_KEYS = Object.freeze([
     "can_receive_channel_copy", "can_supply_channel_copy",
-    "channel_attenuation", "channel_avoid", "channel_delay", "channel_value",
+    "channel_attenuation", "channel_avoid", "channel_delay", "channel_priority", "channel_value",
   ]);
   const COMPATIBILITY = new Set(["sds100", "sds200", "shared"]);
   const NODE_KINDS = new Set([
@@ -126,7 +128,8 @@
     "entry-operation-field", "entry-name-field", "entry-apply", "review-state", "review-summary",
     "channel-value", "channel-value-field", "channel-value-label", "channel-value-help",
     "channel-avoid", "channel-avoid-field", "channel-attenuation", "channel-attenuation-field",
-    "channel-delay", "channel-delay-field", "copy-source", "copy-source-field",
+    "channel-delay", "channel-delay-field", "channel-priority", "channel-priority-field",
+    "copy-source", "copy-source-field",
     "review-help", "review-draft", "save-draft", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
   let activeProfile = null;
