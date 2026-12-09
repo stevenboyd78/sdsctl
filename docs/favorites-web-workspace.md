@@ -130,8 +130,13 @@ previews through its shared admission context.
    records, choose **Change frequency** to enter MHz with up to six decimal
    places, **Change talkgroup ID** to enter a plain decimal ID, or
    **Change Avoid** to set the saved channel to **On** or **Off**. Choose
-   **Change attenuation** to switch the saved attenuator on a supported
-   conventional channel. Other hierarchy entries offer **Rename**.
+   **Change attenuation** to switch the saved attenuator or **Change delay**
+   to select the saved scan delay in seconds on a supported conventional
+   channel. Zero adds no wait after a transmission. Negative values force
+   scanning to resume after that many seconds, even during a transmission.
+   See the channel settings in the
+   [Easier to Read SDS100/200 Digital Scanner Manual](https://new.marksscanners.com/SDS/100_200.shtml).
+   Other hierarchy entries offer **Rename**.
    Names must contain 1–64 printable
    ASCII characters. The editor offers tuning changes only for the documented
    conventional channel and plain decimal talkgroup record shapes. It keeps
@@ -139,7 +144,9 @@ previews through its shared admission context.
    applies to the documented conventional and trunked channel shapes with
    an existing On or Off setting. Attenuation editing applies to standard
    conventional rows with blank ID fields and an existing On or Off setting.
-   These changes create a saved profile revision after review.
+   Delay editing applies to those standard conventional row shapes when the
+   saved delay is one of the documented values. These changes create a saved
+   profile revision after review.
    See the C-Freq and TGID record tables in the
    [Uniden SDS100/200 File Specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS200FirmwareUpdate/SDSx00_File_Specification_V1_08.pdf#page=17).
    To populate an empty department, choose **Edit** and **Copy channel here**

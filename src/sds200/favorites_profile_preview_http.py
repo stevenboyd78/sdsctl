@@ -589,6 +589,10 @@ class FavoritesProfilePreviewHTTP:
         ) -> JSONResponse:
             return await set_draft_channel_setting(workspace_id, request, "channel-attenuation")
 
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-delay", include_in_schema=False)
+        async def set_draft_channel_delay(workspace_id: str, request: Request) -> JSONResponse:
+            return await set_draft_channel_setting(workspace_id, request, "channel-delay")
+
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/copy-channel", include_in_schema=False)
         async def copy_draft_channel(workspace_id: str, request: Request) -> JSONResponse:
             owner = draft_owner(request)

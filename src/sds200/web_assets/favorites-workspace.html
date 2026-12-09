@@ -175,6 +175,7 @@
               <option value="channel-value" hidden>Change channel value</option>
               <option value="channel-avoid" hidden>Change Avoid</option>
               <option value="channel-attenuation" hidden>Change attenuation</option>
+              <option value="channel-delay" hidden>Change delay</option>
               <option value="delete">Remove channel</option>
             </select>
           </div>
@@ -213,6 +214,23 @@
               <option value="Off">Off</option>
               <option value="On">On</option>
             </select>
+          </div>
+          <div id="favorites-channel-delay-field" hidden>
+            <label for="favorites-channel-delay">Delay in saved profile (seconds)</label>
+            <select id="favorites-channel-delay" aria-describedby="favorites-channel-delay-help" disabled>
+              <option value="-10">−10 seconds (forced resume)</option>
+              <option value="-5">−5 seconds (forced resume)</option>
+              <option value="0">0 seconds</option>
+              <option value="1">1 second</option>
+              <option value="2">2 seconds</option>
+              <option value="3">3 seconds</option>
+              <option value="4">4 seconds</option>
+              <option value="5">5 seconds</option>
+              <option value="10">10 seconds</option>
+              <option value="30">30 seconds</option>
+            </select>
+            <p id="favorites-channel-delay-help">Negative values resume scanning after that many seconds,
+              even if the transmission continues.</p>
           </div>
           <button id="favorites-entry-apply" type="submit">Apply rename</button>
           <button id="favorites-cancel-entry" type="button">Cancel edit</button>

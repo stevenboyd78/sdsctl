@@ -59,6 +59,7 @@ def present_favorites_web_node(node: FavoritesWebNode) -> dict[str, object]:
             {"channel_attenuation": node.channel_attenuation}
             if node.channel_attenuation is not None else {}
         ),
+        **({"channel_delay": node.channel_delay} if node.channel_delay is not None else {}),
         **({"can_supply_channel_copy": True} if node.can_supply_channel_copy else {}),
         **({"can_receive_channel_copy": True} if node.can_receive_channel_copy else {}),
         "operations": {

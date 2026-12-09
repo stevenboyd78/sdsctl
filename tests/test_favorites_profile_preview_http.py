@@ -873,6 +873,85 @@ def test_draft_reviews_and_exports_exact_channel_attenuation(
     assert profile_store.get_profile(PROFILE_ID).snapshot.documents[0].content == expected_hpd
 
 
+def test_draft_reviews_and_exports_canonical_channel_delay(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Draft delay edits must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    conventional = "Synthetic Channel"
+
+    def change(
+        client: TestClient, state: dict, value: object, *, name: str = conventional,
+    ):
+        node_id = next(node["node_id"] for node in state["nodes"] if node["name"] == name)
+        return _draft_post(client, state["draft"], "channel-delay", node_id=node_id, value=value)
+
+    def delay(state: dict) -> str:
+        return next(
+            node["channel_delay"] for node in state["nodes"] if node["name"] == conventional
+        )
+
+    with (
+        TestClient(app, base_url=ORIGIN) as client,
+        TestClient(app, base_url=ORIGIN) as display,
+    ):
+        _login(client)
+        _login(display, display=True)
+        initial = _open_draft(client).json()
+        assert delay(initial) == "2"
+        editable_names = [node["name"] for node in initial["nodes"] if "channel_delay" in node]
+        assert editable_names == [conventional]
+        assert change(display, initial, "-5").status_code == 403
+        assert change(client, initial, "-5", name="Synthetic Dispatch").status_code == 422
+        for invalid in ("2", "-0", "+2", "-2", "02", "2 ", 0, False):
+            assert change(client, initial, invalid).status_code == 422
+
+        negative = change(client, initial, "-5").json()
+        assert delay(negative) == "-5"
+        assert change(client, initial, "0").status_code == 409
+        zero = change(client, negative, "0").json()
+        assert delay(zero) == "0"
+        both = _draft_post(client, zero["draft"], "review").json()["review"]
+        assert [(edit["before"], edit["after"]) for edit in both["edits"]] == [
+            ("2", "-5"), ("-5", "0"),
+        ]
+        undone = _draft_post(client, zero["draft"], "undo").json()
+        assert delay(undone) == "-5"
+        review = _draft_post(client, undone["draft"], "review").json()["review"]
+        assert review["edits"] == [{
+            "operation": "channel-delay",
+            "kind": "conventional_channel",
+            "parents": ["Synthetic Favorites", "Synthetic Conventional", "Synthetic Department"],
+            "entry": conventional,
+            "before": "2",
+            "after": "-5",
+        }]
+        assert profile_store.get_profile(PROFILE_ID) == original
+        assert _draft_post(
+            client, undone["draft"], "save", confirmation_token=review["confirmation_token"],
+        ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+
+        response = client.post(
+            _EXPORT_PATH, headers=_CREATION_HEADERS,
+            json={"profile_id": PROFILE_ID, "profile_revision": 2},
+        )
+        assert response.status_code == 200
+        expected_hpd = original.snapshot.documents[0].content.replace(
+            b"\tNFM\t\t2\tOff\t2\t", b"\tNFM\t\t2\tOff\t-5\t", 1,
+        )
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            assert archive.read("favorites_lists/f_list.cfg") == original.snapshot.catalog_bytes
+            assert archive.read("favorites_lists/f_000001.hpd") == expected_hpd
+
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == original
+
+
+
 def test_draft_copies_channels_into_empty_same_system_departments(tmp_path: Path) -> None:
     catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
     lines = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes().splitlines(keepends=True)
@@ -1151,10 +1230,8 @@ def test_history_previews_preserve_the_requested_revision_and_stay_read_only(
         assert "Synthetic Channel" in {node["name"] for node in nodes}
         assert "Current Dispatch" not in {node["name"] for node in nodes}
         assert not any(any(node["operations"].values()) for node in nodes)
-        assert all(
-            {"channel_value", "channel_avoid", "channel_attenuation"}.isdisjoint(node)
-            for node in nodes
-        )
+        editable_fields = {"channel_value", "channel_avoid", "channel_attenuation", "channel_delay"}
+        assert all(editable_fields.isdisjoint(node) for node in nodes)
         assert _open_draft(client).status_code == 409
         assert _open(client, revision=2).status_code == 201
         assert response.headers["cache-control"] == "no-store"
