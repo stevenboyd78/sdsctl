@@ -68,10 +68,17 @@
       <details id="favorites-import-tools" class="revision-history" hidden>
         <summary>Import a Favorites copy</summary>
         <form id="favorites-import-form">
-          <label for="favorites-import-files">Copied Favorites files</label>
+          <p id="favorites-import-source">
+            For a USB scanner, select Mass Storage on the scanner and wait for its drive to
+            appear on this computer.
+          </p>
+          <label for="favorites-import-files">Favorites source</label>
           <input id="favorites-import-files" type="file" accept=".cfg,.hpd" multiple required
-            aria-describedby="favorites-import-help">
-          <p id="favorites-import-help">Select the copied f_list.cfg and its HPD files.</p>
+            aria-describedby="favorites-import-source favorites-import-help">
+          <p id="favorites-import-help">
+            Select f_list.cfg and its HPD files together from BCDx36HP/favorites_lists
+            on the scanner's drive or from a copied Favorites folder.
+          </p>
           <label for="favorites-import-name">New profile name</label>
           <input id="favorites-import-name" type="text" autocomplete="off" maxlength="80" required>
           <label for="favorites-import-model">Scanner compatibility</label>
@@ -81,6 +88,7 @@
             <option value="sds200">SDS200</option>
             <option value="shared">Shared</option>
           </select>
+          <p>Files stay on this computer until you choose <strong>Import as new profile</strong>.</p>
           <button type="submit">Import as new profile</button>
         </form>
         <p id="favorites-import-status" role="status"></p>

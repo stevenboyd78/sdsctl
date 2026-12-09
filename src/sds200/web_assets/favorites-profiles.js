@@ -1120,7 +1120,7 @@
     const importFiles = edit["import-files"];
     if ("webkitdirectory" in importFiles) {
       importFiles.webkitdirectory = true;
-      text(edit["import-help"], "Select the copied favorites_lists folder containing f_list.cfg and its HPD files.");
+      text(edit["import-help"], "Select BCDx36HP/favorites_lists on the scanner's drive or a copied favorites_lists folder.");
     }
     edit["import-form"].addEventListener("submit", importProfile);
     edit["export-revision"].addEventListener("click", () => void downloadRevision());

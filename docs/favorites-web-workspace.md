@@ -74,16 +74,22 @@ packaging configuration.
 
 ## Import a copied Favorites directory
 
-Use an offline copy of the scanner's `favorites_lists` directory with its
-`f_list.cfg` catalog and matching HPD files.
-
 With Favorites editing enabled, a native HTTPS operator can expand
-**Import a Favorites copy** in the editor. Select the copied folder, or
-select the catalog and its HPD files together if your browser only offers a
-file picker. Enter a unique profile name and choose **SDS100**, **SDS200**,
-or **Shared**, then choose **Import as new profile**. The editor opens
-revision 1 of the new profile. The browser supports up to 256 HPD files
-and 16 MiB of catalog and document data combined.
+**Import a Favorites copy** in the editor. The file picker opens on the computer
+running the browser, even when another machine serves the editor.
+
+- For a USB-connected SDS100 or SDS200, choose Mass Storage on the scanner.
+  After the operating system mounts the scanner's drive, select its
+  `BCDx36HP/favorites_lists` folder.
+- For an offline copy, select its `favorites_lists` folder.
+
+If the browser offers a file picker, select `f_list.cfg` and its matching HPD
+files together. Enter a unique profile name and choose **SDS100**, **SDS200**,
+or **Shared**. The source files stay on the browser's computer until you choose
+**Import as new profile**. That action reads the selected files and creates
+revision 1 of a new server-side profile. The browser supports up to 256 HPD
+files and 16 MiB of catalog and document data combined.
+See [Uniden's Mass Storage instructions](https://support.uniden.com/support/solutions/articles/153000265378-how-to-use-uniden-s-sentinel-software-basics).
 
 You can also run the import on the host that serves the editor. Use the same
 operating-system account that runs `sdsctl web`.
