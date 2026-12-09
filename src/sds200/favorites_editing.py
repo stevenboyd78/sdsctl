@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -99,6 +100,15 @@ class FavoritesRecordTarget:
                 "Favorites HPD record target filename must be "
                 "a non-empty string."
             )
+
+
+# The documented C-Freq and TGID shapes put the tuning value after Avoid.
+# An observed extended TGID shape can shift that position.
+_CHANNEL_VALUE_FIELD_INDEX = 4
+_CHANNEL_VALUE_FIELD_COUNTS = {"C-Freq": 18, "TGID": 17}
+_DECIMAL_CHANNEL_VALUE = re.compile(r"0|[1-9][0-9]{0,9}")
+_FREQUENCY_MHZ = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,6})?")
+_MAX_TALKGROUP_DECIMAL = 2**31 - 1
 
 
 _NAME_FIELD_INDEX = {
@@ -531,6 +541,62 @@ def _replace_favorites_record_field(
     )
     project_favorites_storage_snapshot(intended)
     return intended
+
+
+def _format_frequency_mhz(hertz: int) -> str:
+    whole, fractional = divmod(hertz, 1_000_000)
+    return f"{whole}.{fractional:06d}".rstrip("0").rstrip(".")
+
+
+def favorites_channel_value(record: FavoritesSourceRecord) -> str | None:
+    """Return the editable MHz or decimal ID value for a reviewed record shape."""
+
+    if record.field_count != _CHANNEL_VALUE_FIELD_COUNTS.get(record.command):
+        return None
+    raw_value = record.fields[_CHANNEL_VALUE_FIELD_INDEX]
+    if _DECIMAL_CHANNEL_VALUE.fullmatch(raw_value) is None:
+        return None
+    if record.command == "TGID":
+        return raw_value if int(raw_value) <= _MAX_TALKGROUP_DECIMAL else None
+    hertz = int(raw_value)
+    if hertz == 0:
+        return None
+    return _format_frequency_mhz(hertz)
+
+
+def replace_favorites_channel_value(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Apply an exact conventional frequency or decimal talkgroup ID edit."""
+
+    before = favorites_channel_value(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported tuning value.")
+    if target.record.command == "C-Freq":
+        if _FREQUENCY_MHZ.fullmatch(value) is None:
+            raise FavoritesRecordEditError("Enter MHz with up to six decimal places.")
+        whole, _, fractional = value.partition(".")
+        hertz = int(whole) * 1_000_000 + int(fractional.ljust(6, "0"))
+        if hertz == 0:
+            raise FavoritesRecordEditError("Enter a frequency greater than zero.")
+        replacement = str(hertz)
+    else:
+        if _DECIMAL_CHANNEL_VALUE.fullmatch(value) is None or int(value) > _MAX_TALKGROUP_DECIMAL:
+            raise FavoritesRecordEditError(
+                "Enter a decimal talkgroup ID from 0 through 2147483647."
+            )
+        replacement = value
+    if replacement == target.record.fields[_CHANNEL_VALUE_FIELD_INDEX]:
+        raise FavoritesRecordEditError("Enter a different channel value.")
+
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_VALUE_FIELD_INDEX, replacement,
+    )
+    if target.record.command == "TGID":
+        return intended, before, replacement
+    return intended, before, _format_frequency_mhz(int(replacement))
 
 
 def rename_favorites_record(

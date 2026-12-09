@@ -11,7 +11,7 @@ import threading
 import unicodedata
 import zipfile
 from collections.abc import Callable
-from typing import TypeVar
+from typing import Literal, TypeVar
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -466,7 +466,7 @@ class FavoritesProfilePreviewHTTP:
         except (FavoritesWebWorkspaceError, FavoritesProfileStoreError):
             raise _error(503, "Favorites draft service or capacity is unavailable.") from None
         except FavoritesRecordEditError:
-            raise _error(422, "Use an editable entry and a supported name.") from None
+            raise _error(422, "Use an editable entry and a supported value.") from None
         except FavoritesEditorError:
             # The underlying editor may include navigation provenance in errors.
             raise _error(422, "The draft request was rejected. Review the change.") from None
@@ -510,30 +510,36 @@ class FavoritesProfilePreviewHTTP:
             ))
 
         async def entry_request(
-            request: Request, *, with_name: bool,
+            request: Request, *, field: Literal["name", "value"] | None = None,
         ) -> tuple[bytes, int, str, str | None]:
             owner = draft_owner(request)
             _require_same_origin_creation(request)
-            keys = {"revision", "node_id", "name"} if with_name else {"revision", "node_id"}
+            keys = {"revision", "node_id"}
+            if field is not None:
+                keys.add(field)
             payload = await _read_object(request, keys)
             revision, node = payload["revision"], payload["node_id"]
             if type(revision) is not int or revision < 0:
                 raise _error(422, "Favorites draft revision is invalid.")
             if not isinstance(node, str) or len(node) > 128:
                 raise _error(422, "Favorites draft entry is invalid.")
-            if not with_name:
+            if field is None:
                 return owner, revision, node, None
-            name = payload["name"]
+            value = payload[field]
+            if field == "value":
+                if not isinstance(value, str) or not 1 <= len(value) <= 11:
+                    raise _error(422, "Enter a frequency in MHz or a decimal talkgroup ID.")
+                return owner, revision, node, value
             if (
-                not isinstance(name, str) or not name.strip()
-                or re.fullmatch(r"[ -~]{1,64}", name) is None
+                not isinstance(value, str) or not value.strip()
+                or re.fullmatch(r"[ -~]{1,64}", value) is None
             ):
                 raise _error(422, "Enter a nonempty name of up to 64 printable ASCII characters.")
-            return owner, revision, node, name
+            return owner, revision, node, value
 
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/rename", include_in_schema=False)
         async def rename_draft(workspace_id: str, request: Request) -> JSONResponse:
-            owner, revision, node, name = await entry_request(request, with_name=True)
+            owner, revision, node, name = await entry_request(request, field="name")
             assert name is not None
             return await self._run_draft(lambda: self._draft_state(
                 owner,
@@ -541,9 +547,20 @@ class FavoritesProfilePreviewHTTP:
                                     node_id=node, name=name),
             ))
 
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-value", include_in_schema=False)
+        async def set_draft_channel_value(workspace_id: str, request: Request) -> JSONResponse:
+            owner, revision, node, value = await entry_request(request, field="value")
+            assert value is not None
+            return await self._run_draft(lambda: self._draft_state(
+                owner,
+                self._drafts.set_channel_value(
+                    owner, workspace_id, expected_revision=revision, node_id=node, value=value,
+                ),
+            ))
+
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/duplicate", include_in_schema=False)
         async def duplicate_draft(workspace_id: str, request: Request) -> JSONResponse:
-            owner, revision, node, name = await entry_request(request, with_name=True)
+            owner, revision, node, name = await entry_request(request, field="name")
             return await self._run_draft(lambda: self._draft_state(
                 owner,
                 self._drafts.duplicate(owner, workspace_id, expected_revision=revision,
@@ -552,7 +569,7 @@ class FavoritesProfilePreviewHTTP:
 
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/delete", include_in_schema=False)
         async def delete_draft(workspace_id: str, request: Request) -> JSONResponse:
-            owner, revision, node, _ = await entry_request(request, with_name=False)
+            owner, revision, node, _ = await entry_request(request)
             return await self._run_draft(lambda: self._draft_state(
                 owner,
                 self._drafts.delete(owner, workspace_id, expected_revision=revision, node_id=node),
@@ -589,6 +606,7 @@ class FavoritesProfilePreviewHTTP:
                         "parents": list(edit.parents),
                         "before": edit.before,
                         "after": edit.after,
+                        **({"entry": edit.entry} if edit.entry is not None else {}),
                     }
                     for edit in edits
                 ]
