@@ -327,6 +327,25 @@ direct card, App HTTP, scanner, or MQTT calls. The separate waterfall card uses
 only authenticated Home Assistant frontend and App Ingress APIs; it never sends
 scanner controls.
 
+### Example dashboard with native Home Assistant cards
+
+The [SDS scanner dashboard example](examples/home-assistant-mqtt-dashboard.yaml)
+uses six native Entities cards in a Sections view. It shows all 22 read-only MQTT
+Discovery entities and uses your active Home Assistant theme.
+
+1. In **Settings > Devices & services**, open the MQTT integration and find your
+   Uniden scanner device. Check the entity IDs on its device page and update your
+   copy of the YAML where they differ. The example IDs assume a newly discovered
+   device named **Uniden SDS200**. Renamed devices or existing registry entries
+   may use different IDs.
+2. In **Settings > Dashboards**, choose **Add dashboard > New dashboard from
+   scratch** and create a separate dashboard. [Managing dashboards](https://www.home-assistant.io/dashboards/dashboards/#creating-a-new-dashboard)
+3. Open the new dashboard and select **Edit dashboard**. From the three-dot menu,
+   open **Raw configuration editor**, paste the full YAML, and save it.
+4. Check **Scanner connection** and **Daemon state** first. Fields that only
+   apply to certain scanner modes can show **Unavailable**. For example, the
+   Tone-Out rows show the configured tones when the scanner reports them.
+
 ## Installation from the Home Assistant App repository
 
 For a normal published installation:
