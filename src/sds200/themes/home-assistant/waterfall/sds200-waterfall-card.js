@@ -117,6 +117,9 @@ function requireWaterfallCardConfig(config) {
     "show_pointer",
     "start_paused",
     "grid_options",
+    "theme",
+    "uix",
+    "card_mod",
   ]);
   for (const key of Object.keys(config)) {
     if (!supported.has(key)) {
@@ -731,6 +734,8 @@ class Sds200WaterfallCard extends HTMLElement {
 
   setConfig(config) {
     this._config = requireWaterfallCardConfig(config);
+    // Preserve the Lovelace configuration for external card styling.
+    this.config = config;
     this._autoGridRows = config.grid_options?.rows === "auto";
     this._historyPolicy = waterfallHistoryPolicy(
       this._config.history_mode,
