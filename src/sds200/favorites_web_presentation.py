@@ -52,6 +52,7 @@ def present_favorites_web_node(node: FavoritesWebNode) -> dict[str, object]:
         "kind": node.kind.value,
         "name": node.name,
         "child_count": node.child_count,
+        **({"channel_value": node.channel_value} if node.channel_value is not None else {}),
         "operations": {
             "rename": node.can_rename,
             "duplicate": node.can_duplicate,

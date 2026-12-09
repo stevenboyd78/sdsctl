@@ -595,6 +595,101 @@ def test_draft_reviews_channel_copy_removal_and_preserves_original_revision(
     assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 
+def test_draft_tuning_edits_preserve_other_fields_and_historical_bytes(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Draft tuning edits must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    frequency_name = "Synthetic Channel"
+    talkgroup_name = "Synthetic Dispatch"
+    extended_name = "Synthetic Talkgroup"
+
+    def node(payload: dict, name: str) -> dict:
+        return next(item for item in payload["nodes"] if item["name"] == name)
+
+    def tune(owner: TestClient, payload: dict, name: str, value: object):
+        return _draft_post(
+            owner, payload["draft"], "channel-value", node_id=node(payload, name)["node_id"],
+            value=value,
+        )
+
+    with (
+        TestClient(app, base_url=ORIGIN) as client,
+        TestClient(app, base_url=ORIGIN) as other,
+    ):
+        _login(client)
+        _login(other, display=True)
+        initial = _open_draft(client).json()
+        assert node(initial, frequency_name)["channel_value"] == "155"
+        assert node(initial, talkgroup_name)["channel_value"] == "1000"
+        assert "channel_value" not in node(initial, extended_name)
+        assert tune(other, initial, frequency_name, "155.125").status_code == 403
+        assert tune(client, initial, extended_name, "1001").status_code == 422
+        assert tune(client, initial, "Synthetic Department", "1001").status_code == 422
+        for invalid in ("155.000000", "0", "155.0000001", "1e2", "155,125", "155\t125", 155):
+            assert tune(client, initial, frequency_name, invalid).status_code == 422
+        for invalid in ("1000", "0x3e9", "1001.5", "2147483648", "001001"):
+            assert tune(client, initial, talkgroup_name, invalid).status_code == 422
+
+        frequency = tune(client, initial, frequency_name, "155.000001").json()
+        assert frequency["draft"]["revision"] == 1
+        assert node(frequency, frequency_name)["channel_value"] == "155.000001"
+        reviewed_frequency = _draft_post(client, frequency["draft"], "review").json()["review"]
+        assert tune(client, initial, talkgroup_name, "1001").status_code == 409
+
+        both = tune(client, frequency, talkgroup_name, "1001").json()
+        assert node(both, talkgroup_name)["channel_value"] == "1001"
+        assert _draft_post(
+            client, both["draft"], "save",
+            confirmation_token=reviewed_frequency["confirmation_token"],
+        ).status_code == 422
+        undone = _draft_post(client, both["draft"], "undo").json()
+        assert node(undone, frequency_name)["channel_value"] == "155.000001"
+        assert node(undone, talkgroup_name)["channel_value"] == "1000"
+
+        both = tune(client, undone, talkgroup_name, "1002").json()
+        reviewed = _draft_post(client, both["draft"], "review").json()["review"]
+        assert reviewed["renames"] == []
+        assert reviewed["edits"] == [
+            {
+                "operation": "channel-value",
+                "kind": "conventional_channel",
+                "parents": [
+                    "Synthetic Favorites", "Synthetic Conventional", "Synthetic Department",
+                ],
+                "entry": frequency_name,
+                "before": "155",
+                "after": "155.000001",
+            },
+            {
+                "operation": "channel-value",
+                "kind": "trunk_channel",
+                "parents": ["Synthetic Favorites", "Synthetic P25", "Synthetic Talkgroups"],
+                "entry": talkgroup_name,
+                "before": "1000",
+                "after": "1002",
+            },
+        ]
+        assert profile_store.get_profile(PROFILE_ID) == original
+        saved = _draft_post(
+            client, both["draft"], "save", confirmation_token=reviewed["confirmation_token"],
+        )
+        assert saved.status_code == 200
+        assert saved.json() == {"profile_id": PROFILE_ID, "revision": 2}
+
+    revised = profile_store.get_profile(PROFILE_ID).snapshot
+    assert revised.catalog_bytes == original.snapshot.catalog_bytes
+    assert revised.documents[0].content == original.snapshot.documents[0].content.replace(
+        b"\t155000000\t", b"\t155000001\t", 1,
+    ).replace(b"\t1000\tDIGITAL", b"\t1002\tDIGITAL", 1)
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == original
+
+
 def test_operator_opens_exact_path_free_preview_and_navigation(
     profile_store: FavoritesProfileStore,
 ) -> None:
@@ -701,6 +796,7 @@ def test_history_previews_preserve_the_requested_revision_and_stay_read_only(
         assert "Synthetic Channel" in {node["name"] for node in nodes}
         assert "Current Dispatch" not in {node["name"] for node in nodes}
         assert not any(any(node["operations"].values()) for node in nodes)
+        assert all("channel_value" not in node for node in nodes)
         assert _open_draft(client).status_code == 409
         assert _open(client, revision=2).status_code == 201
         assert response.headers["cache-control"] == "no-store"
