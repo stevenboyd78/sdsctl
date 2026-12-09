@@ -17,7 +17,7 @@
 - [Operations and diagnostics](Operations-and-Diagnostics)
 - [Python API](Python-API)
 - [Containers](Containers)
-- [Web dashboard gallery](Web-Dashboard)
+- [Web dashboard gallery](Web-Dashboard#theme-gallery)
 
 ### Advanced reference
 
