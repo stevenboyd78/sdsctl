@@ -16,12 +16,14 @@
   const DEPARTMENT_KINDS = new Set(["conventional_department", "trunk_department"]);
   const CHANNEL_DELAY_VALUES = new Set(["-10", "-5", "0", "1", "2", "3", "4", "5", "10", "30"]);
   const CHANNEL_MODULATION_VALUES = new Set(["AUTO", "AM", "NFM", "FM"]);
+  const CHANNEL_VOLUME_OFFSET_VALUES = new Set(["-3", "-2", "-1", "0", "1", "2", "3"]);
   const CHANNEL_SELECT_FIELDS = Object.freeze({
     "channel-avoid": "channel_avoid",
     "channel-attenuation": "channel_attenuation",
     "channel-delay": "channel_delay",
     "channel-priority": "channel_priority",
     "channel-modulation": "channel_modulation",
+    "channel-volume-offset": "channel_volume_offset",
   });
   const DRAFT_OPERATIONS = Object.freeze({
     rename: {verb: "Rename", apply: "Apply rename", fields: ["Before", "After"]},
@@ -33,6 +35,7 @@
     "channel-delay": {verb: "Change delay", apply: "Apply change", fields: ["Before", "After"]},
     "channel-priority": {verb: "Change Priority", apply: "Apply change", fields: ["Before", "After"]},
     "channel-modulation": {verb: "Change modulation", apply: "Apply change", fields: ["Before", "After"]},
+    "channel-volume-offset": {verb: "Change volume offset", apply: "Apply change", fields: ["Before", "After"]},
     delete: {verb: "Remove", apply: "Remove from draft", fields: ["Removed channel"]},
   });
   const PROFILE_KEYS = Object.freeze([
@@ -76,7 +79,7 @@
   const DRAFT_NODE_KEYS = Object.freeze([
     "can_receive_channel_copy", "can_supply_channel_copy",
     "channel_attenuation", "channel_avoid", "channel_delay", "channel_modulation",
-    "channel_priority", "channel_value",
+    "channel_priority", "channel_value", "channel_volume_offset",
   ]);
   const COMPATIBILITY = new Set(["sds100", "sds200", "shared"]);
   const NODE_KINDS = new Set([
@@ -133,7 +136,8 @@
     "channel-value", "channel-value-field", "channel-value-label", "channel-value-help",
     "channel-avoid", "channel-avoid-field", "channel-attenuation", "channel-attenuation-field",
     "channel-delay", "channel-delay-field", "channel-priority", "channel-priority-field",
-    "channel-modulation", "channel-modulation-field", "copy-source", "copy-source-field",
+    "channel-modulation", "channel-modulation-field",
+    "channel-volume-offset", "channel-volume-offset-field", "copy-source", "copy-source-field",
     "review-help", "review-draft", "save-draft", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
   let activeProfile = null;
@@ -252,6 +256,9 @@
     }
     if (operation === "channel-modulation") {
       return kind === "conventional_channel" && CHANNEL_MODULATION_VALUES.has(value);
+    }
+    if (operation === "channel-volume-offset") {
+      return kind === "conventional_channel" && CHANNEL_VOLUME_OFFSET_VALUES.has(value);
     }
     const supportedKind = operation === "channel-attenuation"
       ? kind === "conventional_channel" : CHANNEL_KINDS.has(kind);
@@ -875,6 +882,8 @@
             const duration = value === "1" ? "second" : "seconds";
             display = value.startsWith("-")
               ? `−${value.slice(1)} seconds (forced resume)` : `${value} ${duration}`;
+          } else if (change.operation === "channel-volume-offset" && Number(value) > 0) {
+            display = `+${value}`;
           } else if (tuning && frequency) {
             display = `${value} MHz`;
           }

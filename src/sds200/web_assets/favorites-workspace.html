@@ -178,6 +178,7 @@
               <option value="channel-delay" hidden>Change delay</option>
               <option value="channel-priority" hidden>Change Priority</option>
               <option value="channel-modulation" hidden>Change modulation</option>
+              <option value="channel-volume-offset" hidden>Change volume offset</option>
               <option value="delete">Remove channel</option>
             </select>
           </div>
@@ -248,6 +249,18 @@
               <option value="AM">AM</option>
               <option value="NFM">NFM</option>
               <option value="FM">FM</option>
+            </select>
+          </div>
+          <div id="favorites-channel-volume-offset-field" hidden>
+            <label for="favorites-channel-volume-offset">Volume offset in saved profile</label>
+            <select id="favorites-channel-volume-offset" disabled>
+              <option value="-3">−3</option>
+              <option value="-2">−2</option>
+              <option value="-1">−1</option>
+              <option value="0">0 (no offset)</option>
+              <option value="1">+1</option>
+              <option value="2">+2</option>
+              <option value="3">+3</option>
             </select>
           </div>
           <button id="favorites-entry-apply" type="submit">Apply rename</button>
