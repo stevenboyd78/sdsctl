@@ -5,7 +5,7 @@ import fcntl
 import importlib.util
 import os
 import sys
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
 from threading import Thread
@@ -15,6 +15,7 @@ import pytest
 from . import test_supplemental_recording_host_begin as host_begin_tests  # noqa: F401
 from . import test_supplemental_recording_never_launched_host as cancellation
 from . import test_supplemental_recording_service_input as inputs
+from ._supplemental_fixture_clock import read_fixture_clock
 
 NAME = "supplemental_recording_service_operator"
 SPEC = importlib.util.spec_from_file_location(NAME, Path(inputs.m.__file__).with_name(NAME + ".py"))
@@ -486,7 +487,14 @@ def test_publisher_preflight_refusals_preserve_every_existing_file(transfer, mon
 @pytest.mark.parametrize("step", ["write", "file_sync", "link", "unlink", "directory_sync"])
 @pytest.mark.parametrize("after", [False, True])
 def test_lost_publication_reply_is_not_retried_or_cleaned(transfer, monkeypatch, step, after):
-    with opened(transfer) as inbox:
+    with ExitStack() as stack:
+        # The injected publication failure happens after setup. Retry a
+        # rejected setup sample using a complete fresh strict reading.
+        clock = m.plans.clock
+        read = clock.read
+        with monkeypatch.context() as setup:
+            setup.setattr(clock, "read", lambda: read_fixture_clock(clock, read=read))
+            inbox = stack.enter_context(opened(transfer))
         value = publisher(inbox)
         name = {"file_sync": "fsync", "directory_sync": "fsync"}.get(step, step)
         original, calls = getattr(m.os, name), []
