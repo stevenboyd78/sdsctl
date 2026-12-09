@@ -11,9 +11,17 @@ from typing import TYPE_CHECKING, Protocol, TypeAlias
 from .favorites_editing import (
     FavoritesRecordSourceKind,
     FavoritesRecordTarget,
+    can_copy_into_favorites_department,
     create_favorites_record_after,
     delete_favorites_record,
+    favorites_channel_copy_settings,
+    favorites_channel_value,
     rename_favorites_record,
+    replace_favorites_channel_attenuation,
+    replace_favorites_channel_avoid,
+    replace_favorites_channel_delay,
+    replace_favorites_channel_modulation,
+    replace_favorites_channel_priority,
     replace_favorites_channel_value,
     select_favorites_record_target,
 )
@@ -455,6 +463,51 @@ class FavoritesEditorSession:
             rename_favorites_record(self._intended_snapshot, self.target(path), name)
         )
 
+    def set_channel_avoid(self, path: FavoritesNavigationPath, value: str) -> tuple[str, str]:
+        """Apply a saved Avoid setting and return its reviewed before and after values."""
+
+        intended, before, after = replace_favorites_channel_avoid(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
+
+    def set_channel_attenuation(self, path: FavoritesNavigationPath, value: str) -> tuple[str, str]:
+        """Apply saved conventional-channel attenuation and return its reviewed values."""
+
+        intended, before, after = replace_favorites_channel_attenuation(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
+
+    def set_channel_delay(self, path: FavoritesNavigationPath, value: str) -> tuple[str, str]:
+        """Apply saved conventional-channel delay and return its reviewed values."""
+
+        intended, before, after = replace_favorites_channel_delay(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
+
+    def set_channel_modulation(self, path: FavoritesNavigationPath, value: str) -> tuple[str, str]:
+        """Apply saved conventional-channel modulation and return its reviewed values."""
+
+        intended, before, after = replace_favorites_channel_modulation(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
+
+    def set_channel_priority(self, path: FavoritesNavigationPath, value: str) -> tuple[str, str]:
+        """Apply a saved Priority flag and return its reviewed values."""
+
+        intended, before, after = replace_favorites_channel_priority(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
+
     def set_channel_value(self, path: FavoritesNavigationPath, value: str) -> tuple[str, str]:
         """Apply a supported tuning value and return its reviewed display values."""
 
@@ -499,6 +552,53 @@ class FavoritesEditorSession:
                 name=name,
             )
         )
+
+    def copy_channel_to_empty_department(
+        self,
+        target_path: FavoritesNavigationPath,
+        source_path: FavoritesNavigationPath,
+        *,
+        name: str,
+        value: str | None,
+    ) -> tuple[str, tuple[tuple[str, str], ...]]:
+        """Prepare a same-system copy without rewriting its anchor or donor."""
+
+        target_node = self.node(target_path)
+        source_department = source_path.parent
+        if (
+            target_node.children
+            or source_department is None
+            or source_department.parent != target_path.parent
+            or source_department == target_path
+        ):
+            raise FavoritesEditorError("Choose an empty department in the source channel's system.")
+        if not name.strip():
+            raise FavoritesEditorError("Enter a nonempty channel name.")
+        anchor = self.target(target_path)
+        donor = self.target(source_path)
+        settings = favorites_channel_copy_settings(donor.record)
+        source_value = favorites_channel_value(donor.record)
+        if (
+            not can_copy_into_favorites_department(anchor.record)
+            or anchor.document_index != donor.document_index
+            or settings is None
+            or source_value is None
+        ):
+            raise FavoritesEditorError("Choose a supported source channel and department.")
+
+        intended = create_favorites_record_after(
+            self._intended_snapshot, anchor, donor.record, name=name,
+        )
+        effective_value = source_value
+        if value is not None:
+            inserted = select_favorites_record_target(
+                intended, anchor.source_index + 1, document_index=anchor.document_index,
+            )
+            intended, _, effective_value = replace_favorites_channel_value(
+                intended, inserted, value, allow_unchanged=True,
+            )
+        self._replace_intended(intended)
+        return effective_value, settings
 
     def duplicate_record(
         self,

@@ -13,10 +13,26 @@
   const MAX_PROFILES = 64;
   const MAX_NODES = 100000;
   const CHANNEL_KINDS = new Set(["conventional_channel", "trunk_channel"]);
+  const DEPARTMENT_KINDS = new Set(["conventional_department", "trunk_department"]);
+  const CHANNEL_DELAY_VALUES = new Set(["-10", "-5", "0", "1", "2", "3", "4", "5", "10", "30"]);
+  const CHANNEL_MODULATION_VALUES = new Set(["AUTO", "AM", "NFM", "FM"]);
+  const CHANNEL_SELECT_FIELDS = Object.freeze({
+    "channel-avoid": "channel_avoid",
+    "channel-attenuation": "channel_attenuation",
+    "channel-delay": "channel_delay",
+    "channel-priority": "channel_priority",
+    "channel-modulation": "channel_modulation",
+  });
   const DRAFT_OPERATIONS = Object.freeze({
     rename: {verb: "Rename", apply: "Apply rename", fields: ["Before", "After"]},
     duplicate: {verb: "Duplicate", apply: "Add copy to draft", fields: ["Original", "Copy"]},
+    "copy-channel": {verb: "Copy channel", apply: "Copy to draft", fields: ["Source", "New name"]},
     "channel-value": {apply: "Apply change", fields: ["Before", "After"]},
+    "channel-avoid": {verb: "Change Avoid", apply: "Apply change", fields: ["Before", "After"]},
+    "channel-attenuation": {verb: "Change attenuation", apply: "Apply change", fields: ["Before", "After"]},
+    "channel-delay": {verb: "Change delay", apply: "Apply change", fields: ["Before", "After"]},
+    "channel-priority": {verb: "Change Priority", apply: "Apply change", fields: ["Before", "After"]},
+    "channel-modulation": {verb: "Change modulation", apply: "Apply change", fields: ["Before", "After"]},
     delete: {verb: "Remove", apply: "Remove from draft", fields: ["Removed channel"]},
   });
   const PROFILE_KEYS = Object.freeze([
@@ -57,7 +73,11 @@
     "operations",
     "parent_node_id",
   ]);
-  const TUNING_NODE_KEYS = Object.freeze(["channel_value", ...NODE_KEYS]);
+  const DRAFT_NODE_KEYS = Object.freeze([
+    "can_receive_channel_copy", "can_supply_channel_copy",
+    "channel_attenuation", "channel_avoid", "channel_delay", "channel_modulation",
+    "channel_priority", "channel_value",
+  ]);
   const COMPATIBILITY = new Set(["sds100", "sds200", "shared"]);
   const NODE_KINDS = new Set([
     "favorites_list",
@@ -111,6 +131,9 @@
     "entry-form", "edit-entry", "entry-name", "cancel-entry", "entry-operation",
     "entry-operation-field", "entry-name-field", "entry-apply", "review-state", "review-summary",
     "channel-value", "channel-value-field", "channel-value-label", "channel-value-help",
+    "channel-avoid", "channel-avoid-field", "channel-attenuation", "channel-attenuation-field",
+    "channel-delay", "channel-delay-field", "channel-priority", "channel-priority-field",
+    "channel-modulation", "channel-modulation-field", "copy-source", "copy-source-field",
     "review-help", "review-draft", "save-draft", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
   let activeProfile = null;
@@ -212,17 +235,62 @@
         && /^(?:0|[1-9][0-9]{0,9})$/.test(value) && Number(value) <= 2147483647);
   }
 
-  function channelValueAllowed(node) {
-    return node?.channel_value !== undefined;
+  function validChannelCopy(kind, copy) {
+    return copy !== null && typeof copy === "object"
+      && Array.isArray(copy.source_parents)
+      && copy.source_parents.every(parent => typeof parent === "string")
+      && validChannelValue(kind, copy.channel_value)
+      && Array.isArray(copy.inherited)
+      && copy.inherited.length === (kind === "conventional_channel" ? 13 : 12)
+      && copy.inherited.every(field => field !== null
+        && typeof field.name === "string" && typeof field.value === "string");
+  }
+
+  function validChannelSetting(kind, operation, value) {
+    if (operation === "channel-delay") {
+      return kind === "conventional_channel" && CHANNEL_DELAY_VALUES.has(value);
+    }
+    if (operation === "channel-modulation") {
+      return kind === "conventional_channel" && CHANNEL_MODULATION_VALUES.has(value);
+    }
+    const supportedKind = operation === "channel-attenuation"
+      ? kind === "conventional_channel" : CHANNEL_KINDS.has(kind);
+    return supportedKind && (value === "Off" || value === "On");
+  }
+
+  function resetChannelSelects(node) {
+    for (const [operation, field] of Object.entries(CHANNEL_SELECT_FIELDS)) {
+      edit[operation].value = node?.[field] ?? "";
+    }
+  }
+
+  function operationAllowed(node, operation) {
+    if (operation === "channel-value") return node?.channel_value !== undefined;
+    if (Object.hasOwn(CHANNEL_SELECT_FIELDS, operation)) {
+      return node?.[CHANNEL_SELECT_FIELDS[operation]] !== undefined;
+    }
+    if (operation === "copy-channel") {
+      return node?.can_receive_channel_copy === true && edit["copy-source"].options.length > 1;
+    }
+    return node?.operations[operation] === true;
   }
 
   function decodeNode(value, editable = false) {
+    const draftKeys = DRAFT_NODE_KEYS.filter(key => editable && value?.[key] !== undefined);
+    const keys = draftKeys.length > 0 ? [...draftKeys, ...NODE_KEYS] : NODE_KEYS;
     if (value === null
         || typeof value !== "object"
         || Array.isArray(value)
-        || !exactKeys(value, channelValueAllowed(value) ? TUNING_NODE_KEYS : NODE_KEYS)
-        || (channelValueAllowed(value)
-          && (!editable || value.child_count !== 0 || !validChannelValue(value.kind, value.channel_value)))
+        || !exactKeys(value, keys)
+        || (draftKeys.length > 0 && value.child_count !== 0)
+        || (value.can_receive_channel_copy !== undefined
+          && (value.can_receive_channel_copy !== true || !DEPARTMENT_KINDS.has(value.kind)))
+        || (value.can_supply_channel_copy !== undefined
+          && (value.can_supply_channel_copy !== true || !CHANNEL_KINDS.has(value.kind)
+            || value.channel_value === undefined || value.channel_avoid === undefined))
+        || (value.channel_value !== undefined && !validChannelValue(value.kind, value.channel_value))
+        || Object.entries(CHANNEL_SELECT_FIELDS).some(([operation, field]) =>
+          value[field] !== undefined && !validChannelSetting(value.kind, operation, value[field]))
         || !opaqueIdentifier(value.node_id)
         || (value.parent_node_id !== null && !opaqueIdentifier(value.parent_node_id))
         || !NODE_KINDS.has(value.kind)
@@ -309,6 +377,15 @@
       resetHierarchy("No hierarchy entries");
       return;
     }
+    const donorsBySystem = new Map();
+    for (const node of nodes) {
+      if (!node.can_supply_channel_copy) continue;
+      const department = byId.get(node.parent_node_id);
+      const systemId = department?.parent_node_id;
+      if (!systemId) continue;
+      if (!donorsBySystem.has(systemId)) donorsBySystem.set(systemId, []);
+      donorsBySystem.get(systemId).push(node);
+    }
     const collapsed = new Set();
     const content = document.createDocumentFragment();
     const rows = nodes.map((node) => {
@@ -334,8 +411,11 @@
       }
       if (draft !== null && node.operations.rename) {
         const button = document.createElement("button");
-        const channelActions = node.operations.duplicate || node.operations.delete;
-        const action = channelActions ? "Edit" : "Rename";
+        const copySources = node.can_receive_channel_copy
+          ? donorsBySystem.get(node.parent_node_id) ?? [] : [];
+        const hasEntryOperations = node.operations.duplicate || node.operations.delete
+          || copySources.length > 0;
+        const action = hasEntryOperations ? "Edit" : "Rename";
         button.type = "button";
         button.className = "edit-entry";
         button.textContent = action;
@@ -344,11 +424,25 @@
           if (draftBusy || draftUncertain) return;
           entryNode = node;
           edit["edit-entry"].textContent = label;
-          edit["entry-operation"].value = "rename";
-          edit["entry-name"].value = node.name ?? "";
+          const copying = copySources.length > 0;
+          edit["entry-operation"].value = copying ? "copy-channel" : "rename";
+          edit["entry-name"].value = copying ? "" : node.name ?? "";
+          const options = document.createDocumentFragment();
+          options.append(new Option("Choose a source channel", ""));
+          for (const source of copySources) {
+            const department = byId.get(source.parent_node_id)?.name || "Unnamed department";
+            const sourceName = source.name || "Unnamed channel";
+            const value = source.kind === "conventional_channel"
+              ? `${source.channel_value} MHz` : source.channel_value;
+            options.append(new Option(`${sourceName} · ${value} · ${department}`, source.node_id));
+          }
+          edit["copy-source"].replaceChildren(options);
           edit["channel-value"].value = node.channel_value ?? "";
+          resetChannelSelects(node);
           syncDraftControls();
-          if (channelActions) {
+          if (copying) {
+            edit["copy-source"].focus();
+          } else if (hasEntryOperations) {
             edit["entry-operation"].focus();
           } else {
             edit["entry-name"].focus();
@@ -733,6 +827,24 @@
     }
   }
 
+  function appendReviewField(list, label, value) {
+    const key = document.createElement("dt");
+    const name = document.createElement("dd");
+    key.textContent = label;
+    name.textContent = value;
+    list.append(key, name);
+  }
+
+  function renderInheritedSettings(settings) {
+    const details = document.createElement("details");
+    const label = document.createElement("summary");
+    const list = document.createElement("dl");
+    label.textContent = "Inherited settings";
+    for (const {name, value} of settings) appendReviewField(list, name, value || "—");
+    details.append(label, list);
+    return details;
+  }
+
   function renderEditReview() {
     const summary = edit["review-summary"];
     summary.hidden = review === null;
@@ -743,18 +855,33 @@
       const frequency = change.kind === "conventional_channel";
       const {verb, fields} = DRAFT_OPERATIONS[change.operation];
       const action = tuning ? (frequency ? "Change frequency" : "Change talkgroup ID") : verb;
-      const hierarchy = [...change.parents, tuning ? change.entry : change.kind.replaceAll("_", " ")];
+      const copy = change.channel_copy;
+      const entry = change.entry ?? change.kind.replaceAll("_", " ");
+      const hierarchy = copy ? change.parents : [...change.parents, entry];
       location.textContent = `${action} · ${hierarchy.join(" › ")}`;
       const names = document.createElement("dl");
-      for (const [index, value] of [change.before ?? "Unnamed", change.after].entries()) {
-        if (value === null) continue;
-        const key = document.createElement("dt");
-        const name = document.createElement("dd");
-        key.textContent = fields[index];
-        name.textContent = tuning && frequency ? `${value} MHz` : value;
-        names.append(key, name);
+      const source = change.before ?? "Unnamed";
+      if (copy) {
+        appendReviewField(names, "Source", [...copy.source_parents, source].join(" › "));
+        appendReviewField(names, "New name", change.after);
+        appendReviewField(names, frequency ? "Frequency" : "Talkgroup ID",
+          frequency ? `${copy.channel_value} MHz` : copy.channel_value);
+        row.append(location, names, renderInheritedSettings(copy.inherited));
+      } else {
+        for (const [index, value] of [source, change.after].entries()) {
+          if (value === null) continue;
+          let display = value;
+          if (change.operation === "channel-delay") {
+            const duration = value === "1" ? "second" : "seconds";
+            display = value.startsWith("-")
+              ? `−${value.slice(1)} seconds (forced resume)` : `${value} ${duration}`;
+          } else if (tuning && frequency) {
+            display = `${value} MHz`;
+          }
+          appendReviewField(names, fields[index], display);
+        }
+        row.append(location, names);
       }
-      row.append(location, names);
       return row;
     }));
   }
@@ -785,31 +912,52 @@
     edit["entry-form"].hidden = entryNode === null || draftUncertain;
     for (const element of edit["entry-form"].elements) element.disabled = draftBusy;
     const operation = edit["entry-operation"];
-    const channelActions = entryNode?.operations.duplicate || entryNode?.operations.delete;
-    edit["entry-operation-field"].hidden = !channelActions;
-    operation.disabled = draftBusy || !channelActions;
+    const entryOperations = entryNode?.operations.duplicate || entryNode?.operations.delete
+      || operationAllowed(entryNode, "copy-channel");
+    edit["entry-operation-field"].hidden = !entryOperations;
+    operation.disabled = draftBusy || !entryOperations;
     for (const option of operation.options) {
+      const optional = ["channel-value", "copy-channel"].includes(option.value)
+        || Object.hasOwn(CHANNEL_SELECT_FIELDS, option.value);
+      if (optional) option.hidden = !operationAllowed(entryNode, option.value);
+      option.disabled = entryNode !== null && !operationAllowed(entryNode, option.value);
       if (option.value === "channel-value") {
         const frequency = entryNode?.kind === "conventional_channel";
-        option.hidden = option.disabled = !channelValueAllowed(entryNode);
         option.textContent = frequency ? "Change frequency" : "Change talkgroup ID";
-      } else {
-        option.disabled = entryNode !== null && !entryNode.operations[option.value];
       }
     }
     const tuning = operation.value === "channel-value";
-    const naming = operation.value === "rename" || operation.value === "duplicate";
-    const frequency = entryNode?.kind === "conventional_channel";
+    const selectField = CHANNEL_SELECT_FIELDS[operation.value];
+    const copying = operation.value === "copy-channel";
+    const naming = operation.value === "rename" || operation.value === "duplicate" || copying;
+    const frequency = entryNode?.kind === "conventional_channel"
+      || entryNode?.kind === "conventional_department";
+    const source = hierarchyPreview?.byId.get(edit["copy-source"].value);
+    const channelValue = edit["channel-value"];
     edit["entry-name-field"].hidden = !naming;
     edit["entry-name"].disabled = draftBusy || !naming;
-    edit["channel-value-field"].hidden = !tuning;
-    edit["channel-value"].disabled = draftBusy || !tuning;
-    edit["channel-value"].inputMode = frequency ? "decimal" : "numeric";
-    edit["channel-value"].pattern = frequency ? "[0-9]{1,4}(\\.[0-9]{1,6})?" : "(0|[1-9][0-9]{0,9})";
+    edit["copy-source-field"].hidden = !copying;
+    edit["copy-source"].disabled = draftBusy || !copying;
+    edit["channel-value-field"].hidden = !tuning && !copying;
+    channelValue.disabled = draftBusy || (!tuning && !copying);
+    channelValue.required = tuning;
+    channelValue.placeholder = copying ? source?.channel_value ?? "" : "";
+    for (const selectOperation of Object.keys(CHANNEL_SELECT_FIELDS)) {
+      const selected = operation.value === selectOperation;
+      edit[`${selectOperation}-field`].hidden = !selected;
+      edit[selectOperation].disabled = draftBusy || !selected;
+    }
+    channelValue.inputMode = frequency ? "decimal" : "numeric";
+    channelValue.pattern = frequency ? "[0-9]{1,4}(\\.[0-9]{1,6})?" : "(0|[1-9][0-9]{0,9})";
     text(edit["channel-value-label"], frequency ? "Frequency (MHz)" : "Talkgroup ID");
-    text(edit["channel-value-help"], frequency ? "Enter MHz with up to six decimal places."
-      : "Enter a decimal talkgroup ID from 0 through 2147483647.");
+    const formatHelp = frequency ? "Enter MHz with up to six decimal places."
+      : "Enter a decimal talkgroup ID from 0 through 2147483647.";
+    text(edit["channel-value-help"], copying
+      ? `${formatHelp} Leave blank to keep the source value.` : formatHelp);
     edit["entry-apply"].textContent = DRAFT_OPERATIONS[operation.value].apply;
+    edit["entry-apply"].disabled = draftBusy
+      || (selectField !== undefined && edit[operation.value].value === entryNode?.[selectField])
+      || (copying && source === undefined);
     edit["review-draft"].hidden = !hasDraft || review?.confirmation_token != null;
     edit["review-draft"].disabled = draftBusy || draftUncertain || !draft?.dirty
       || entryNode !== null;
@@ -1018,7 +1166,7 @@
     const importFiles = edit["import-files"];
     if ("webkitdirectory" in importFiles) {
       importFiles.webkitdirectory = true;
-      text(edit["import-help"], "Select the copied favorites_lists folder containing f_list.cfg and its HPD files.");
+      text(edit["import-help"], "Select BCDx36HP/favorites_lists on the scanner's drive or a copied favorites_lists folder.");
     }
     edit["import-form"].addEventListener("submit", importProfile);
     edit["export-revision"].addEventListener("click", () => void downloadRevision());
@@ -1053,7 +1201,13 @@
             && (change.operation !== "channel-value"
               || (typeof change.entry === "string" && change.entry.length <= 1024
                 && validChannelValue(change.kind, change.before)
-                && validChannelValue(change.kind, change.after))))
+                && validChannelValue(change.kind, change.after)))
+            && (!Object.hasOwn(CHANNEL_SELECT_FIELDS, change.operation)
+              || (typeof change.entry === "string" && change.entry.length <= 1024
+                && validChannelSetting(change.kind, change.operation, change.before)
+                && validChannelSetting(change.kind, change.operation, change.after)))
+            && (change.operation === "copy-channel"
+              ? validChannelCopy(change.kind, change.channel_copy) : change.channel_copy === undefined))
           || typeof result.blocked !== "boolean"
           || (result.blocked ? result.confirmation_token !== null
             : !opaqueIdentifier(result.confirmation_token, 43))) {
@@ -1084,23 +1238,38 @@
       const operation = edit["entry-operation"].value;
       edit["entry-name"].value = operation === "rename" ? entryNode?.name ?? "" : "";
       edit["channel-value"].value = entryNode?.channel_value ?? "";
+      resetChannelSelects(entryNode);
       syncDraftControls();
     });
+    for (const operation of Object.keys(CHANNEL_SELECT_FIELDS)) {
+      edit[operation].addEventListener("change", syncDraftControls);
+    }
+    edit["copy-source"].addEventListener("change", syncDraftControls);
     edit["entry-form"].addEventListener("submit", (event) => {
       event.preventDefault();
       const operation = edit["entry-operation"].value;
       const tuning = operation === "channel-value";
       if (!Object.hasOwn(DRAFT_OPERATIONS, operation)
-          || !(tuning ? channelValueAllowed(entryNode) : entryNode?.operations[operation])) return;
+          || !operationAllowed(entryNode, operation)) return;
       const body = {revision: draft.revision, node_id: entryNode.node_id};
-      if (tuning) {
+      if (tuning || operation === "copy-channel") {
         const input = edit["channel-value"];
-        if (!validChannelValue(entryNode.kind, input.value)) {
-          text(edit["edit-status"], edit["channel-value-help"].textContent);
-          input.focus();
-          return;
+        const source = hierarchyPreview?.byId.get(edit["copy-source"].value);
+        if (tuning || input.value) {
+          if (!validChannelValue(tuning ? entryNode.kind : source?.kind, input.value)) {
+            text(edit["edit-status"], edit["channel-value-help"].textContent);
+            input.focus();
+            return;
+          }
         }
-        body.value = input.value;
+        body.value = input.value || null;
+        if (!tuning) {
+          if (!source) return;
+          body.source_node_id = source.node_id;
+          body.name = edit["entry-name"].value;
+        }
+      } else if (Object.hasOwn(CHANNEL_SELECT_FIELDS, operation)) {
+        body.value = edit[operation].value;
       } else if (operation !== "delete") {
         body.name = edit["entry-name"].value;
       }

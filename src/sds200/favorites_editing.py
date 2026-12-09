@@ -102,13 +102,43 @@ class FavoritesRecordTarget:
             )
 
 
-# The documented C-Freq and TGID shapes put the tuning value after Avoid.
-# An observed extended TGID shape can shift that position.
+# Uniden SDS100/200 File Specification v1.08 documents Avoid after Name Tag.
+# An observed extended TGID shape can shift both Avoid and the tuning value.
+_CHANNEL_AVOID_FIELD_INDEX = 3
 _CHANNEL_VALUE_FIELD_INDEX = 4
-_CHANNEL_VALUE_FIELD_COUNTS = {"C-Freq": 18, "TGID": 17}
+# The v1.08 C-Freq table puts saved modulation immediately after frequency.
+_CHANNEL_MODULATION_FIELD_INDEX = 5
+_CONVENTIONAL_CHANNEL_MODULATION_VALUES = frozenset({"AUTO", "AM", "NFM", "FM"})
+# The v1.08 C-Freq table places Attenuator between FuncTagId and Delay.
+_CHANNEL_ATTENUATION_FIELD_INDEX = 8
+_CHANNEL_DELAY_FIELD_INDEX = 9
+_CONVENTIONAL_CHANNEL_DELAY_VALUES = frozenset(
+    {"-10", "-5", "0", "1", "2", "3", "4", "5", "10", "30"},
+)
+_CHANNEL_FIELD_COUNTS = {"C-Freq": 18, "TGID": 17}
+# Priority follows Number tag in both rows and precedes TDMA Slot in TGID.
+_CHANNEL_PRIORITY_FIELD_INDICES = {"C-Freq": 16, "TGID": 14}
+_CHANNEL_NUMBER_TAG = re.compile(r"Off|[0-9]{1,3}")
+_TGID_TDMA_SLOTS = frozenset({"1", "2", "Any"})
+_CHANNEL_TOGGLE_VALUES = frozenset({"Off", "On"})
 _DECIMAL_CHANNEL_VALUE = re.compile(r"0|[1-9][0-9]{0,9}")
 _FREQUENCY_MHZ = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,6})?")
 _MAX_TALKGROUP_DECIMAL = 2**31 - 1
+
+_CHANNEL_COPY_DEPARTMENT_COUNTS = {"C-Group": 11, "T-Group": 10}
+# Uniden v1.08 lists these fields in order after the channel's tuning value.
+_CHANNEL_COPY_FIELD_LABELS = {
+    "C-Freq": (
+        "Modulation", "Audio option", "Service type ID", "Attenuator", "Delay",
+        "Volume offset", "Alert tone", "Alert volume", "Alert color", "Alert pattern",
+        "Number tag", "Priority channel",
+    ),
+    "TGID": (
+        "Audio type", "Service type ID", "Delay", "Volume offset", "Alert tone",
+        "Alert volume", "Alert color", "Alert pattern", "Number tag", "Priority channel",
+        "TDMA slot",
+    ),
+}
 
 
 _NAME_FIELD_INDEX = {
@@ -543,6 +573,95 @@ def _replace_favorites_record_field(
     return intended
 
 
+def favorites_channel_avoid(record: FavoritesSourceRecord) -> str | None:
+    """Return the saved Avoid setting for one documented channel shape."""
+
+    if record.field_count != _CHANNEL_FIELD_COUNTS.get(record.command):
+        return None
+    value = record.fields[_CHANNEL_AVOID_FIELD_INDEX]
+    return value if value in _CHANNEL_TOGGLE_VALUES else None
+
+
+def replace_favorites_channel_avoid(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Apply one saved Avoid setting and preserve all other source bytes."""
+
+    before = favorites_channel_avoid(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported Avoid setting.")
+    if value not in _CHANNEL_TOGGLE_VALUES or value == before:
+        raise FavoritesRecordEditError("Choose a different Avoid setting.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_AVOID_FIELD_INDEX, value,
+    )
+    return intended, before, value
+
+
+def _is_standard_conventional_channel(record: FavoritesSourceRecord) -> bool:
+    return (
+        record.command == "C-Freq"
+        and record.field_count == _CHANNEL_FIELD_COUNTS["C-Freq"]
+        and record.fields[:2] == ("", "")
+    )
+
+
+def favorites_channel_attenuation(record: FavoritesSourceRecord) -> str | None:
+    """Return saved attenuation for a standard, positionally owned C-Freq row."""
+
+    if not _is_standard_conventional_channel(record):
+        return None
+    value = record.fields[_CHANNEL_ATTENUATION_FIELD_INDEX]
+    return value if value in _CHANNEL_TOGGLE_VALUES else None
+
+
+def replace_favorites_channel_attenuation(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Apply one saved attenuator setting while preserving all other source bytes."""
+
+    before = favorites_channel_attenuation(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError(
+            "This channel does not have a supported attenuation setting."
+        )
+    if type(value) is not str or value not in _CHANNEL_TOGGLE_VALUES or value == before:
+        raise FavoritesRecordEditError("Choose a different attenuation setting.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_ATTENUATION_FIELD_INDEX, value,
+    )
+    return intended, before, value
+
+
+def favorites_channel_delay(record: FavoritesSourceRecord) -> str | None:
+    """Return the canonical saved delay in seconds for a supported C-Freq row."""
+
+    if not _is_standard_conventional_channel(record):
+        return None
+    value = record.fields[_CHANNEL_DELAY_FIELD_INDEX]
+    return value if value in _CONVENTIONAL_CHANNEL_DELAY_VALUES else None
+
+
+def replace_favorites_channel_delay(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Apply one saved delay without rewriting any other source bytes."""
+
+    before = favorites_channel_delay(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported delay setting.")
+    if type(value) is not str or value not in _CONVENTIONAL_CHANNEL_DELAY_VALUES or value == before:
+        raise FavoritesRecordEditError("Choose a different supported delay in seconds.")
+    intended = _replace_favorites_record_field(snapshot, target, _CHANNEL_DELAY_FIELD_INDEX, value)
+    return intended, before, value
+
+
 def _format_frequency_mhz(hertz: int) -> str:
     whole, fractional = divmod(hertz, 1_000_000)
     return f"{whole}.{fractional:06d}".rstrip("0").rstrip(".")
@@ -551,7 +670,7 @@ def _format_frequency_mhz(hertz: int) -> str:
 def favorites_channel_value(record: FavoritesSourceRecord) -> str | None:
     """Return the editable MHz or decimal ID value for a reviewed record shape."""
 
-    if record.field_count != _CHANNEL_VALUE_FIELD_COUNTS.get(record.command):
+    if record.field_count != _CHANNEL_FIELD_COUNTS.get(record.command):
         return None
     raw_value = record.fields[_CHANNEL_VALUE_FIELD_INDEX]
     if _DECIMAL_CHANNEL_VALUE.fullmatch(raw_value) is None:
@@ -564,10 +683,108 @@ def favorites_channel_value(record: FavoritesSourceRecord) -> str | None:
     return _format_frequency_mhz(hertz)
 
 
+def favorites_channel_modulation(record: FavoritesSourceRecord) -> str | None:
+    """Return the saved modulation for a standard, unbound C-Freq row."""
+
+    if not _is_standard_conventional_channel(record) or favorites_channel_value(record) is None:
+        return None
+    value = record.fields[_CHANNEL_MODULATION_FIELD_INDEX]
+    return value if value in _CONVENTIONAL_CHANNEL_MODULATION_VALUES else None
+
+
+def replace_favorites_channel_modulation(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace only the saved modulation field of the exact channel record."""
+
+    before = favorites_channel_modulation(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported modulation setting.")
+    if (
+        type(value) is not str
+        or value not in _CONVENTIONAL_CHANNEL_MODULATION_VALUES
+        or value == before
+    ):
+        raise FavoritesRecordEditError("Choose a different supported modulation setting.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_MODULATION_FIELD_INDEX, value,
+    )
+    return intended, before, value
+
+
+def favorites_channel_priority(record: FavoritesSourceRecord) -> str | None:
+    """Return saved Priority for one unbound, standard channel row."""
+
+    field_index = _CHANNEL_PRIORITY_FIELD_INDICES.get(record.command)
+    if field_index is None or favorites_channel_value(record) is None:
+        return None
+    fields = record.fields
+    if fields[:2] != ("", "") or _CHANNEL_NUMBER_TAG.fullmatch(fields[field_index - 1]) is None:
+        return None
+    if record.command == "TGID" and fields[-1] not in _TGID_TDMA_SLOTS:
+        return None
+    value = fields[field_index]
+    return value if value in _CHANNEL_TOGGLE_VALUES else None
+
+
+def replace_favorites_channel_priority(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace only the Priority flag of the exact saved channel record."""
+
+    before = favorites_channel_priority(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported Priority setting.")
+    if type(value) is not str or value not in _CHANNEL_TOGGLE_VALUES or value == before:
+        raise FavoritesRecordEditError("Choose a different Priority setting.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_PRIORITY_FIELD_INDICES[target.record.command], value,
+    )
+    return intended, before, value
+
+
+def can_copy_into_favorites_department(record: FavoritesSourceRecord) -> bool:
+    """Recognize a standard, positionally owned department anchor."""
+
+    return (
+        record.field_count == _CHANNEL_COPY_DEPARTMENT_COUNTS.get(record.command)
+        and record.fields[:2] == ("", "")
+        and bool(record.line_ending)
+    )
+
+
+def favorites_channel_copy_settings(
+    record: FavoritesSourceRecord,
+) -> tuple[tuple[str, str], ...] | None:
+    """Return inherited settings only for a reviewable, positionally owned donor."""
+
+    avoid = favorites_channel_avoid(record)
+    if (
+        avoid is None
+        or favorites_channel_value(record) is None
+        or record.fields[:2] != ("", "")
+        or not record.line_ending
+    ):
+        return None
+    fields = record.fields[_CHANNEL_VALUE_FIELD_INDEX + 1:]
+    if any(len(value) > 64 or re.fullmatch(r"[ -~]*", value) is None for value in fields):
+        return None
+    return (
+        ("Avoid", avoid),
+        *zip(_CHANNEL_COPY_FIELD_LABELS[record.command], fields, strict=True),
+    )
+
+
 def replace_favorites_channel_value(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    allow_unchanged: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Apply an exact conventional frequency or decimal talkgroup ID edit."""
 
@@ -589,7 +806,10 @@ def replace_favorites_channel_value(
             )
         replacement = value
     if replacement == target.record.fields[_CHANNEL_VALUE_FIELD_INDEX]:
-        raise FavoritesRecordEditError("Enter a different channel value.")
+        if not allow_unchanged:
+            raise FavoritesRecordEditError("Enter a different channel value.")
+        _require_current_target(snapshot, target)
+        return snapshot, before, before
 
     intended = _replace_favorites_record_field(
         snapshot, target, _CHANNEL_VALUE_FIELD_INDEX, replacement,
