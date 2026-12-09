@@ -425,6 +425,9 @@ class DaemonRuntime:
         self._supplemental_acquisition_used = False
 
         self.events = EventBus()
+        # Runtime start and stop serialize against sink changes before taking
+        # the lifecycle lock used by scanner controls.
+        self._sink_lifecycle_lock = threading.RLock()
         self._lifecycle_lock = threading.RLock()
         self._control_lock = threading.Lock()
         self._state_lock = threading.RLock()
@@ -1036,7 +1039,7 @@ class DaemonRuntime:
     def start(self) -> None:
         caught: BaseException | None = None
 
-        with self._lifecycle_lock:
+        with self._sink_lifecycle_lock, self._lifecycle_lock:
             with self._state_lock:
                 if self._started:
                     if self._stopped:
@@ -1187,7 +1190,7 @@ class DaemonRuntime:
     def stop(self) -> None:
         failures: list[BaseException] = []
 
-        with self._lifecycle_lock:
+        with self._sink_lifecycle_lock, self._lifecycle_lock:
             with self._state_lock:
                 if not self._started or self._stopped:
                     return
@@ -1241,7 +1244,7 @@ class DaemonRuntime:
         self.stop()
 
     def attach_sink(self, sink: PcmSink) -> None:
-        with self._lifecycle_lock:
+        with self._sink_lifecycle_lock:
             with self._state_lock:
                 if self._stopped:
                     raise RuntimeError(
@@ -1256,7 +1259,7 @@ class DaemonRuntime:
         stop: bool = True,
         raise_on_failure: bool = False,
     ) -> None:
-        with self._lifecycle_lock:
+        with self._sink_lifecycle_lock:
             self.router.detach(
                 sink,
                 stop=stop,

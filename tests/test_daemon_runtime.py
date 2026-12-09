@@ -880,6 +880,65 @@ def test_runtime_routes_dynamic_sinks_through_one_audio_stream() -> None:
     assert runtime.snapshot().audio.packets == 3
 
 
+@pytest.mark.parametrize("operation", ["attach", "detach"])
+def test_dynamic_sink_lifecycle_keeps_scanner_control_and_audio_available(
+    operation: Literal["attach", "detach"],
+) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+
+    class BlockingSink(CollectingSink):
+        def start(self) -> None:
+            if operation == "attach":
+                entered.set()
+                assert release.wait(timeout=5.0)
+            super().start()
+
+        def stop(self) -> None:
+            if operation == "detach":
+                entered.set()
+                assert release.wait(timeout=5.0)
+            super().stop()
+
+    runtime, scanner, transport, _, order = make_runtime()
+    healthy = CollectingSink("healthy")
+    blocked = BlockingSink("blocked")
+    errors: list[Exception] = []
+
+    def change_sink() -> None:
+        try:
+            if operation == "attach":
+                runtime.attach_sink(blocked)
+            else:
+                runtime.detach_sink(blocked, raise_on_failure=True)
+        except Exception as error:
+            errors.append(error)
+
+    runtime.attach_sink(healthy)
+    if operation == "detach":
+        runtime.attach_sink(blocked)
+    worker = threading.Thread(target=change_sink, daemon=True)
+    with runtime:
+        worker.start()
+        try:
+            assert entered.wait(timeout=1.0)
+            transport.feed(AudioChunk(b"\xff\x80"))
+            assert healthy.wait_for_received(1)
+            result = runtime.reconnect(timeout=0.5)
+            assert result.snapshot.scanner_connected
+            assert result.snapshot.psi_active
+            assert scanner.close_calls == 0
+            assert transport.stop_calls == 0
+            assert order.count("audio.start") == 1
+            assert worker.is_alive()
+        finally:
+            release.set()
+            worker.join(timeout=2.0)
+        assert not worker.is_alive()
+        assert errors == []
+        assert blocked.running is (operation == "attach")
+
+
 def test_destination_start_failure_does_not_stop_runtime() -> None:
     runtime, _, transport, _, _ = make_runtime()
     healthy = CollectingSink("healthy")
