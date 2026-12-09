@@ -26,6 +26,7 @@ from .favorites_comparison import (
 )
 from .favorites_editing import (
     can_copy_into_favorites_department,
+    favorites_channel_alert_tone,
     favorites_channel_attenuation,
     favorites_channel_avoid,
     favorites_channel_copy_settings,
@@ -83,7 +84,7 @@ _TokenFactory = Callable[[], str]
 _Clock = Callable[[], float]
 FavoritesChannelSettingOperation = Literal[
     "channel-value", "channel-avoid", "channel-attenuation", "channel-delay", "channel-priority",
-    "channel-modulation", "channel-volume-offset",
+    "channel-modulation", "channel-volume-offset", "channel-alert-tone",
 ]
 _ProfileOperation = Literal[
     "rename", "duplicate", "delete", "copy-channel", FavoritesChannelSettingOperation,
@@ -212,6 +213,7 @@ class FavoritesWebNode:
     channel_priority: str | None = None
     channel_modulation: str | None = None
     channel_volume_offset: str | None = None
+    channel_alert_tone: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -797,6 +799,9 @@ class FavoritesWebWorkspaces:
                     channel_volume_offset=(
                         favorites_channel_volume_offset(channel) if channel is not None else None
                     ),
+                    channel_alert_tone=(
+                        favorites_channel_alert_tone(channel) if channel is not None else None
+                    ),
                     can_supply_channel_copy=(
                         channel is not None and favorites_channel_copy_settings(channel) is not None
                     ),
@@ -931,6 +936,7 @@ class FavoritesWebWorkspaces:
                 "channel-priority": workspace.editor.set_channel_priority,
                 "channel-modulation": workspace.editor.set_channel_modulation,
                 "channel-volume-offset": workspace.editor.set_channel_volume_offset,
+                "channel-alert-tone": workspace.editor.set_channel_alert_tone,
             }
             before, after = setters[operation](path, value)
             return self._after_mutation_locked(

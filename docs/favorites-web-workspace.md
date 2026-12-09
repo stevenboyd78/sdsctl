@@ -141,7 +141,10 @@ previews through its shared admission context.
    **Change modulation** to select **AUTO**, **AM**, **NFM**, or **FM** for a
    supported conventional channel. Choose **Change volume offset** to set a
    saved conventional channel's volume offset from **−3** to **+3**. Zero
-   leaves the volume at its normal level. Other hierarchy entries offer **Rename**.
+   leaves the volume at its normal level. Choose **Change alert tone** to
+   select **Off** or one of nine alerts for when a supported conventional
+   channel becomes active. The channel's saved alert volume applies to an
+   enabled tone. Other hierarchy entries offer **Rename**.
    Names must contain 1–64 printable
    ASCII characters. The editor offers tuning changes only for the documented
    conventional channel and plain decimal talkgroup record shapes. It keeps
@@ -155,7 +158,9 @@ previews through its shared admission context.
    Modulation editing applies to standard conventional rows with blank ID
    fields, a supported frequency and a documented saved modulation. Volume
    offset editing applies to that same row shape with a documented saved
-   offset. These edits create a saved profile revision after review.
+   offset. Alert tone editing applies to that row shape when the saved
+   alert tone and its volume use documented values. These edits create a
+   saved profile revision after review.
    See the C-Freq and TGID record tables in the
    [Uniden SDS100/200 File Specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS200FirmwareUpdate/SDSx00_File_Specification_V1_08.pdf#page=17).
    To populate an empty department, choose **Edit** and **Copy channel here**
