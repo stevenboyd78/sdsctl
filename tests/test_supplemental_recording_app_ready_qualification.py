@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from . import test_supplemental_recording_app_launch as launches
+from ._supplemental_fixture_clock import read_fixture_clock
 
 candidate, app, native, launch_case = (
     launches.candidate,
@@ -86,7 +87,12 @@ def ready_case(launch_case, monkeypatch):
     # two-second refusal boundary has dedicated deterministic tests.  Keep this
     # real-I/O setup bounded while tolerating a briefly descheduled CI runner.
     monkeypatch.setattr(launches.m, "MAX_SECONDS", 10.0)
-    s.prelaunch = s.publish()
+    clock = launches.m.plans.clock
+    raw_read = clock.read
+    # Retry only the raw sample so the original custody witness still checks it.
+    with monkeypatch.context() as publication:
+        publication.setattr(clock, "read", lambda: read_fixture_clock(clock, read=raw_read))
+        s.prelaunch = s.publish()
     # A second passive reader must not provide another ready-acquisition slot.
     s.prelaunch_copy = m.inputs.NativeLaunchQualification(
         s.startup,
