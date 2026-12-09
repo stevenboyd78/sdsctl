@@ -68,10 +68,17 @@
       <details id="favorites-import-tools" class="revision-history" hidden>
         <summary>Import a Favorites copy</summary>
         <form id="favorites-import-form">
-          <label for="favorites-import-files">Copied Favorites files</label>
+          <p id="favorites-import-source">
+            For a USB scanner, select Mass Storage on the scanner and wait for its drive to
+            appear on this computer.
+          </p>
+          <label for="favorites-import-files">Favorites source</label>
           <input id="favorites-import-files" type="file" accept=".cfg,.hpd" multiple required
-            aria-describedby="favorites-import-help">
-          <p id="favorites-import-help">Select the copied f_list.cfg and its HPD files.</p>
+            aria-describedby="favorites-import-source favorites-import-help">
+          <p id="favorites-import-help">
+            Select f_list.cfg and its HPD files together from BCDx36HP/favorites_lists
+            on the scanner's drive or from a copied Favorites folder.
+          </p>
           <label for="favorites-import-name">New profile name</label>
           <input id="favorites-import-name" type="text" autocomplete="off" maxlength="80" required>
           <label for="favorites-import-model">Scanner compatibility</label>
@@ -81,6 +88,7 @@
             <option value="sds200">SDS200</option>
             <option value="shared">Shared</option>
           </select>
+          <p>Files stay on this computer until you choose <strong>Import as new profile</strong>.</p>
           <button type="submit">Import as new profile</button>
         </form>
         <p id="favorites-import-status" role="status"></p>
@@ -163,9 +171,23 @@
             <select id="favorites-entry-operation">
               <option value="rename">Rename</option>
               <option value="duplicate">Duplicate channel</option>
+              <option value="copy-channel" hidden>Copy channel here</option>
               <option value="channel-value" hidden>Change channel value</option>
+              <option value="channel-avoid" hidden>Change Avoid</option>
+              <option value="channel-attenuation" hidden>Change attenuation</option>
+              <option value="channel-delay" hidden>Change delay</option>
+              <option value="channel-priority" hidden>Change Priority</option>
+              <option value="channel-modulation" hidden>Change modulation</option>
               <option value="delete">Remove channel</option>
             </select>
+          </div>
+          <div id="favorites-copy-source-field" hidden>
+            <label for="favorites-copy-source">Source channel</label>
+            <select id="favorites-copy-source" aria-describedby="favorites-copy-source-help"
+              disabled required></select>
+            <p id="favorites-copy-source-help">
+              The new channel inherits the source settings, including Avoid and alerts.
+            </p>
           </div>
           <div id="favorites-entry-name-field">
             <label for="favorites-entry-name">New name</label>
@@ -180,6 +202,53 @@
             <input id="favorites-channel-value" type="text" maxlength="11" autocomplete="off"
               aria-describedby="favorites-channel-value-help" disabled required>
             <p id="favorites-channel-value-help"></p>
+          </div>
+          <div id="favorites-channel-avoid-field" hidden>
+            <label for="favorites-channel-avoid">Avoid in saved profile</label>
+            <select id="favorites-channel-avoid" disabled>
+              <option value="Off">Off</option>
+              <option value="On">On</option>
+            </select>
+          </div>
+          <div id="favorites-channel-attenuation-field" hidden>
+            <label for="favorites-channel-attenuation">Attenuation in saved profile</label>
+            <select id="favorites-channel-attenuation" disabled>
+              <option value="Off">Off</option>
+              <option value="On">On</option>
+            </select>
+          </div>
+          <div id="favorites-channel-delay-field" hidden>
+            <label for="favorites-channel-delay">Delay in saved profile (seconds)</label>
+            <select id="favorites-channel-delay" aria-describedby="favorites-channel-delay-help" disabled>
+              <option value="-10">−10 seconds (forced resume)</option>
+              <option value="-5">−5 seconds (forced resume)</option>
+              <option value="0">0 seconds</option>
+              <option value="1">1 second</option>
+              <option value="2">2 seconds</option>
+              <option value="3">3 seconds</option>
+              <option value="4">4 seconds</option>
+              <option value="5">5 seconds</option>
+              <option value="10">10 seconds</option>
+              <option value="30">30 seconds</option>
+            </select>
+            <p id="favorites-channel-delay-help">Negative values resume scanning after that many seconds,
+              even if the transmission continues.</p>
+          </div>
+          <div id="favorites-channel-priority-field" hidden>
+            <label for="favorites-channel-priority">Channel Priority in saved profile</label>
+            <select id="favorites-channel-priority" disabled>
+              <option value="Off">Off</option>
+              <option value="On">On</option>
+            </select>
+          </div>
+          <div id="favorites-channel-modulation-field" hidden>
+            <label for="favorites-channel-modulation">Modulation in saved profile</label>
+            <select id="favorites-channel-modulation" disabled>
+              <option value="AUTO">AUTO</option>
+              <option value="AM">AM</option>
+              <option value="NFM">NFM</option>
+              <option value="FM">FM</option>
+            </select>
           </div>
           <button id="favorites-entry-apply" type="submit">Apply rename</button>
           <button id="favorites-cancel-entry" type="button">Cancel edit</button>

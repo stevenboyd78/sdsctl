@@ -18,6 +18,18 @@ from sds200 import (
     rename_favorites_record,
     select_favorites_record_target,
 )
+from sds200.favorites_editing import (
+    favorites_channel_attenuation,
+    favorites_channel_avoid,
+    favorites_channel_delay,
+    favorites_channel_modulation,
+    favorites_channel_priority,
+    replace_favorites_channel_attenuation,
+    replace_favorites_channel_avoid,
+    replace_favorites_channel_delay,
+    replace_favorites_channel_modulation,
+    replace_favorites_channel_priority,
+)
 
 _FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "favorites"
 _CATALOG = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
@@ -533,6 +545,229 @@ def test_target_rejects_document_reordering() -> None:
             target,
             "Renamed",
         )
+
+
+def test_unrecognized_saved_avoid_value_remains_opaque() -> None:
+    hpd = _HPD.replace(
+        b"Synthetic Channel\tOff\t155000000", b"Synthetic Channel\tFutureMode\t155000000", 1,
+    )
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert target.record.field_count == 18
+    assert favorites_channel_avoid(target.record) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported Avoid setting"):
+        replace_favorites_channel_avoid(original, target, "On")
+    assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize(("before", "after"), [("Off", "On"), ("On", "Off")])
+def test_replace_attenuation_preserves_exact_other_bytes(before: str, after: str) -> None:
+    original_field = b"\tNFM\t\t2\tOff\t2\t"
+    before_field = f"\tNFM\t\t2\t{before}\t2\t".encode("ascii")
+    after_field = f"\tNFM\t\t2\t{after}\t2\t".encode("ascii")
+    hpd = _HPD.replace(original_field, before_field, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+
+    assert favorites_channel_attenuation(target.record) == before
+    intended, saved_before, saved_after = replace_favorites_channel_attenuation(
+        original, target, after,
+    )
+    assert (saved_before, saved_after) == (before, after)
+    assert intended.catalog_bytes == original.catalog_bytes
+    assert intended.documents[0].content == _HPD.replace(original_field, after_field, 1)
+    assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (b"\tNFM\t\t2\tOff\t2\t", b"\tNFM\t\t2\tFutureMode\t2\t"),
+        (b"\tNFM\t\t2\tOff\t2\t", b"\tNFM\t\t2\t\t2\t"),
+        (b"\tNFM\t\t2\tOff\t2\t", b"\tNFM\t\t2\tOff\tFutureField\t2\t"),
+        (b"\tNFM\t\t2\tOff\t2\t", b"\tNFM\t\t2\tOff\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\tC-FreqId=1\t\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\t\tC-GroupId=1\t"),
+    ],
+)
+def test_unsupported_conventional_attenuation_remains_opaque(old: bytes, new: bytes) -> None:
+    hpd = _HPD.replace(old, new, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert favorites_channel_attenuation(target.record) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported attenuation setting"):
+        replace_favorites_channel_attenuation(original, target, "On")
+    assert original.documents[0].content == hpd
+
+
+_DELAY_FIELD = b"\tNFM\t\t2\tOff\t2\t"
+
+
+def _delay_field(value: str) -> bytes:
+    return f"\tNFM\t\t2\tOff\t{value}\t".encode("ascii")
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("2", "-10"), ("-10", "-5"), ("-5", "0"), ("0", "1"), ("1", "3"),
+        ("3", "4"), ("4", "5"), ("5", "10"), ("10", "30"), ("30", "2"),
+    ],
+)
+def test_replace_delay_preserves_exact_other_bytes(before: str, after: str) -> None:
+    hpd = _HPD.replace(_DELAY_FIELD, _delay_field(before), 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+
+    assert favorites_channel_delay(target.record) == before
+    intended, saved_before, saved_after = replace_favorites_channel_delay(original, target, after)
+
+    assert (saved_before, saved_after) == (before, after)
+    assert intended.catalog_bytes == original.catalog_bytes
+    assert intended.documents[0].content == _HPD.replace(_DELAY_FIELD, _delay_field(after), 1)
+    assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize("value", ["", "+2", "-0", "02", "2.0", " 2", "2 ", "-2", "6", "Off"])
+def test_unrecognized_delay_token_is_opaque_and_cannot_be_written(value: str) -> None:
+    hpd = _HPD.replace(_DELAY_FIELD, _delay_field(value), 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    unsupported = select_favorites_record_target(original, 5, document_index=0)
+    assert unsupported.record.field_count == 18
+    assert favorites_channel_delay(unsupported.record) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported delay setting"):
+        replace_favorites_channel_delay(original, unsupported, "0")
+    assert original.documents[0].content == hpd
+
+    standard = _snapshot()
+    target = select_favorites_record_target(standard, 5, document_index=0)
+    with pytest.raises(FavoritesRecordEditError, match="different supported delay"):
+        replace_favorites_channel_delay(standard, target, value)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (_DELAY_FIELD, b"\tNFM\t\t2\tOff\t2\tFutureField\t"),
+        (_DELAY_FIELD, b"\tNFM\t\t2\tOff\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\tC-FreqId=1\t\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\t\tC-GroupId=1\t"),
+    ],
+)
+def test_delay_rejects_other_conventional_row_shapes(old: bytes, new: bytes) -> None:
+    original = _snapshot(documents=(("f_000001.hpd", _HPD.replace(old, new, 1)),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert favorites_channel_delay(target.record) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported delay setting"):
+        replace_favorites_channel_delay(original, target, "-5")
+
+
+@pytest.mark.parametrize(
+    ("index", "old_ending", "new_ending"),
+    [
+        (5, b"\tOff\tOn\tOff\tOff\r\n", b"\tOff\tOn\tOff\tOn\r\n"),
+        (14, b"\tOn\tOff\tOff\tAny\r\n", b"\tOn\tOff\tOn\tAny\r\n"),
+    ],
+)
+def test_priority_rewrites_only_the_documented_setting(
+    index: int, old_ending: bytes, new_ending: bytes,
+) -> None:
+    rows = _HPD.splitlines(keepends=True)
+    assert rows[index].endswith(old_ending)
+    revised_row = rows[index].removesuffix(old_ending) + new_ending
+    expected = _HPD.replace(rows[index], revised_row, 1)
+    original = _snapshot()
+    target = select_favorites_record_target(original, index, document_index=0)
+    assert favorites_channel_priority(target.record) == "Off"
+
+    intended, before, after = replace_favorites_channel_priority(original, target, "On")
+    assert (before, after) == ("Off", "On")
+    assert intended.catalog_bytes == original.catalog_bytes
+    assert intended.documents[0].content == expected
+    assert original.documents[0].content == _HPD
+
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_priority(intended, target, "On")
+    updated = select_favorites_record_target(intended, index, document_index=0)
+    assert favorites_channel_priority(updated.record) == "On"
+    rolled_back, before, after = replace_favorites_channel_priority(intended, updated, "Off")
+    assert (before, after) == ("On", "Off")
+    assert rolled_back == original
+
+
+@pytest.mark.parametrize(
+    ("index", "old", "new"),
+    [
+        (5, b"\tOff\tOn\tOff\tOff\r\n", b"\tOff\tOn\tOff\tUnknown\r\n"),
+        (5, b"\tOff\tOn\tOff\tOff\r\n", b"\tOff\tOn\tUnknown\tOff\r\n"),
+        (5, b"\tOff\tOn\tOff\tOff\r\n", b"\tOff\tOn\tOff\tOff\tFuture\r\n"),
+        (5, b"C-Freq\t\t\t", b"C-Freq\tC-FreqId=1\t\t"),
+        (14, b"TGID\t\t\t", b"TGID\t\tT-GroupId=1\t"),
+        (14, b"\tOn\tOff\tOff\tAny\r\n", b"\tOn\tOff\tOff\tUnknown\r\n"),
+        (14, b"\tOn\tOff\tOff\tAny\r\n", b"\tOn\tOff\t0\tAny\r\n"),
+        (14, b"\t1000\t", b"\t0x1000\t"),
+        (14, b"\tOn\tOff\tOff\tAny\r\n", b"\tOn\tOff\tOff\r\n"),
+        (15, b"Extension", b"Extension"),
+    ],
+)
+def test_priority_ignores_bound_unknown_or_variant_rows(index: int, old: bytes, new: bytes) -> None:
+    rows = _HPD.splitlines(keepends=True)
+    assert old in rows[index]
+    hpd = _HPD.replace(rows[index], rows[index].replace(old, new, 1), 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, index, document_index=0)
+    assert favorites_channel_priority(target.record) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported Priority setting"):
+        replace_favorites_channel_priority(original, target, "On")
+    assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [("NFM", "AUTO"), ("AUTO", "AM"), ("AM", "FM"), ("FM", "NFM")],
+)
+def test_modulation_preserves_exact_frequency_and_other_fields(before: str, after: str) -> None:
+    anchor = b"\t155000000\tNFM\t\t2\t"
+    before_slice = f"\t155000000\t{before}\tTone=1035\t2\t".encode("ascii")
+    after_slice = f"\t155000000\t{after}\tTone=1035\t2\t".encode("ascii")
+    hpd = _HPD.replace(anchor, before_slice, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert favorites_channel_modulation(target.record) == before
+
+    intended, saved_before, saved_after = replace_favorites_channel_modulation(
+        original, target, after,
+    )
+    assert (saved_before, saved_after) == (before, after)
+    assert intended.catalog_bytes == original.catalog_bytes
+    assert intended.documents[0].content == _HPD.replace(anchor, after_slice, 1)
+    assert original.documents[0].content == hpd
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_modulation(intended, target, after)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (b"\t155000000\tNFM\t", b"\t155000000\tAuto\t"),
+        (b"\t155000000\tNFM\t", b"\t155000000\tWFM\t"),
+        (b"\t155000000\tNFM\t", b"\t155000000\tFMB\t"),
+        (b"\t155000000\tNFM\t", b"\t155000000\t\t"),
+        (b"\t155000000\tNFM\t", b"\tNotHz\tNFM\t"),
+        (b"\t155000000\tNFM\t", b"\t155000000\tNFM\tExtension\t"),
+        (b"\t155000000\tNFM\t", b"\t155000000\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\tC-FreqId=1\t\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\t\tC-GroupId=1\t"),
+    ],
+)
+def test_modulation_ignores_bound_unknown_or_variant_rows(old: bytes, new: bytes) -> None:
+    hpd = _HPD.replace(old, new, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert favorites_channel_modulation(target.record) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported modulation setting"):
+        replace_favorites_channel_modulation(original, target, "FM")
+    assert original.documents[0].content == hpd
 
 
 def test_delete_conventional_channel_preserves_other_bytes() -> None:

@@ -74,16 +74,22 @@ packaging configuration.
 
 ## Import a copied Favorites directory
 
-Use an offline copy of the scanner's `favorites_lists` directory with its
-`f_list.cfg` catalog and matching HPD files.
-
 With Favorites editing enabled, a native HTTPS operator can expand
-**Import a Favorites copy** in the editor. Select the copied folder, or
-select the catalog and its HPD files together if your browser only offers a
-file picker. Enter a unique profile name and choose **SDS100**, **SDS200**,
-or **Shared**, then choose **Import as new profile**. The editor opens
-revision 1 of the new profile. The browser supports up to 256 HPD files
-and 16 MiB of catalog and document data combined.
+**Import a Favorites copy** in the editor. The file picker opens on the computer
+running the browser, even when another machine serves the editor.
+
+- For a USB-connected SDS100 or SDS200, choose Mass Storage on the scanner.
+  After the operating system mounts the scanner's drive, select its
+  `BCDx36HP/favorites_lists` folder.
+- For an offline copy, select its `favorites_lists` folder.
+
+If the browser offers a file picker, select `f_list.cfg` and its matching HPD
+files together. Enter a unique profile name and choose **SDS100**, **SDS200**,
+or **Shared**. The source files stay on the browser's computer until you choose
+**Import as new profile**. That action reads the selected files and creates
+revision 1 of a new server-side profile. The browser supports up to 256 HPD
+files and 16 MiB of catalog and document data combined.
+See [Uniden's Mass Storage instructions](https://support.uniden.com/support/solutions/articles/153000265378-how-to-use-uniden-s-sentinel-software-basics).
 
 You can also run the import on the host that serves the editor. Use the same
 operating-system account that runs `sdsctl web`.
@@ -122,11 +128,38 @@ previews through its shared admission context.
 2. Choose **Edit** on a conventional or trunked channel to rename it,
    duplicate it with a new name, or remove it from the draft. For supported
    records, choose **Change frequency** to enter MHz with up to six decimal
-   places, or **Change talkgroup ID** to enter a plain decimal ID. Other
-   hierarchy entries offer **Rename**. Names must contain 1–64 printable
+   places, **Change talkgroup ID** to enter a plain decimal ID, or
+   **Change Avoid** to set the saved channel to **On** or **Off**. Choose
+   **Change attenuation** to switch the saved attenuator or **Change delay**
+   to select the saved scan delay in seconds on a supported conventional
+   channel. Zero adds no wait after a transmission. Negative values force
+   scanning to resume after that many seconds, even during a transmission.
+   See the channel settings in the
+   [Easier to Read SDS100/200 Digital Scanner Manual](https://new.marksscanners.com/SDS/100_200.shtml).
+   Choose **Change Priority** to set the saved channel priority to **On** or
+   **Off** on a supported conventional or trunked channel. Choose
+   **Change modulation** to select **AUTO**, **AM**, **NFM**, or **FM** for a
+   supported conventional channel. Other hierarchy entries offer **Rename**.
+   Names must contain 1–64 printable
    ASCII characters. The editor offers tuning changes only for the documented
    conventional channel and plain decimal talkgroup record shapes. It keeps
-   all other fields and source bytes in the saved profile.
+   all other fields and source bytes in the saved profile. Avoid editing
+   applies to the documented conventional and trunked channel shapes with
+   an existing On or Off setting. Attenuation editing applies to standard
+   conventional rows with blank ID fields and an existing On or Off setting.
+   Delay editing applies to those standard conventional row shapes when the
+   saved delay is one of the documented values. Priority editing applies to
+   standard rows with blank ID fields and an existing On or Off priority flag.
+   Modulation editing applies to standard conventional rows with blank ID
+   fields, a supported frequency and a documented saved modulation. These
+   edits create a saved profile revision after review.
+   See the C-Freq and TGID record tables in the
+   [Uniden SDS100/200 File Specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS200FirmwareUpdate/SDSx00_File_Specification_V1_08.pdf#page=17).
+   To populate an empty department, choose **Edit** and **Copy channel here**
+   when a compatible source channel is available from another department in the
+   same system. Choose the source and enter a new name. A blank frequency or
+   talkgroup ID keeps the source value. Review shows the destination, the source
+   channel, and the settings carried into the new record.
 3. Make any other changes. Use **Undo last change** to undo one edit, or
    choose **Review changes** to see each operation and its place in the
    hierarchy.
