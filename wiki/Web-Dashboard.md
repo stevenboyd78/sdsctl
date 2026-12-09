@@ -50,37 +50,37 @@ shows Full HD previews.
 
 ### Core themes
 
-- [System](Web-Dashboard-Theme-System)
-- [LCARS](Web-Dashboard-Theme-LCARS)
-- [Matrix-inspired](Web-Dashboard-Theme-Matrix)
-- [First Responder](Web-Dashboard-Theme-First-Responder)
-- [Amateur Radio](Web-Dashboard-Theme-Amateur-Radio)
-- [Pip-Boy-inspired](Web-Dashboard-Theme-Pip-Boy-Inspired)
+- <a name="system"></a>[System](Web-Dashboard-Theme-System)
+- <a name="lcars"></a>[LCARS](Web-Dashboard-Theme-LCARS)
+- <a name="matrix-inspired"></a>[Matrix-inspired](Web-Dashboard-Theme-Matrix)
+- <a name="first-responder"></a>[First Responder](Web-Dashboard-Theme-First-Responder)
+- <a name="amateur-radio"></a>[Amateur Radio](Web-Dashboard-Theme-Amateur-Radio)
+- <a name="pip-boy-inspired"></a>[Pip-Boy-inspired](Web-Dashboard-Theme-Pip-Boy-Inspired)
 
 ### Cinematic collection
 
-- [Mission Control](Web-Dashboard-Theme-Mission-Control)
-- [Cyberpunk Night](Web-Dashboard-Theme-Cyberpunk-Night)
-- [Synthwave Outrun](Web-Dashboard-Theme-Synthwave)
-- [Cold War Radar](Web-Dashboard-Theme-Cold-War-Radar)
-- [Dieselpunk Command](Web-Dashboard-Theme-Dieselpunk-Command)
-- [Steampunk Telegraph](Web-Dashboard-Theme-Steampunk-Telegraph)
-- [Retro Arcade](Web-Dashboard-Theme-Retro-Arcade)
-- [Y2K Media Center](Web-Dashboard-Theme-Y2K-Media)
-- [Mecha Operations](Web-Dashboard-Theme-Mecha-Operations)
-- [Comic Book](Web-Dashboard-Theme-Comic-Book)
-- [Wizarding Archive](Web-Dashboard-Theme-Wizarding-Archive)
-- [Gothic Cathedral](Web-Dashboard-Theme-Gothic-Cathedral)
-- [Fantasy Cartographer](Web-Dashboard-Theme-Fantasy-Cartographer)
-- [Desert Empire](Web-Dashboard-Theme-Desert-Empire)
-- [Carrier Air Wing](Web-Dashboard-Theme-Carrier-Air-Wing)
-- [Motorsport Pit Wall](Web-Dashboard-Theme-Motorsport-Pit-Wall)
-- [Noir Detective](Web-Dashboard-Theme-Noir-Detective)
-- [Art Deco Radio](Web-Dashboard-Theme-Art-Deco-Radio)
-- [Solarpunk Communications](Web-Dashboard-Theme-Solarpunk)
-- [National Parks Ranger](Web-Dashboard-Theme-National-Parks)
-- [Galactic Operations](Web-Dashboard-Theme-Galactic-Operations)
-- [Tactical Field](Web-Dashboard-Theme-Tactical-Field)
+- <a name="mission-control"></a>[Mission Control](Web-Dashboard-Theme-Mission-Control)
+- <a name="cyberpunk-night"></a>[Cyberpunk Night](Web-Dashboard-Theme-Cyberpunk-Night)
+- <a name="synthwave-outrun"></a>[Synthwave Outrun](Web-Dashboard-Theme-Synthwave)
+- <a name="cold-war-radar"></a>[Cold War Radar](Web-Dashboard-Theme-Cold-War-Radar)
+- <a name="dieselpunk-command"></a>[Dieselpunk Command](Web-Dashboard-Theme-Dieselpunk-Command)
+- <a name="steampunk-telegraph"></a>[Steampunk Telegraph](Web-Dashboard-Theme-Steampunk-Telegraph)
+- <a name="retro-arcade"></a>[Retro Arcade](Web-Dashboard-Theme-Retro-Arcade)
+- <a name="y2k-media-center"></a>[Y2K Media Center](Web-Dashboard-Theme-Y2K-Media)
+- <a name="mecha-operations"></a>[Mecha Operations](Web-Dashboard-Theme-Mecha-Operations)
+- <a name="comic-book"></a>[Comic Book](Web-Dashboard-Theme-Comic-Book)
+- <a name="wizarding-archive"></a>[Wizarding Archive](Web-Dashboard-Theme-Wizarding-Archive)
+- <a name="gothic-cathedral"></a>[Gothic Cathedral](Web-Dashboard-Theme-Gothic-Cathedral)
+- <a name="fantasy-cartographer"></a>[Fantasy Cartographer](Web-Dashboard-Theme-Fantasy-Cartographer)
+- <a name="desert-empire"></a>[Desert Empire](Web-Dashboard-Theme-Desert-Empire)
+- <a name="carrier-air-wing"></a>[Carrier Air Wing](Web-Dashboard-Theme-Carrier-Air-Wing)
+- <a name="motorsport-pit-wall"></a>[Motorsport Pit Wall](Web-Dashboard-Theme-Motorsport-Pit-Wall)
+- <a name="noir-detective"></a>[Noir Detective](Web-Dashboard-Theme-Noir-Detective)
+- <a name="art-deco-radio"></a>[Art Deco Radio](Web-Dashboard-Theme-Art-Deco-Radio)
+- <a name="solarpunk-communications"></a>[Solarpunk Communications](Web-Dashboard-Theme-Solarpunk)
+- <a name="national-parks-ranger"></a>[National Parks Ranger](Web-Dashboard-Theme-National-Parks)
+- <a name="galactic-operations"></a>[Galactic Operations](Web-Dashboard-Theme-Galactic-Operations)
+- <a name="tactical-field"></a>[Tactical Field](Web-Dashboard-Theme-Tactical-Field)
 
 ## Choose a theme
 
@@ -167,8 +167,8 @@ visible authenticated browser consumer exists. Its spectrum and rolling history
 are relative and uncalibrated; they do not claim dB, RF-power, or documented FFT
 magnitude semantics.
 
-- [System Waterfall at 1920×1080](Web-Dashboard-Theme-System#waterfall)
-- [Pip-Boy-inspired Waterfall at 800×480](Web-Dashboard-Theme-Pip-Boy-Inspired#waterfall)
+- <a name="system-waterfall-at-1920x1080"></a>[System Waterfall at 1920×1080](Web-Dashboard-Theme-System#waterfall)
+- <a name="pip-boy-inspired-waterfall-at-800x480"></a>[Pip-Boy-inspired Waterfall at 800×480](Web-Dashboard-Theme-Pip-Boy-Inspired#waterfall)
 
 ## Security boundary
 

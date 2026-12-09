@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -242,6 +243,35 @@ def test_generator_help_requires_node_24_and_exact_css_viewports() -> None:
 
 def test_checked_in_gallery_docs_and_wiki_are_one_exact_contract() -> None:
     assert screenshots._gallery_contract_errors() == ()
+
+
+def test_wiki_gallery_preserves_legacy_deep_links() -> None:
+    # Most old heading slugs match the theme IDs without the cinematic prefix.
+    legacy_slugs = {
+        "matrix": "matrix-inspired",
+        "cinematic-synthwave": "synthwave-outrun",
+        "cinematic-y2k-media": "y2k-media-center",
+        "cinematic-solarpunk": "solarpunk-communications",
+        "cinematic-national-parks": "national-parks-ranger",
+    }
+    expected = {
+        legacy_slugs.get(theme, theme.removeprefix("cinematic-")): screenshots._wiki_theme_page(
+            theme
+        ).stem
+        for theme in _EXPECTED_THEMES
+    }
+    expected["system-waterfall-at-1920x1080"] = "Web-Dashboard-Theme-System#waterfall"
+    expected["pip-boy-inspired-waterfall-at-800x480"] = (
+        "Web-Dashboard-Theme-Pip-Boy-Inspired#waterfall"
+    )
+    index = screenshots._REPOSITORY_ROOT / screenshots._GALLERY_WIKI
+    anchored_links = re.findall(
+        r'^- <a name="([a-z0-9-]+)"></a> *\[[^\]]+\]\((Web-Dashboard-Theme-[\w#-]+)\)$',
+        index.read_text(encoding="utf-8"),
+        flags=re.MULTILINE,
+    )
+    assert dict(anchored_links) == expected
+    assert len(anchored_links) == len(expected)
 
 
 def test_wiki_gallery_rejects_missing_links_and_misplaced_captures(tmp_path: Path) -> None:
