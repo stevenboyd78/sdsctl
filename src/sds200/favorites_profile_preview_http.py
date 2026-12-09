@@ -611,6 +611,12 @@ class FavoritesProfilePreviewHTTP:
         async def set_draft_channel_alert_tone(workspace_id: str, request: Request) -> JSONResponse:
             return await set_draft_channel_setting(workspace_id, request, "channel-alert-tone")
 
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-alert-volume", include_in_schema=False)
+        async def set_draft_channel_alert_volume(
+            workspace_id: str, request: Request,
+        ) -> JSONResponse:
+            return await set_draft_channel_setting(workspace_id, request, "channel-alert-volume")
+
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/copy-channel", include_in_schema=False)
         async def copy_draft_channel(workspace_id: str, request: Request) -> JSONResponse:
             owner = draft_owner(request)

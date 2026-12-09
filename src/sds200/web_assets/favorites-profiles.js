@@ -18,6 +18,9 @@
   const CHANNEL_MODULATION_VALUES = new Set(["AUTO", "AM", "NFM", "FM"]);
   const CHANNEL_VOLUME_OFFSET_VALUES = new Set(["-3", "-2", "-1", "0", "1", "2", "3"]);
   const CHANNEL_ALERT_TONE_VALUES = new Set(["Off", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+  const CHANNEL_ALERT_VOLUME_VALUES = new Set([
+    "Auto", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15",
+  ]);
   const CHANNEL_SELECT_FIELDS = Object.freeze({
     "channel-avoid": "channel_avoid",
     "channel-attenuation": "channel_attenuation",
@@ -26,6 +29,7 @@
     "channel-modulation": "channel_modulation",
     "channel-volume-offset": "channel_volume_offset",
     "channel-alert-tone": "channel_alert_tone",
+    "channel-alert-volume": "channel_alert_volume",
   });
   const DRAFT_OPERATIONS = Object.freeze({
     rename: {verb: "Rename", apply: "Apply rename", fields: ["Before", "After"]},
@@ -39,6 +43,7 @@
     "channel-modulation": {verb: "Change modulation", apply: "Apply change", fields: ["Before", "After"]},
     "channel-volume-offset": {verb: "Change volume offset", apply: "Apply change", fields: ["Before", "After"]},
     "channel-alert-tone": {verb: "Change alert tone", apply: "Apply change", fields: ["Before", "After"]},
+    "channel-alert-volume": {verb: "Change alert volume", apply: "Apply change", fields: ["Before", "After"]},
     delete: {verb: "Remove", apply: "Remove from draft", fields: ["Removed channel"]},
   });
   const PROFILE_KEYS = Object.freeze([
@@ -81,8 +86,8 @@
   ]);
   const DRAFT_NODE_KEYS = Object.freeze([
     "can_receive_channel_copy", "can_supply_channel_copy",
-    "channel_alert_tone", "channel_attenuation", "channel_avoid", "channel_delay", "channel_modulation",
-    "channel_priority", "channel_value", "channel_volume_offset",
+    "channel_alert_tone", "channel_alert_volume", "channel_attenuation", "channel_avoid",
+    "channel_delay", "channel_modulation", "channel_priority", "channel_value", "channel_volume_offset",
   ]);
   const COMPATIBILITY = new Set(["sds100", "sds200", "shared"]);
   const NODE_KINDS = new Set([
@@ -141,7 +146,7 @@
     "channel-delay", "channel-delay-field", "channel-priority", "channel-priority-field",
     "channel-modulation", "channel-modulation-field",
     "channel-volume-offset", "channel-volume-offset-field", "channel-alert-tone", "channel-alert-tone-field",
-    "copy-source", "copy-source-field",
+    "channel-alert-volume", "channel-alert-volume-field", "copy-source", "copy-source-field",
     "review-help", "review-draft", "save-draft", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
   let activeProfile = null;
@@ -266,6 +271,9 @@
     }
     if (operation === "channel-alert-tone") {
       return kind === "conventional_channel" && CHANNEL_ALERT_TONE_VALUES.has(value);
+    }
+    if (operation === "channel-alert-volume") {
+      return kind === "conventional_channel" && CHANNEL_ALERT_VOLUME_VALUES.has(value);
     }
     const supportedKind = operation === "channel-attenuation"
       ? kind === "conventional_channel" : CHANNEL_KINDS.has(kind);

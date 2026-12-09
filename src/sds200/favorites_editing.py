@@ -786,6 +786,36 @@ def replace_favorites_channel_alert_tone(
     return intended, before, value
 
 
+def favorites_channel_alert_volume(record: FavoritesSourceRecord) -> str | None:
+    """Return the activation alert volume of a standard, unbound C-Freq row."""
+
+    if favorites_channel_alert_tone(record) is None:
+        return None
+    return record.fields[_CHANNEL_ALERT_VOLUME_FIELD_INDEX]
+
+
+def replace_favorites_channel_alert_volume(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace the saved activation alert volume while keeping all other bytes."""
+
+    before = favorites_channel_alert_volume(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported alert volume.")
+    if (
+        type(value) is not str
+        or _CONVENTIONAL_CHANNEL_ALERT_VOLUME.fullmatch(value) is None
+        or value == before
+    ):
+        raise FavoritesRecordEditError("Choose a different supported alert volume.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_ALERT_VOLUME_FIELD_INDEX, value,
+    )
+    return intended, before, value
+
+
 def favorites_channel_priority(record: FavoritesSourceRecord) -> str | None:
     """Return saved Priority for one unbound, standard channel row."""
 

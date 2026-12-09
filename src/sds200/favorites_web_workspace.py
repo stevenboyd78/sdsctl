@@ -27,6 +27,7 @@ from .favorites_comparison import (
 from .favorites_editing import (
     can_copy_into_favorites_department,
     favorites_channel_alert_tone,
+    favorites_channel_alert_volume,
     favorites_channel_attenuation,
     favorites_channel_avoid,
     favorites_channel_copy_settings,
@@ -84,7 +85,7 @@ _TokenFactory = Callable[[], str]
 _Clock = Callable[[], float]
 FavoritesChannelSettingOperation = Literal[
     "channel-value", "channel-avoid", "channel-attenuation", "channel-delay", "channel-priority",
-    "channel-modulation", "channel-volume-offset", "channel-alert-tone",
+    "channel-modulation", "channel-volume-offset", "channel-alert-tone", "channel-alert-volume",
 ]
 _ProfileOperation = Literal[
     "rename", "duplicate", "delete", "copy-channel", FavoritesChannelSettingOperation,
@@ -214,6 +215,7 @@ class FavoritesWebNode:
     channel_modulation: str | None = None
     channel_volume_offset: str | None = None
     channel_alert_tone: str | None = None
+    channel_alert_volume: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -802,6 +804,9 @@ class FavoritesWebWorkspaces:
                     channel_alert_tone=(
                         favorites_channel_alert_tone(channel) if channel is not None else None
                     ),
+                    channel_alert_volume=(
+                        favorites_channel_alert_volume(channel) if channel is not None else None
+                    ),
                     can_supply_channel_copy=(
                         channel is not None and favorites_channel_copy_settings(channel) is not None
                     ),
@@ -937,6 +942,7 @@ class FavoritesWebWorkspaces:
                 "channel-modulation": workspace.editor.set_channel_modulation,
                 "channel-volume-offset": workspace.editor.set_channel_volume_offset,
                 "channel-alert-tone": workspace.editor.set_channel_alert_tone,
+                "channel-alert-volume": workspace.editor.set_channel_alert_volume,
             }
             before, after = setters[operation](path, value)
             return self._after_mutation_locked(
