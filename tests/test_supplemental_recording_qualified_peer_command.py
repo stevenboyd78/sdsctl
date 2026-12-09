@@ -155,6 +155,47 @@ def test_input_fixture_retries_only_one_interrupted_raw_clock_sample(monkeypatch
     assert clock.read is read
 
 
+def fixture_delay_final_sample_after_writer_offer(monkeypatch):
+    """Exercise the final raw guard as the outer waits for the writer's receipt."""
+    clock = p.domains.clock
+    real_time = clock.time
+    original_receive = p.bootstrap.Endpoint._receive
+    writer_receives = 0
+    delayed_samples = []
+
+    def receive(endpoint, **kwargs):
+        nonlocal writer_receives
+        if endpoint.role != "writer":
+            return original_receive(endpoint, **kwargs)
+        writer_receives += 1
+        if writer_receives != 2:
+            return original_receive(endpoint, **kwargs)
+
+        samples = 0
+
+        def sample(clock_id):
+            nonlocal samples
+            samples += 1
+            observed = real_time.clock_gettime_ns(clock_id)
+            if samples == 4:
+                assert clock_id == real_time.CLOCK_MONOTONIC
+                delayed_samples.append(None)
+                return observed + clock.MAX_SKEW_NS + 1
+            return observed
+
+        with monkeypatch.context() as patch:
+            patch.setattr(clock, "time", SimpleNamespace(
+                CLOCK_MONOTONIC=real_time.CLOCK_MONOTONIC,
+                CLOCK_BOOTTIME=real_time.CLOCK_BOOTTIME,
+                monotonic=real_time.monotonic,
+                clock_gettime_ns=sample,
+            ))
+            return original_receive(endpoint, **kwargs)
+
+    monkeypatch.setattr(p.bootstrap.Endpoint, "_receive", receive)
+    return delayed_samples
+
+
 def receive():
     raw = sys.stdin.buffer.readline()
     if not raw:
@@ -1534,7 +1575,7 @@ def qualify_final(s, plan, *, collect=True):
     assert s.pair.writer.witness is s.h.witness and s.pair.observer.witness is s.counterpart
 
 
-def finish(s, monkeypatch, after_qualification=None):
+def finish(s, monkeypatch, after_qualification=None, *, retry_raw_delivery_sample=False):
     """Explicitly synthetic final acceptance, real file and descriptor transport."""
     announced = json.loads(fixture_child_response_line(s.h.child, phase="final plan"))
     plan = p.startups.plans.load_bytes(announced["plan"].encode(), announced["sha256"])
@@ -1676,7 +1717,15 @@ def finish(s, monkeypatch, after_qualification=None):
                     )
                 )
             )
-            endpoint.deliver(bundle)
+            if retry_raw_delivery_sample and role == "writer":
+                # Only resample the local bracket. Keep this one-shot exchange,
+                # its original clock witness, and both children on real deadlines.
+                fixture_raw_clock_samples(
+                    lambda endpoint=endpoint, bundle=bundle: endpoint.deliver(bundle),
+                    monkeypatch,
+                )
+            else:
+                endpoint.deliver(bundle)
             bundle.close()
             endpoint.close()
     assert json.loads(transport.line(s.observer))["received"]
@@ -1886,19 +1935,23 @@ def test_original_preflight_then_both_full_final_collectors_then_actual_command(
 
 
 @pytest.mark.parametrize(
-    "joined",
+    ("joined", "delay_sample"),
     [
-        "plan-pair",
-        dict(mode="plan-pair", receive_fault="replay"),
+        pytest.param("plan-pair", True, id="plan-pair"),
+        pytest.param(dict(mode="plan-pair", receive_fault="replay"), False, id="joined1"),
     ],
-    indirect=True,
+    indirect=["joined"],
 )
 def test_observer_retains_actual_authenticated_inputs_then_delivered_plan_and_original_link(
-    joined, monkeypatch
+    joined, monkeypatch, delay_sample
 ):
     s = joined
     assert s.sender.send() is None
-    result = finish(s, monkeypatch)
+    delayed_samples = (
+        fixture_delay_final_sample_after_writer_offer(monkeypatch) if delay_sample else []
+    )
+    result = finish(s, monkeypatch, retry_raw_delivery_sample=delay_sample)
+    assert len(delayed_samples) == int(delay_sample)
     assert result["result"] == 75 and result["original_dispatch"] and result["fd_delta"] == 0
     assert s.plan_receipt and s.pair.elapsed_seconds < 2
     assert s.h.reads == 4 and s.comparison.counts["container"] == 2
