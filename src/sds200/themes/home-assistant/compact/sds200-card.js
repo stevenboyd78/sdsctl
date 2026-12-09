@@ -146,15 +146,17 @@ function cardOptionLabel(options, value) {
 
 function applyCardSystemPalette(element, palette) {
   const colors = SDS200_CARD_SYSTEM_PALETTES[palette];
-  if (colors === undefined) {
-    return;
-  }
   const names = [
     "background", "surface", "panel", "foreground", "muted", "border",
     "primary", "secondary", "warning", "error", "success", "accent",
   ];
   names.forEach((name, index) => {
-    element.style.setProperty(`--sds200-card-${name}`, colors[index]);
+    const property = `--sds200-card-${name}`;
+    if (colors === undefined) {
+      element.style.removeProperty(property);
+    } else {
+      element.style.setProperty(property, colors[index]);
+    }
   });
 }
 
@@ -329,6 +331,7 @@ class Sds200Card extends HTMLElement {
     super();
 
     this._config = null;
+    this._card = null;
     this._states = {};
     this._unsubscribe = null;
 
@@ -369,6 +372,8 @@ class Sds200Card extends HTMLElement {
 
   setConfig(config) {
     this._config = requireCardConfig(config);
+    // Preserve the Lovelace configuration for external card styling.
+    this.config = config;
     this._render();
   }
 
@@ -506,11 +511,7 @@ class Sds200Card extends HTMLElement {
     return row;
   }
 
-  _render() {
-    if (!this.shadowRoot || !this._config) {
-      return;
-    }
-
+  _build() {
     const documentObject = this.ownerDocument;
 
     const style =
@@ -519,15 +520,15 @@ class Sds200Card extends HTMLElement {
     style.textContent = `
       :host {
         display: block;
-        color: var(--sds200-card-foreground, var(--primary-text-color, #1f2933));
+        min-width: 0;
+        container-type: inline-size;
       }
 
-      .card {
+      :where(ha-card) {
         overflow: hidden;
-        border: 1px solid var(--sds200-card-border, var(--divider-color, rgb(127 127 127 / 0.25)));
-        border-radius: var(--ha-card-border-radius, 12px);
         background: var(--sds200-card-background, var(--ha-card-background, var(--card-background-color, #fff)));
-        box-shadow: var(--ha-card-box-shadow, none);
+        border-color: var(--sds200-card-border, var(--ha-card-border-color, var(--divider-color, #e0e0e0)));
+        color: var(--sds200-card-foreground, var(--primary-text-color, #1f2933));
       }
 
       .header {
@@ -538,8 +539,11 @@ class Sds200Card extends HTMLElement {
 
       .title {
         margin: 0;
-        font-size: 1.1rem;
+        color: var(--sds200-card-foreground, var(--ha-card-header-color, inherit));
+        font-family: var(--ha-card-header-font-family, inherit);
+        font-size: var(--ha-card-header-font-size, 1.1rem);
         font-weight: 600;
+        overflow-wrap: anywhere;
       }
 
       .channel {
@@ -618,20 +622,33 @@ class Sds200Card extends HTMLElement {
         font-size: 0.85rem;
       }
 
-      @media (max-width: 28rem) {
+      @container (max-width: 23rem) {
         .details {
           grid-template-columns: 1fr;
         }
       }
     `;
 
-    const article =
-      documentObject.createElement("article");
+    this._card = documentObject.createElement("ha-card");
+    this._content = documentObject.createElement("article");
+    this._content.className = "card";
+    this._card.append(this._content);
+    this.shadowRoot.append(style, this._card);
+  }
 
-    article.className = "card";
-    article.dataset.palette = this._config.palette;
-    applyCardSystemPalette(article, this._config.palette);
+  _render() {
+    if (!this._config) {
+      return;
+    }
+    if (this._card === null) {
+      this._build();
+    }
+    if (this._card.dataset.palette !== this._config.palette) {
+      this._card.dataset.palette = this._config.palette;
+      applyCardSystemPalette(this._card, this._config.palette);
+    }
 
+    const documentObject = this.ownerDocument;
     const header =
       documentObject.createElement("header");
 
@@ -672,8 +689,6 @@ class Sds200Card extends HTMLElement {
       );
     }
 
-    article.append(header);
-
     const statuses =
       documentObject.createElement("div");
 
@@ -696,8 +711,6 @@ class Sds200Card extends HTMLElement {
         "Recording",
       ),
     );
-
-    article.append(statuses);
 
     const details =
       documentObject.createElement("dl");
@@ -745,14 +758,13 @@ class Sds200Card extends HTMLElement {
       );
     }
 
-    article.append(details);
-
+    const content = [header, statuses, details];
     if (
       Object.keys(
         this._config.entities,
       ).length === 0
     ) {
-      article.append(
+      content.push(
         textElement(
           documentObject,
           "p",
@@ -762,10 +774,7 @@ class Sds200Card extends HTMLElement {
       );
     }
 
-    this.shadowRoot.replaceChildren(
-      style,
-      article,
-    );
+    this._content.replaceChildren(...content);
   }
 }
 
