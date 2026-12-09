@@ -22,10 +22,12 @@ from sds200.favorites_editing import (
     favorites_channel_attenuation,
     favorites_channel_avoid,
     favorites_channel_delay,
+    favorites_channel_modulation,
     favorites_channel_priority,
     replace_favorites_channel_attenuation,
     replace_favorites_channel_avoid,
     replace_favorites_channel_delay,
+    replace_favorites_channel_modulation,
     replace_favorites_channel_priority,
 )
 
@@ -717,6 +719,54 @@ def test_priority_ignores_bound_unknown_or_variant_rows(index: int, old: bytes, 
     assert favorites_channel_priority(target.record) is None
     with pytest.raises(FavoritesRecordEditError, match="supported Priority setting"):
         replace_favorites_channel_priority(original, target, "On")
+    assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [("NFM", "AUTO"), ("AUTO", "AM"), ("AM", "FM"), ("FM", "NFM")],
+)
+def test_modulation_preserves_exact_frequency_and_other_fields(before: str, after: str) -> None:
+    anchor = b"\t155000000\tNFM\t\t2\t"
+    before_slice = f"\t155000000\t{before}\tTone=1035\t2\t".encode("ascii")
+    after_slice = f"\t155000000\t{after}\tTone=1035\t2\t".encode("ascii")
+    hpd = _HPD.replace(anchor, before_slice, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert favorites_channel_modulation(target.record) == before
+
+    intended, saved_before, saved_after = replace_favorites_channel_modulation(
+        original, target, after,
+    )
+    assert (saved_before, saved_after) == (before, after)
+    assert intended.catalog_bytes == original.catalog_bytes
+    assert intended.documents[0].content == _HPD.replace(anchor, after_slice, 1)
+    assert original.documents[0].content == hpd
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_modulation(intended, target, after)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (b"\t155000000\tNFM\t", b"\t155000000\tAuto\t"),
+        (b"\t155000000\tNFM\t", b"\t155000000\tWFM\t"),
+        (b"\t155000000\tNFM\t", b"\t155000000\tFMB\t"),
+        (b"\t155000000\tNFM\t", b"\t155000000\t\t"),
+        (b"\t155000000\tNFM\t", b"\tNotHz\tNFM\t"),
+        (b"\t155000000\tNFM\t", b"\t155000000\tNFM\tExtension\t"),
+        (b"\t155000000\tNFM\t", b"\t155000000\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\tC-FreqId=1\t\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\t\tC-GroupId=1\t"),
+    ],
+)
+def test_modulation_ignores_bound_unknown_or_variant_rows(old: bytes, new: bytes) -> None:
+    hpd = _HPD.replace(old, new, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert favorites_channel_modulation(target.record) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported modulation setting"):
+        replace_favorites_channel_modulation(original, target, "FM")
     assert original.documents[0].content == hpd
 
 

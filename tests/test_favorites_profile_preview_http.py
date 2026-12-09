@@ -1036,6 +1036,78 @@ def test_draft_reviews_and_exports_exact_channel_priority(
     assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 
+def test_draft_reviews_and_exports_exact_channel_modulation(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Draft modulation edits must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    name = "Synthetic Channel"
+
+    def edit(client: TestClient, state: dict, value: object, *, entry: str = name):
+        node = next(node for node in state["nodes"] if node["name"] == entry)
+        return _draft_post(
+            client, state["draft"], "channel-modulation", node_id=node["node_id"], value=value,
+        )
+
+    with (
+        TestClient(app, base_url=ORIGIN) as client,
+        TestClient(app, base_url=ORIGIN) as display,
+    ):
+        _login(client)
+        _login(display, display=True)
+        initial = _open_draft(client).json()
+        eligible = [
+            (node["name"], node["channel_modulation"])
+            for node in initial["nodes"] if "channel_modulation" in node
+        ]
+        assert eligible == [(name, "NFM")]
+        assert edit(display, initial, "FM").status_code == 403
+        assert edit(client, initial, "FM", entry="Synthetic Dispatch").status_code == 422
+        for invalid in ("NFM", "Auto", "FM ", "WFM", "FMB", "fm", False):
+            assert edit(client, initial, invalid).status_code == 422
+
+        changed = edit(client, initial, "FM").json()
+        assert edit(client, initial, "AM").status_code == 409
+        temporary = edit(client, changed, "AUTO").json()
+        undone = _draft_post(client, temporary["draft"], "undo").json()
+        channel = next(node for node in undone["nodes"] if node["name"] == name)
+        assert channel["channel_modulation"] == "FM"
+        assert channel["channel_value"] == "155"
+
+        review = _draft_post(client, undone["draft"], "review").json()["review"]
+        assert review["edits"] == [{
+            "operation": "channel-modulation",
+            "kind": "conventional_channel",
+            "parents": ["Synthetic Favorites", "Synthetic Conventional", "Synthetic Department"],
+            "entry": name,
+            "before": "NFM",
+            "after": "FM",
+        }]
+        assert profile_store.get_profile(PROFILE_ID) == original
+        assert _draft_post(
+            client, undone["draft"], "save", confirmation_token=review["confirmation_token"],
+        ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+
+        response = client.post(
+            _EXPORT_PATH, headers=_CREATION_HEADERS,
+            json={"profile_id": PROFILE_ID, "profile_revision": 2},
+        )
+        assert response.status_code == 200
+        expected_hpd = original.snapshot.documents[0].content.replace(
+            b"\t155000000\tNFM\t\t2\t", b"\t155000000\tFM\t\t2\t", 1,
+        )
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            assert archive.read("favorites_lists/f_list.cfg") == original.snapshot.catalog_bytes
+            assert archive.read("favorites_lists/f_000001.hpd") == expected_hpd
+
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == original
+
+
 def test_draft_copies_channels_into_empty_same_system_departments(tmp_path: Path) -> None:
     catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
     lines = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes().splitlines(keepends=True)
@@ -1316,7 +1388,7 @@ def test_history_previews_preserve_the_requested_revision_and_stay_read_only(
         assert not any(any(node["operations"].values()) for node in nodes)
         editable_fields = {
             "channel_value", "channel_avoid", "channel_attenuation", "channel_delay",
-            "channel_priority",
+            "channel_modulation", "channel_priority",
         }
         assert all(editable_fields.isdisjoint(node) for node in nodes)
         assert _open_draft(client).status_code == 409

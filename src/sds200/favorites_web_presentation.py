@@ -63,6 +63,10 @@ def present_favorites_web_node(node: FavoritesWebNode) -> dict[str, object]:
         **(
             {"channel_priority": node.channel_priority} if node.channel_priority is not None else {}
         ),
+        **(
+            {"channel_modulation": node.channel_modulation}
+            if node.channel_modulation is not None else {}
+        ),
         **({"can_supply_channel_copy": True} if node.can_supply_channel_copy else {}),
         **({"can_receive_channel_copy": True} if node.can_receive_channel_copy else {}),
         "operations": {

@@ -177,6 +177,7 @@
               <option value="channel-attenuation" hidden>Change attenuation</option>
               <option value="channel-delay" hidden>Change delay</option>
               <option value="channel-priority" hidden>Change Priority</option>
+              <option value="channel-modulation" hidden>Change modulation</option>
               <option value="delete">Remove channel</option>
             </select>
           </div>
@@ -238,6 +239,15 @@
             <select id="favorites-channel-priority" disabled>
               <option value="Off">Off</option>
               <option value="On">On</option>
+            </select>
+          </div>
+          <div id="favorites-channel-modulation-field" hidden>
+            <label for="favorites-channel-modulation">Modulation in saved profile</label>
+            <select id="favorites-channel-modulation" disabled>
+              <option value="AUTO">AUTO</option>
+              <option value="AM">AM</option>
+              <option value="NFM">NFM</option>
+              <option value="FM">FM</option>
             </select>
           </div>
           <button id="favorites-entry-apply" type="submit">Apply rename</button>

@@ -30,6 +30,7 @@ from .favorites_editing import (
     favorites_channel_avoid,
     favorites_channel_copy_settings,
     favorites_channel_delay,
+    favorites_channel_modulation,
     favorites_channel_priority,
     favorites_channel_value,
 )
@@ -81,6 +82,7 @@ _TokenFactory = Callable[[], str]
 _Clock = Callable[[], float]
 FavoritesChannelSettingOperation = Literal[
     "channel-value", "channel-avoid", "channel-attenuation", "channel-delay", "channel-priority",
+    "channel-modulation",
 ]
 _ProfileOperation = Literal[
     "rename", "duplicate", "delete", "copy-channel", FavoritesChannelSettingOperation,
@@ -207,6 +209,7 @@ class FavoritesWebNode:
     channel_attenuation: str | None = None
     channel_delay: str | None = None
     channel_priority: str | None = None
+    channel_modulation: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -786,6 +789,9 @@ class FavoritesWebWorkspaces:
                     channel_priority=(
                         favorites_channel_priority(channel) if channel is not None else None
                     ),
+                    channel_modulation=(
+                        favorites_channel_modulation(channel) if channel is not None else None
+                    ),
                     can_supply_channel_copy=(
                         channel is not None and favorites_channel_copy_settings(channel) is not None
                     ),
@@ -918,6 +924,7 @@ class FavoritesWebWorkspaces:
                 "channel-attenuation": workspace.editor.set_channel_attenuation,
                 "channel-delay": workspace.editor.set_channel_delay,
                 "channel-priority": workspace.editor.set_channel_priority,
+                "channel-modulation": workspace.editor.set_channel_modulation,
             }
             before, after = setters[operation](path, value)
             return self._after_mutation_locked(

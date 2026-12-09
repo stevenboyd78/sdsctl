@@ -106,6 +106,9 @@ class FavoritesRecordTarget:
 # An observed extended TGID shape can shift both Avoid and the tuning value.
 _CHANNEL_AVOID_FIELD_INDEX = 3
 _CHANNEL_VALUE_FIELD_INDEX = 4
+# The v1.08 C-Freq table puts saved modulation immediately after frequency.
+_CHANNEL_MODULATION_FIELD_INDEX = 5
+_CONVENTIONAL_CHANNEL_MODULATION_VALUES = frozenset({"AUTO", "AM", "NFM", "FM"})
 # The v1.08 C-Freq table places Attenuator between FuncTagId and Delay.
 _CHANNEL_ATTENUATION_FIELD_INDEX = 8
 _CHANNEL_DELAY_FIELD_INDEX = 9
@@ -678,6 +681,37 @@ def favorites_channel_value(record: FavoritesSourceRecord) -> str | None:
     if hertz == 0:
         return None
     return _format_frequency_mhz(hertz)
+
+
+def favorites_channel_modulation(record: FavoritesSourceRecord) -> str | None:
+    """Return the saved modulation for a standard, unbound C-Freq row."""
+
+    if not _is_standard_conventional_channel(record) or favorites_channel_value(record) is None:
+        return None
+    value = record.fields[_CHANNEL_MODULATION_FIELD_INDEX]
+    return value if value in _CONVENTIONAL_CHANNEL_MODULATION_VALUES else None
+
+
+def replace_favorites_channel_modulation(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace only the saved modulation field of the exact channel record."""
+
+    before = favorites_channel_modulation(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported modulation setting.")
+    if (
+        type(value) is not str
+        or value not in _CONVENTIONAL_CHANNEL_MODULATION_VALUES
+        or value == before
+    ):
+        raise FavoritesRecordEditError("Choose a different supported modulation setting.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_MODULATION_FIELD_INDEX, value,
+    )
+    return intended, before, value
 
 
 def favorites_channel_priority(record: FavoritesSourceRecord) -> str | None:
