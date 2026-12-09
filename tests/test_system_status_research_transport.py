@@ -68,7 +68,9 @@ def test_real_udp_radio_framing_single_ast_and_no_reconnect(ack: bool) -> None:
     radio = SDS200.network("192.0.2.10", reconnect=False, socket_factory=factory)
     with radio:
         probe = SystemStatusResearchAttempt(SystemStatusResearchPolicy("Version 1.00.00"))
-        result = probe.run(radio, operator_ready=True, timeout=0.15)
+        # Allow the reader thread to be scheduled across the fake datagram exchange.
+        # Short deadline behavior is covered by the dedicated timeout tests.
+        result = probe.run(radio, operator_ready=True, timeout=2.0)
         expected = (
             SystemStatusResearchStatus.ANALYSIS_OBSERVED
             if ack
