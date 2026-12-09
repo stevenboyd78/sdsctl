@@ -14,6 +14,7 @@ from .favorites_editing import (
     create_favorites_record_after,
     delete_favorites_record,
     rename_favorites_record,
+    replace_favorites_channel_value,
     select_favorites_record_target,
 )
 from .favorites_file import FavoritesSourceRecord
@@ -453,6 +454,15 @@ class FavoritesEditorSession:
         self._replace_intended(
             rename_favorites_record(self._intended_snapshot, self.target(path), name)
         )
+
+    def set_channel_value(self, path: FavoritesNavigationPath, value: str) -> tuple[str, str]:
+        """Apply a supported tuning value and return its reviewed display values."""
+
+        intended, before, after = replace_favorites_channel_value(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
 
     def rename_record(self, reference: FavoritesEditorRecordReference, name: str) -> None:
         """Replace a supported Name Tag selected from exact raw source records."""

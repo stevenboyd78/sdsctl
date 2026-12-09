@@ -24,6 +24,7 @@ from .favorites_comparison import (
     FavoritesComparisonChangeKind,
     FavoritesComparisonSource,
 )
+from .favorites_editing import favorites_channel_value
 from .favorites_editor import (
     FavoritesEditorError,
     FavoritesEditorSession,
@@ -32,7 +33,11 @@ from .favorites_editor import (
     open_favorites_copied_tree_editor,
 )
 from .favorites_file import FavoritesFileParseError
-from .favorites_hierarchy import FavoritesHierarchyError
+from .favorites_hierarchy import (
+    FavoritesConventionalChannel,
+    FavoritesHierarchyError,
+    FavoritesTrunkChannel,
+)
 from .favorites_navigation import (
     FavoritesNavigationKind,
     FavoritesNavigationPath,
@@ -64,7 +69,7 @@ _WORKSPACE_ID = re.compile(r"[A-Za-z0-9_-]{24,128}")
 _NODE_ID = re.compile(r"[A-Za-z0-9_-]{16,128}")
 _TokenFactory = Callable[[], str]
 _Clock = Callable[[], float]
-_ProfileOperation = Literal["rename", "duplicate", "delete"]
+_ProfileOperation = Literal["rename", "duplicate", "delete", "channel-value"]
 _CHANNEL_KINDS = (
     FavoritesNavigationKind.CONVENTIONAL_CHANNEL,
     FavoritesNavigationKind.TRUNK_CHANNEL,
@@ -180,6 +185,7 @@ class FavoritesWebNode:
     can_rename: bool
     can_duplicate: bool
     can_delete: bool
+    channel_value: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,6 +258,7 @@ class FavoritesProfileEdit:
     parents: tuple[str, ...]
     before: str | None
     after: str | None
+    entry: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -730,6 +737,15 @@ class FavoritesWebWorkspaces:
                     can_rename=not workspace.read_only,
                     can_duplicate=not workspace.read_only and node.kind in _CHANNEL_KINDS,
                     can_delete=not workspace.read_only and node.kind in _CHANNEL_KINDS,
+                    channel_value=(
+                        favorites_channel_value(node.source.source.record)
+                        if not workspace.read_only
+                        and workspace.source_revision is not None
+                        and isinstance(
+                            node.source, FavoritesConventionalChannel | FavoritesTrunkChannel,
+                        )
+                        else None
+                    ),
                 )
                 for node in nodes
             )
@@ -761,11 +777,17 @@ class FavoritesWebWorkspaces:
             raise FavoritesEditorError("Enter a nonempty name.")
         if operation == "rename" and name == node.name:
             raise FavoritesEditorError("Enter a different, nonempty name.")
-        parents = tuple(
+        return FavoritesProfileEdit(
+            operation, node.kind, self._profile_edit_parents(workspace, path), node.name, name,
+        )
+
+    def _profile_edit_parents(
+        self, workspace: _Workspace, path: FavoritesNavigationPath,
+    ) -> tuple[str, ...]:
+        return tuple(
             workspace.editor.node(FavoritesNavigationPath(path.indexes[:depth])).name or "Unnamed"
             for depth in range(1, len(path.indexes))
         )
-        return FavoritesProfileEdit(operation, node.kind, parents, node.name, name)
 
     def _after_mutation_locked(
         self, workspace: _Workspace, profile_edit: FavoritesProfileEdit | None = None
@@ -817,6 +839,35 @@ class FavoritesWebWorkspaces:
             profile_edit = self._profile_edit_locked(workspace, path, "rename", name)
             workspace.editor.rename(path, name)
             return self._after_mutation_locked(workspace, profile_edit)
+
+    def set_channel_value(
+        self,
+        owner_secret: bytes,
+        workspace_id: str,
+        *,
+        expected_revision: int,
+        node_id: str,
+        value: str,
+    ) -> FavoritesWebWorkspaceSummary:
+        """Apply one supported tuning value to an exact saved-profile draft."""
+
+        owner = _owner_digest(owner_secret)
+        with self._lock:
+            workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
+            self._before_mutation_locked(workspace)
+            if workspace.source_revision is None:
+                raise FavoritesWebWorkspaceNotFoundError()
+            path = self._node_path_locked(workspace, node_id)
+            node = workspace.editor.node(path)
+            parents = self._profile_edit_parents(workspace, path)
+            before, after = workspace.editor.set_channel_value(path, value)
+            return self._after_mutation_locked(
+                workspace,
+                FavoritesProfileEdit(
+                    "channel-value", node.kind, parents, before, after,
+                    entry=node.name or "Unnamed",
+                ),
+            )
 
     def duplicate(
         self,
