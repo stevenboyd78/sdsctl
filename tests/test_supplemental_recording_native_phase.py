@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from . import test_supplemental_recording_idle_launch as passive
-from ._supplemental_fixture_clock import read_fixture_clock
+from ._supplemental_fixture_clock import compressed_scheduler_time, read_fixture_clock
 
 m, resources, services = passive.m, passive.resources, passive.services
 (
@@ -199,7 +199,17 @@ def start(s):
 
 
 def run(s, action, after=None):
-    services.publish(s, "request")
+    # This setup publication precedes the behavior under test. Keep the real
+    # plan and file checks, with ordered fixture samples and a publisher-local
+    # clock so a shared-runner fsync pause does not consume its two seconds.
+    with compressed_scheduler_time(
+        s.patch,
+        time_modules=(m,),
+        clock_module=m.plans.clock,
+        witness=s.service.clock_witness,
+        ordered_clock=True,
+    ):
+        services.publish(s, "request")
     visited = []
 
     def wait(seconds):
