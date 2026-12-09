@@ -246,7 +246,7 @@ MQTT state contract rather than a second state system. Enable it with:
 enabled = true
 ```
 
-Without Home Assistant controls, the device document contains twenty-one fixed
+Without Home Assistant controls, the device document contains twenty-two fixed
 state/diagnostic components:
 
 | Component | Platform | Source |
@@ -258,6 +258,7 @@ state/diagnostic components:
 | Department | sensor | `<prefix>/state/radio` |
 | Site | sensor | `<prefix>/state/radio` |
 | Channel | sensor | `<prefix>/state/radio` |
+| Channel Number | sensor | `<prefix>/state/radio` |
 | Frequency | sensor | `<prefix>/state/radio` |
 | Modulation | sensor | `<prefix>/state/radio` |
 | Service Type | sensor | `<prefix>/state/radio` |
@@ -278,9 +279,9 @@ firmware when available in the authoritative snapshot, and daemon availability.
 Screen Kind is fixed and read-only. It reports the normalized radio-state value
 and falls back to `unknown` when that value is missing, null, or empty; it does
 not become unavailable as scanner modes change.
-Site, Frequency, Modulation, Service Type, configured Tone-Out Tone A and Tone
-B, Talkgroup ID, Unit ID, P25 Status (Reported), and Battery (Raw) combine
-daemon availability with field availability from the radio-state topic. A
+Site, Channel Number, Frequency, Modulation, Service Type, configured Tone-Out
+Tone A and Tone B, Talkgroup ID, Unit ID, P25 Status (Reported), and Battery (Raw)
+combine daemon availability with field availability from the radio-state topic. A
 missing, null, or empty value makes only that optional sensor unavailable; the
 fixed discovery inventory does not change with scanner mode. Tone-Out values
 preserve scanner text and are distinct from detected search or Close Call `SAD`
@@ -302,7 +303,7 @@ controls_enabled = true
 ```
 
 to add seven standard Home Assistant control components to the same discovered
-device:
+device, for a total of twenty-nine components.
 
 | Component | Platform | Semantic daemon operation |
 | --- | --- | --- |

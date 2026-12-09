@@ -236,7 +236,8 @@ be played or downloaded through Ingress.
 
 The App enables the daemon's Home Assistant MQTT Discovery adapter plus the
 dedicated Milestone 20.12.3 Home Assistant control adapter. One SDS200 device
-contains twenty-eight fixed components:
+contains twenty-nine fixed components, with twenty-two read-only state and
+diagnostic entities and seven scanner controls.
 
 | Component | Home Assistant platform |
 | --- | --- |
@@ -247,6 +248,7 @@ contains twenty-eight fixed components:
 | Department | sensor |
 | Site | sensor |
 | Channel | sensor |
+| Channel Number | sensor |
 | Frequency | sensor |
 | Modulation | sensor |
 | Service Type | sensor |
@@ -274,10 +276,10 @@ when the daemon's authoritative snapshot contains them.
 
 Screen Kind is a fixed read-only sensor over the canonical radio-state topic. It
 reports `unknown` when `screen_kind` is missing, null, or empty and remains
-available across mode changes. Site, Frequency, Modulation, Service Type, and
-configured Tone-Out Tone A and
-Tone B, Talkgroup ID, Unit ID, P25 Status (Reported), and Battery (Raw) use the
-existing generic radio-state topic. Each sensor is unavailable
+available across mode changes. Site, Channel Number, Frequency, Modulation,
+Service Type, configured Tone-Out Tone A and Tone B, Talkgroup ID, Unit ID,
+P25 Status (Reported), and Battery (Raw) use the existing generic radio-state
+topic. Each sensor is unavailable
 when its nullable field is absent, null, or empty for the current scanner mode,
 so a prior value is not presented as current. The component inventory remains
 fixed; mode changes do not create or remove discovery components. Tone-Out

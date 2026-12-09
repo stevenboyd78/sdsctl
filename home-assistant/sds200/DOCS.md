@@ -159,7 +159,8 @@ inventory.
 
 ## MQTT entities
 
-The discovered SDS200 device contains twenty-eight components.
+The discovered SDS200 device contains twenty-nine components, with twenty-two
+read-only state and diagnostic entities and seven scanner controls.
 
 State and diagnostic entities:
 
@@ -170,6 +171,7 @@ State and diagnostic entities:
 - Department
 - Site
 - Channel
+- Channel Number
 - Frequency
 - Modulation
 - Service Type
@@ -186,13 +188,13 @@ State and diagnostic entities:
 - Recording Status
 
 Screen Kind remains available and reports `unknown` when its normalized value is
-missing, null, or empty. Site, Frequency, Modulation, Service Type, configured
-Tone-Out Tone A and Tone B, Talkgroup ID, Unit ID, P25 Status (Reported), and
-Battery (Raw) are unavailable when the current scanner mode does not supply a
-non-empty value. Their fixed entities recover on the next applicable radio
-state. Talkgroup and unit prefixes and leading zeroes remain literal. P25 and
-battery values remain raw; the App assigns no undocumented P25 meaning, battery
-unit, percentage, range, or charging state. A zero
+missing, null, or empty. Site, Channel Number, Frequency, Modulation, Service
+Type, configured Tone-Out Tone A and Tone B, Talkgroup ID, Unit ID, P25 Status
+(Reported), and Battery (Raw) are unavailable when the current scanner mode
+does not supply a non-empty value. Their fixed entities recover on the next
+applicable radio state. Talkgroup and unit prefixes and leading zeroes remain
+literal. P25 and battery values remain raw. The App assigns no undocumented
+P25 meaning, battery unit, percentage, range, or charging state. A zero
 Tone-Out value remains unchanged in the entity and appears as `Detect` in the
 bundled cards because zero configures tone-frequency detection.
 
