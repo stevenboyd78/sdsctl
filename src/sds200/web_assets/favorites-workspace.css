@@ -332,6 +332,15 @@ body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--
 .edit-tools :is(input, select) { width: 100%; }
 .edit-tools form > div + div { margin-top: var(--space-2); }
 .edit-tools form button { margin-top: var(--space-2); }
+.saved-channel-settings { margin-block: var(--space-2); }
+.saved-channel-settings summary { cursor: pointer; font-weight: 750; }
+.saved-channel-settings dl { margin-block: var(--space-2); }
+.saved-channel-settings dt { color: var(--muted); font-size: 0.8rem; }
+.saved-channel-settings dd {
+  margin: 0 0 var(--space-1);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .edit-summary {
   margin: 0 0 var(--space-3);
   padding-inline-start: var(--space-4);

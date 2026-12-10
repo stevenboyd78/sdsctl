@@ -87,8 +87,10 @@
   const DRAFT_NODE_KEYS = Object.freeze([
     "can_receive_channel_copy", "can_supply_channel_copy",
     "channel_alert_tone", "channel_alert_volume", "channel_attenuation", "channel_avoid",
-    "channel_delay", "channel_modulation", "channel_priority", "channel_value", "channel_volume_offset",
+    "channel_delay", "channel_modulation", "channel_priority", "channel_saved_settings",
+    "channel_value", "channel_volume_offset",
   ]);
+  const SAVED_CHANNEL_FIELDS = Object.freeze(["Service type ID", "Alert color", "Alert pattern"]);
   const COMPATIBILITY = new Set(["sds100", "sds200", "shared"]);
   const NODE_KINDS = new Set([
     "favorites_list",
@@ -154,6 +156,7 @@
   let importBusy = false;
   let draft = null;
   let entryNode = null;
+  let savedChannelSettings = null;
   let review = null;
   let draftBusy = false;
   let draftUncertain = false;
@@ -259,6 +262,13 @@
         && typeof field.name === "string" && typeof field.value === "string");
   }
 
+  function validSavedChannelSettings(settings) {
+    return settings !== null && typeof settings === "object" && !Array.isArray(settings)
+      && exactKeys(settings, [...SAVED_CHANNEL_FIELDS].sort())
+      && SAVED_CHANNEL_FIELDS.every((label) => typeof settings[label] === "string"
+        && settings[label].length <= 64 && !/[^ -~]/.test(settings[label]));
+  }
+
   function validChannelSetting(kind, operation, value) {
     if (operation === "channel-delay") {
       return kind === "conventional_channel" && CHANNEL_DELAY_VALUES.has(value);
@@ -310,6 +320,9 @@
         || (value.can_supply_channel_copy !== undefined
           && (value.can_supply_channel_copy !== true || !CHANNEL_KINDS.has(value.kind)
             || value.channel_value === undefined || value.channel_avoid === undefined))
+        || (value.channel_saved_settings !== undefined
+          && (value.can_supply_channel_copy !== true
+            || !validSavedChannelSettings(value.channel_saved_settings)))
         || (value.channel_value !== undefined && !validChannelValue(value.kind, value.channel_value))
         || Object.entries(CHANNEL_SELECT_FIELDS).some(([operation, field]) =>
           value[field] !== undefined && !validChannelSetting(value.kind, operation, value[field]))
@@ -445,6 +458,15 @@
         button.addEventListener("click", () => {
           if (draftBusy || draftUncertain) return;
           entryNode = node;
+          savedChannelSettings?.remove();
+          savedChannelSettings = null;
+          const saved = node.channel_saved_settings;
+          if (saved !== undefined) {
+            savedChannelSettings = renderSettingsDisclosure("Saved channel settings",
+              SAVED_CHANNEL_FIELDS.map(name => ({name, value: saved[name]})));
+            savedChannelSettings.className = "saved-channel-settings";
+            edit["entry-apply"].before(savedChannelSettings);
+          }
           edit["edit-entry"].textContent = label;
           const copying = copySources.length > 0;
           edit["entry-operation"].value = copying ? "copy-channel" : "rename";
@@ -857,11 +879,11 @@
     list.append(key, name);
   }
 
-  function renderInheritedSettings(settings) {
+  function renderSettingsDisclosure(heading, settings) {
     const details = document.createElement("details");
     const label = document.createElement("summary");
     const list = document.createElement("dl");
-    label.textContent = "Inherited settings";
+    label.textContent = heading;
     for (const {name, value} of settings) appendReviewField(list, name, value || "—");
     details.append(label, list);
     return details;
@@ -888,7 +910,7 @@
         appendReviewField(names, "New name", change.after);
         appendReviewField(names, frequency ? "Frequency" : "Talkgroup ID",
           frequency ? `${copy.channel_value} MHz` : copy.channel_value);
-        row.append(location, names, renderInheritedSettings(copy.inherited));
+        row.append(location, names, renderSettingsDisclosure("Inherited settings", copy.inherited));
       } else {
         for (const [index, value] of [source, change.after].entries()) {
           if (value === null) continue;
@@ -936,6 +958,10 @@
     edit["reload-draft"].hidden = !hasDraft || !draftUncertain;
     edit["reload-draft"].disabled = draftBusy;
     edit["entry-form"].hidden = entryNode === null || draftUncertain;
+    if (edit["entry-form"].hidden) {
+      savedChannelSettings?.remove();
+      savedChannelSettings = null;
+    }
     for (const element of edit["entry-form"].elements) element.disabled = draftBusy;
     const operation = edit["entry-operation"];
     const entryOperations = entryNode?.operations.duplicate || entryNode?.operations.delete

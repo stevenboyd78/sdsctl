@@ -1329,6 +1329,103 @@ def test_draft_reviews_and_exports_exact_channel_alert_volume(
     assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 
+def test_draft_projects_only_supported_saved_channel_settings(tmp_path: Path) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    rows = hpd.splitlines(keepends=True)
+    conventional = next(line for line in rows if line.startswith(b"C-Freq\t"))
+    trunked = next(line for line in rows if line.startswith(b"TGID\t"))
+    turn_on = conventional.replace(
+        b"\tNFM\t\t2\tOff\t2\t0\tOff\tAuto\tOff\tOn\t",
+        b"\tNFM\t\t999\tOff\t2\t0\tOff\tAuto\tCyan\tFast Blink\t",
+    )
+    opaque = trunked.replace(
+        b"\tDIGITAL\t2\t2\t0\tOff\tAuto\tOff\tOn\t",
+        b"\tDIGITAL\tFuture 81\t2\t0\tOff\tAuto\t<x-unknown>\tSteady Future\t",
+    )
+    bound = turn_on.replace(b"C-Freq\t\t\t", b"C-Freq\tChannelId=7\t\t", 1).replace(
+        b"Synthetic Channel", b"Bound channel",
+    )
+    too_long = turn_on.replace(b"Synthetic Channel", b"Long value channel").replace(
+        b"\tCyan\t", b"\t" + b"X" * 65 + b"\t",
+    )
+    control = opaque.replace(b"Synthetic Dispatch", b"Control byte channel").replace(
+        b"\t<x-unknown>\t", b"\tOff\x01\t",
+    )
+    extended = turn_on.replace(b"Synthetic Channel", b"Extended channel").replace(
+        b"\tOff\tOff\r\n", b"\tOff\tOff\tFuture\r\n",
+    )
+    bound_trunked = opaque.replace(b"TGID\t\t\t", b"TGID\tChannelId=9\t\t", 1).replace(
+        b"Synthetic Dispatch", b"Bound talkgroup",
+    )
+    hpd = hpd.replace(conventional, turn_on + bound + too_long + extended).replace(
+        trunked, opaque + control + bound_trunked,
+    )
+    snapshot = FavoritesStorageSnapshot(catalog, (FavoritesStorageDocument("f_000001.hpd", hpd),))
+    field = "channel_saved_settings"
+
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        original = store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Projected channel settings must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with (
+            TestClient(app, base_url=ORIGIN) as operator,
+            TestClient(app, base_url=ORIGIN) as other,
+        ):
+            assert _open_draft(operator).status_code == 401
+            _login(operator, display=True)
+            assert _open_draft(operator).status_code == 403
+            _login(operator)
+            _login(other)
+            preview = _open(operator).json()["preview"]
+            preview_nodes = operator.get(
+                f"{FAVORITES_PROFILE_PREVIEW_PATH}/{preview['workspace_id']}/revisions/0/nodes"
+            ).json()["nodes"]
+            assert all(field not in node for node in preview_nodes)
+            export_options = {"profile_id": PROFILE_ID, "profile_revision": 1}
+            before = operator.post(_EXPORT_PATH, headers=_CREATION_HEADERS, json=export_options)
+            assert before.status_code == 200
+
+            opened = _open_draft(operator)
+            assert opened.status_code == 200
+            state = opened.json()
+            path = f"{_DRAFT_PATH}/{state['draft']['workspace_id']}"
+            assert other.get(path).status_code == 404
+            reloaded = operator.get(path).json()
+            assert reloaded["nodes"] == state["nodes"]
+            for snapshot_state in (state, reloaded):
+                assert snapshot_state["draft"]["revision"] == 0
+                assert snapshot_state["draft"]["dirty"] is False
+            assert {
+                node["name"]: node[field] for node in state["nodes"] if field in node
+            } == {
+                "Synthetic Channel": {
+                    "Service type ID": "999", "Alert color": "Cyan", "Alert pattern": "Fast Blink",
+                },
+                "Synthetic Dispatch": {
+                    "Service type ID": "Future 81",
+                    "Alert color": "<x-unknown>",
+                    "Alert pattern": "Steady Future",
+                },
+            }
+            assert {
+                "Bound channel", "Bound talkgroup", "Extended channel", "Long value channel",
+                "Control byte channel", "Synthetic Talkgroup",
+            }.issubset(node["name"] for node in state["nodes"])
+            assert _draft_post(operator, state["draft"], "discard").status_code == 200
+            after = operator.post(_EXPORT_PATH, headers=_CREATION_HEADERS, json=export_options)
+            assert before.content == after.content
+            with zipfile.ZipFile(io.BytesIO(after.content)) as archive:
+                assert archive.read("favorites_lists/f_list.cfg") == catalog
+                assert archive.read("favorites_lists/f_000001.hpd") == hpd
+
+        assert store.get_profile(PROFILE_ID).snapshot == original.snapshot
+
+
 def test_draft_copies_channels_into_empty_same_system_departments(tmp_path: Path) -> None:
     catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
     lines = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes().splitlines(keepends=True)

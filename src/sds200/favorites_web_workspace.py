@@ -216,6 +216,7 @@ class FavoritesWebNode:
     channel_volume_offset: str | None = None
     channel_alert_tone: str | None = None
     channel_alert_volume: str | None = None
+    channel_saved_settings: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -773,6 +774,9 @@ class FavoritesWebWorkspaces:
                     )
                     else None
                 )
+                copy_settings = (
+                    favorites_channel_copy_settings(channel) if channel is not None else None
+                )
                 nodes.append(FavoritesWebNode(
                     node_id=self._node_id_locked(workspace, node.path),
                     parent_node_id=(
@@ -807,8 +811,10 @@ class FavoritesWebWorkspaces:
                     channel_alert_volume=(
                         favorites_channel_alert_volume(channel) if channel is not None else None
                     ),
-                    can_supply_channel_copy=(
-                        channel is not None and favorites_channel_copy_settings(channel) is not None
+                    can_supply_channel_copy=copy_settings is not None,
+                    channel_saved_settings=tuple(
+                        (label, value) for label, value in copy_settings or ()
+                        if label in {"Service type ID", "Alert color", "Alert pattern"}
                     ),
                     can_receive_channel_copy=(
                         profile_draft
