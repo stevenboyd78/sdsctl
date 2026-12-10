@@ -20,6 +20,7 @@ from sds200 import (
 )
 from sds200.favorites_editing import (
     favorites_channel_alert_tone,
+    favorites_channel_alert_volume,
     favorites_channel_attenuation,
     favorites_channel_avoid,
     favorites_channel_delay,
@@ -27,6 +28,7 @@ from sds200.favorites_editing import (
     favorites_channel_priority,
     favorites_channel_volume_offset,
     replace_favorites_channel_alert_tone,
+    replace_favorites_channel_alert_volume,
     replace_favorites_channel_attenuation,
     replace_favorites_channel_avoid,
     replace_favorites_channel_delay,
@@ -893,6 +895,57 @@ def test_alert_tone_ignores_unproven_conventional_rows(old: bytes, new: bytes) -
     assert favorites_channel_alert_tone(target.record) is None
     with pytest.raises(FavoritesRecordEditError, match="supported alert tone"):
         replace_favorites_channel_alert_tone(original, target, "1")
+    assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize("after", ("Auto", *(str(level) for level in range(1, 16))))
+def test_alert_volume_changes_only_its_saved_field(after: str) -> None:
+    before = "7" if after == "Auto" else "Auto"
+    # The analog tone, activation alert, light settings and all other fields must carry over.
+    prefix = b"\tNFM\tTONE=C103.5\t2\tOff\t2\t0\t8\t"
+    before_fields = prefix + before.encode("ascii") + b"\t"
+    after_fields = prefix + after.encode("ascii") + b"\t"
+    hpd = _HPD.replace(_ALERT_TONE_FIELD, before_fields, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert favorites_channel_alert_volume(target.record) == before
+
+    intended, saved_before, saved_after = replace_favorites_channel_alert_volume(
+        original, target, after,
+    )
+
+    assert (saved_before, saved_after) == (before, after)
+    assert intended.catalog_bytes == original.catalog_bytes
+    assert intended.documents[0].content == _HPD.replace(_ALERT_TONE_FIELD, after_fields, 1)
+    assert original.documents[0].content == hpd
+    revised_target = select_favorites_record_target(intended, 5, document_index=0)
+    assert favorites_channel_alert_volume(revised_target.record) == after
+    assert favorites_channel_alert_tone(revised_target.record) == "8"
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_alert_volume(intended, target, after)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (b"\tOff\tAuto\t", b"\tOff\tAUTO\t"),
+        (b"\tOff\tAuto\t", b"\tOff\t0\t"),
+        (b"\tOff\tAuto\t", b"\tOff\t01\t"),
+        (b"\tOff\tAuto\t", b"\tOff\t16\t"),
+        (b"\tOff\tAuto\t", b"\tOff\t\t"),
+        (b"\tOff\tAuto\t", b"\tUnknown\tAuto\t"),
+        (_ALERT_TONE_FIELD, _ALERT_TONE_FIELD + b"Future\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\tC-FreqId=1\t\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\t\tC-GroupId=1\t"),
+    ],
+)
+def test_alert_volume_ignores_unproven_conventional_rows(old: bytes, new: bytes) -> None:
+    hpd = _HPD.replace(old, new, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert favorites_channel_alert_volume(target.record) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported alert volume"):
+        replace_favorites_channel_alert_volume(original, target, "15")
     assert original.documents[0].content == hpd
 
 
