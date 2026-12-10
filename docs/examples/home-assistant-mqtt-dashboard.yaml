@@ -1,0 +1,96 @@
+# Optional stock Home Assistant dashboard for one scanner.
+# Replace the example entity IDs with the IDs shown for your MQTT device.
+title: SDS scanner
+views:
+  - title: Scanner
+    path: scanner
+    icon: mdi:radio
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: entities
+            title: Current activity
+            icon: mdi:radio
+            show_header_toggle: false
+            entities:
+              - entity: sensor.uniden_sds200_screen_kind
+                name: Screen
+              - entity: sensor.uniden_sds200_system
+                name: System
+              - entity: sensor.uniden_sds200_department
+                name: Department
+              - entity: sensor.uniden_sds200_channel
+                name: Channel
+              - entity: sensor.uniden_sds200_site
+                name: Site
+              - entity: sensor.uniden_sds200_channel_number
+                name: Channel number
+      - type: grid
+        cards:
+          - type: entities
+            title: RF
+            icon: mdi:signal
+            show_header_toggle: false
+            entities:
+              - entity: sensor.uniden_sds200_frequency
+                name: Frequency
+              - entity: sensor.uniden_sds200_modulation
+                name: Modulation
+              - entity: sensor.uniden_sds200_signal
+                name: Signal
+              - entity: sensor.uniden_sds200_rssi
+                name: RSSI
+      - type: grid
+        cards:
+          - type: entities
+            title: Identity
+            icon: mdi:identifier
+            show_header_toggle: false
+            entities:
+              - entity: sensor.uniden_sds200_service_type
+                name: Service type
+              - entity: sensor.uniden_sds200_talkgroup_id
+                name: Talkgroup ID
+              - entity: sensor.uniden_sds200_unit_id
+                name: Unit ID
+              - entity: sensor.uniden_sds200_p25_status_reported
+                name: P25 status (reported)
+      - type: grid
+        cards:
+          - type: entities
+            title: Daemon and scanner
+            icon: mdi:heart-pulse
+            show_header_toggle: false
+            entities:
+              - entity: binary_sensor.uniden_sds200_scanner_connection
+                name: Scanner connection
+              - entity: sensor.uniden_sds200_daemon_state
+                name: Daemon state
+              - entity: sensor.uniden_sds200_battery_raw
+                name: Battery (raw)
+      - type: grid
+        cards:
+          - type: entities
+            title: Audio and recordings
+            icon: mdi:waveform
+            show_header_toggle: false
+            entities:
+              - entity: binary_sensor.uniden_sds200_audio
+                name: Audio
+              - entity: binary_sensor.uniden_sds200_recording
+                name: Recording
+              - entity: sensor.uniden_sds200_recording_status
+                name: Recording status
+      - type: grid
+        cards:
+          - type: entities
+            title: Tone-Out
+            icon: mdi:bell-outline
+            show_header_toggle: false
+            entities:
+              - entity: sensor.uniden_sds200_tone_out_tone_a
+                name: Configured tone A
+              - entity: sensor.uniden_sds200_tone_out_tone_b
+                name: Configured tone B
