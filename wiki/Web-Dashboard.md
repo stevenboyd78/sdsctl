@@ -11,6 +11,8 @@ Recordings, and Diagnostics panes in one responsive browser workspace. It remain
 the existing daemon and does not open a second scanner-control or RTSP/RTP audio
 connection.
 
+To compare dashboard styles, [browse the theme gallery](#theme-gallery).
+
 ## Open the dashboard
 
 For local standalone use, install the web extra, start the daemon, and start the
@@ -39,6 +41,46 @@ The Controls pane places the current System, Department, Site, or Channel
 directly above its Hold or Release action. Each action row also reports
 **Held**, **Not held**, or **Unavailable**, with Previous and Next navigation
 available for that same System, Department, Site, or Channel.
+
+## Theme gallery
+
+Select a theme to open its preview page. The core themes cover Full HD,
+desktop, compact landscape, and portrait phone. The Cinematic collection
+shows Full HD previews.
+
+### Core themes
+
+- <a name="system"></a>[System](Web-Dashboard-Theme-System)
+- <a name="lcars"></a>[LCARS](Web-Dashboard-Theme-LCARS)
+- <a name="matrix-inspired"></a>[Matrix-inspired](Web-Dashboard-Theme-Matrix)
+- <a name="first-responder"></a>[First Responder](Web-Dashboard-Theme-First-Responder)
+- <a name="amateur-radio"></a>[Amateur Radio](Web-Dashboard-Theme-Amateur-Radio)
+- <a name="pip-boy-inspired"></a>[Pip-Boy-inspired](Web-Dashboard-Theme-Pip-Boy-Inspired)
+
+### Cinematic collection
+
+- <a name="mission-control"></a>[Mission Control](Web-Dashboard-Theme-Mission-Control)
+- <a name="cyberpunk-night"></a>[Cyberpunk Night](Web-Dashboard-Theme-Cyberpunk-Night)
+- <a name="synthwave-outrun"></a>[Synthwave Outrun](Web-Dashboard-Theme-Synthwave)
+- <a name="cold-war-radar"></a>[Cold War Radar](Web-Dashboard-Theme-Cold-War-Radar)
+- <a name="dieselpunk-command"></a>[Dieselpunk Command](Web-Dashboard-Theme-Dieselpunk-Command)
+- <a name="steampunk-telegraph"></a>[Steampunk Telegraph](Web-Dashboard-Theme-Steampunk-Telegraph)
+- <a name="retro-arcade"></a>[Retro Arcade](Web-Dashboard-Theme-Retro-Arcade)
+- <a name="y2k-media-center"></a>[Y2K Media Center](Web-Dashboard-Theme-Y2K-Media)
+- <a name="mecha-operations"></a>[Mecha Operations](Web-Dashboard-Theme-Mecha-Operations)
+- <a name="comic-book"></a>[Comic Book](Web-Dashboard-Theme-Comic-Book)
+- <a name="wizarding-archive"></a>[Wizarding Archive](Web-Dashboard-Theme-Wizarding-Archive)
+- <a name="gothic-cathedral"></a>[Gothic Cathedral](Web-Dashboard-Theme-Gothic-Cathedral)
+- <a name="fantasy-cartographer"></a>[Fantasy Cartographer](Web-Dashboard-Theme-Fantasy-Cartographer)
+- <a name="desert-empire"></a>[Desert Empire](Web-Dashboard-Theme-Desert-Empire)
+- <a name="carrier-air-wing"></a>[Carrier Air Wing](Web-Dashboard-Theme-Carrier-Air-Wing)
+- <a name="motorsport-pit-wall"></a>[Motorsport Pit Wall](Web-Dashboard-Theme-Motorsport-Pit-Wall)
+- <a name="noir-detective"></a>[Noir Detective](Web-Dashboard-Theme-Noir-Detective)
+- <a name="art-deco-radio"></a>[Art Deco Radio](Web-Dashboard-Theme-Art-Deco-Radio)
+- <a name="solarpunk-communications"></a>[Solarpunk Communications](Web-Dashboard-Theme-Solarpunk)
+- <a name="national-parks-ranger"></a>[National Parks Ranger](Web-Dashboard-Theme-National-Parks)
+- <a name="galactic-operations"></a>[Galactic Operations](Web-Dashboard-Theme-Galactic-Operations)
+- <a name="tactical-field"></a>[Tactical Field](Web-Dashboard-Theme-Tactical-Field)
 
 ## Choose a theme
 
@@ -94,76 +136,7 @@ omitted from that narrow presentation while the selector retains its accessible
 name, leaving more height for the active workspace without abbreviating theme
 names.
 
-### System
-
-![System theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-system-1920x1080.png)
-
-![System theme at 1366x768](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-system-1366x768.png)
-
-![System theme at 800x480](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-system-800x480.png)
-
-![System theme at a 390x844 CSS viewport and DPR2](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-system-390x844-dpr2.png)
-
-### LCARS
-
-LCARS now uses the replacement v2 design. These captures use the Classic palette
-and Antonio font, with Site directly beneath System and segmented frame rails.
-The stable theme choice remains **LCARS**; see
-[LCARS design and migration](https://github.com/stevenboyd78/sdsctl/blob/main/docs/lcars-v2.md).
-
-![LCARS theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-lcars-1920x1080.png)
-
-![LCARS theme at 1366x768](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-lcars-1366x768.png)
-
-![LCARS theme at 800x480](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-lcars-800x480.png)
-
-![LCARS theme at a 390x844 CSS viewport and DPR2](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-lcars-390x844-dpr2.png)
-
-### Matrix-inspired
-
-![Matrix-inspired theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-matrix-1920x1080.png)
-
-![Matrix-inspired theme at 1366x768](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-matrix-1366x768.png)
-
-![Matrix-inspired theme at 800x480](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-matrix-800x480.png)
-
-![Matrix-inspired theme at a 390x844 CSS viewport and DPR2](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-matrix-390x844-dpr2.png)
-
-### First Responder
-
-![First Responder theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-first-responder-1920x1080.png)
-
-![First Responder theme at 1366x768](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-first-responder-1366x768.png)
-
-![First Responder theme at 800x480](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-first-responder-800x480.png)
-
-![First Responder theme at a 390x844 CSS viewport and DPR2](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-first-responder-390x844-dpr2.png)
-
-### Amateur Radio
-
-![Amateur Radio theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-amateur-radio-1920x1080.png)
-
-![Amateur Radio theme at 1366x768](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-amateur-radio-1366x768.png)
-
-![Amateur Radio theme at 800x480](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-amateur-radio-800x480.png)
-
-![Amateur Radio theme at a 390x844 CSS viewport and DPR2](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-amateur-radio-390x844-dpr2.png)
-
-### Pip-Boy-inspired
-
-![Pip-Boy-inspired theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-pip-boy-inspired-1920x1080.png)
-
-![Pip-Boy-inspired theme at 1366x768](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-pip-boy-inspired-1366x768.png)
-
-![Pip-Boy-inspired theme at 800x480](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-pip-boy-inspired-800x480.png)
-
-![Pip-Boy-inspired theme at a 390x844 CSS viewport and DPR2](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-pip-boy-inspired-390x844-dpr2.png)
-
-Pip-Boy-inspired is an original project-owned field-terminal treatment. It uses
-local declarative CSS and contains no game artwork, logos, screenshots, sounds,
-proprietary fonts, copied hardware geometry, or remote resources.
-
-## Cinematic collection
+## Cinematic layouts
 
 These 22 original project-owned themes evoke broad genres and operational
 settings without using franchise names, logos, characters, screenshots,
@@ -187,94 +160,6 @@ matrix: System and Department on the first row, then Channel and Site on the
 second. Decorative panoramic reactions supplement those semantic fields; they
 never replace the visible held-field state.
 
-### Mission Control
-
-![Mission Control theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-mission-control-1920x1080.png)
-
-### Cyberpunk Night
-
-![Cyberpunk Night theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-cyberpunk-night-1920x1080.png)
-
-### Synthwave Outrun
-
-![Synthwave Outrun theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-synthwave-1920x1080.png)
-
-### Cold War Radar
-
-![Cold War Radar theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-cold-war-radar-1920x1080.png)
-
-### Dieselpunk Command
-
-![Dieselpunk Command theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-dieselpunk-command-1920x1080.png)
-
-### Steampunk Telegraph
-
-![Steampunk Telegraph theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-steampunk-telegraph-1920x1080.png)
-
-### Retro Arcade
-
-![Retro Arcade theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-retro-arcade-1920x1080.png)
-
-### Y2K Media Center
-
-![Y2K Media Center theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-y2k-media-1920x1080.png)
-
-### Mecha Operations
-
-![Mecha Operations theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-mecha-operations-1920x1080.png)
-
-### Comic Book
-
-![Comic Book theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-comic-book-1920x1080.png)
-
-### Wizarding Archive
-
-![Wizarding Archive theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-wizarding-archive-1920x1080.png)
-
-### Gothic Cathedral
-
-![Gothic Cathedral theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-gothic-cathedral-1920x1080.png)
-
-### Fantasy Cartographer
-
-![Fantasy Cartographer theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-fantasy-cartographer-1920x1080.png)
-
-### Desert Empire
-
-![Desert Empire theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-desert-empire-1920x1080.png)
-
-### Carrier Air Wing
-
-![Carrier Air Wing theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-carrier-air-wing-1920x1080.png)
-
-### Motorsport Pit Wall
-
-![Motorsport Pit Wall theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-motorsport-pit-wall-1920x1080.png)
-
-### Noir Detective
-
-![Noir Detective theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-noir-detective-1920x1080.png)
-
-### Art Deco Radio
-
-![Art Deco Radio theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-art-deco-radio-1920x1080.png)
-
-### Solarpunk Communications
-
-![Solarpunk Communications theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-solarpunk-1920x1080.png)
-
-### National Parks Ranger
-
-![National Parks Ranger theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-national-parks-1920x1080.png)
-
-### Galactic Operations
-
-![Galactic Operations theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-galactic-operations-1920x1080.png)
-
-### Tactical Field
-
-![Tactical Field theme at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-cinematic-tactical-field-1920x1080.png)
-
 ## Waterfall references
 
 The Waterfall pane uses the daemon-owned private waterfall service only while a
@@ -282,13 +167,8 @@ visible authenticated browser consumer exists. Its spectrum and rolling history
 are relative and uncalibrated; they do not claim dB, RF-power, or documented FFT
 magnitude semantics.
 
-### System Waterfall at 1920x1080
-
-![System theme Waterfall pane at 1920x1080](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-system-waterfall-1920x1080.png)
-
-### Pip-Boy-inspired Waterfall at 800x480
-
-![Pip-Boy-inspired theme Waterfall pane at 800x480](https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/theme-pip-boy-inspired-waterfall-800x480.png)
+- <a name="system-waterfall-at-1920x1080"></a>[System Waterfall at 1920×1080](Web-Dashboard-Theme-System#waterfall)
+- <a name="pip-boy-inspired-waterfall-at-800x480"></a>[Pip-Boy-inspired Waterfall at 800×480](Web-Dashboard-Theme-Pip-Boy-Inspired#waterfall)
 
 ## Security boundary
 

@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -242,6 +243,60 @@ def test_generator_help_requires_node_24_and_exact_css_viewports() -> None:
 
 def test_checked_in_gallery_docs_and_wiki_are_one_exact_contract() -> None:
     assert screenshots._gallery_contract_errors() == ()
+
+
+def test_wiki_gallery_preserves_legacy_deep_links() -> None:
+    # Most old heading slugs match the theme IDs without the cinematic prefix.
+    legacy_slugs = {
+        "matrix": "matrix-inspired",
+        "cinematic-synthwave": "synthwave-outrun",
+        "cinematic-y2k-media": "y2k-media-center",
+        "cinematic-solarpunk": "solarpunk-communications",
+        "cinematic-national-parks": "national-parks-ranger",
+    }
+    expected = {
+        legacy_slugs.get(theme, theme.removeprefix("cinematic-")): screenshots._wiki_theme_page(
+            theme
+        ).stem
+        for theme in _EXPECTED_THEMES
+    }
+    expected["system-waterfall-at-1920x1080"] = "Web-Dashboard-Theme-System#waterfall"
+    expected["pip-boy-inspired-waterfall-at-800x480"] = (
+        "Web-Dashboard-Theme-Pip-Boy-Inspired#waterfall"
+    )
+    index = screenshots._REPOSITORY_ROOT / screenshots._GALLERY_WIKI
+    anchored_links = re.findall(
+        r'^- <a name="([a-z0-9-]+)"></a> *\[[^\]]+\]\((Web-Dashboard-Theme-[\w#-]+)\)$',
+        index.read_text(encoding="utf-8"),
+        flags=re.MULTILINE,
+    )
+    assert dict(anchored_links) == expected
+    assert len(anchored_links) == len(expected)
+
+
+def test_wiki_gallery_rejects_missing_links_and_misplaced_captures(tmp_path: Path) -> None:
+    wiki = screenshots._GALLERY_WIKI.parent
+    shutil.copytree(screenshots._REPOSITORY_ROOT / wiki, tmp_path / wiki)
+
+    index = tmp_path / screenshots._GALLERY_WIKI
+    index.write_text(
+        index.read_text(encoding="utf-8").replace("](Web-Dashboard-Theme-System)", "](Home)", 1),
+        encoding="utf-8",
+    )
+    system = tmp_path / screenshots._wiki_theme_page("system")
+    system.write_text(
+        system.read_text(encoding="utf-8")
+        .replace("theme-system-1920x1080.png", "theme-lcars-1920x1080.png", 1)
+        .replace("](Web-Dashboard#theme-gallery)", "](Home)", 1),
+        encoding="utf-8",
+    )
+
+    page = system.relative_to(tmp_path)
+    assert screenshots._wiki_gallery_contract_errors(tmp_path) == [
+        "wiki gallery index must link to every theme preview exactly once",
+        f"{page} must contain exactly its theme's authoritative screenshots",
+        f"{page} must link back to the wiki theme gallery",
+    ]
 
 
 def test_demo_theme_route_accepts_only_the_exact_capture_themes() -> None:
@@ -1238,10 +1293,10 @@ def test_gallery_rejects_missing_symlink_directory_and_nonregular_images(
     gallery = tmp_path / screenshots._GALLERY_DIRECTORY
     gallery.parent.mkdir(parents=True)
     shutil.copytree(screenshots._REPOSITORY_ROOT / screenshots._GALLERY_DIRECTORY, gallery)
-    for relative in (screenshots._GALLERY_GUIDE, screenshots._GALLERY_WIKI):
-        destination = tmp_path / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(screenshots._REPOSITORY_ROOT / relative, destination)
+    wiki = screenshots._GALLERY_WIKI.parent
+    shutil.copytree(screenshots._REPOSITORY_ROOT / wiki, tmp_path / wiki)
+    guide = screenshots._GALLERY_GUIDE
+    shutil.copyfile(screenshots._REPOSITORY_ROOT / guide, tmp_path / guide)
 
     capture = screenshots.CAPTURES[0]
     screenshot = gallery / capture.filename
@@ -1291,6 +1346,7 @@ def test_source_distribution_requires_exact_regular_checkout_copies(
     }
     assert "scripts/audit_web_dashboard_browser.mjs" in source_contents
     assert "scripts/capture_web_dashboard_screenshot.mjs" in source_contents
+    assert "wiki/Web-Dashboard-Theme-Mission-Control.md" in source_contents
 
     def write_distribution(
         filename: str,

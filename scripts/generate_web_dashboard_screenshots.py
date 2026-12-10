@@ -279,6 +279,9 @@ _CAPTURE_HELPER = Path("scripts/capture_web_dashboard_screenshot.mjs")
 _GALLERY_DIRECTORY = Path("docs/assets/web-dashboard")
 _GALLERY_GUIDE = Path("docs/web-dashboard.md")
 _GALLERY_WIKI = Path("wiki/Web-Dashboard.md")
+_WIKI_THEME_PAGE_PREFIX = "Web-Dashboard-Theme-"
+_WIKI_THEME_PAGE_LINK = re.compile(rf"\]\(({_WIKI_THEME_PAGE_PREFIX}[\w-]+)\)")
+_WIKI_GALLERY_ANCHOR = "Web-Dashboard#theme-gallery"
 _WIKI_RAW_IMAGE_PREFIX = (
     "https://raw.githubusercontent.com/stevenboyd78/sdsctl/main/docs/assets/web-dashboard/"
 )
@@ -1685,6 +1688,52 @@ def _markdown_image_targets(path: Path) -> tuple[str, ...]:
     return tuple(target.strip() for target in _MARKDOWN_IMAGE.findall(text))
 
 
+def _wiki_theme_page(theme: str) -> Path:
+    slug = "LCARS" if theme == "lcars" else theme.removeprefix("cinematic-").title()
+    return _GALLERY_WIKI.with_name(f"{_WIKI_THEME_PAGE_PREFIX}{slug}.md")
+
+
+def _wiki_gallery_contract_errors(root: Path) -> list[str]:
+    errors: list[str] = []
+    expected_pages = {_wiki_theme_page(theme).stem for theme in _THEMES}
+    try:
+        index = (root / _GALLERY_WIKI).read_text(encoding="utf-8")
+    except OSError as error:
+        errors.append(f"cannot inspect {_GALLERY_WIKI}: {error}")
+    else:
+        links = _WIKI_THEME_PAGE_LINK.findall(index)
+        if len(links) != len(expected_pages) or set(links) != expected_pages:
+            errors.append("wiki gallery index must link to every theme preview exactly once")
+        if any(target.strip().endswith(".png") for target in _MARKDOWN_IMAGE.findall(index)):
+            errors.append("wiki gallery screenshots belong on their theme preview pages")
+
+    wiki_directory = root / _GALLERY_WIKI.parent
+    observed_pages = {path.stem for path in wiki_directory.glob(f"{_WIKI_THEME_PAGE_PREFIX}*.md")}
+    for extra in sorted(observed_pages - expected_pages):
+        errors.append(f"unexpected wiki theme preview: {extra}.md")
+
+    for theme in _THEMES:
+        page = _wiki_theme_page(theme)
+        try:
+            content = (root / page).read_text(encoding="utf-8")
+        except OSError as error:
+            errors.append(f"cannot inspect {page}: {error}")
+            continue
+
+        expected = {
+            f"{_WIKI_RAW_IMAGE_PREFIX}{capture.filename}"
+            for capture in CAPTURES
+            if capture.theme == theme
+        }
+        targets = [target.strip() for target in _MARKDOWN_IMAGE.findall(content)]
+        if len(targets) != len(expected) or set(targets) != expected:
+            errors.append(f"{page} must contain exactly its theme's authoritative screenshots")
+        if f"]({_WIKI_GALLERY_ANCHOR})" not in content:
+            errors.append(f"{page} must link back to the wiki theme gallery")
+
+    return errors
+
+
 def _gallery_contract_errors(root: Path = _REPOSITORY_ROOT) -> tuple[str, ...]:
     """Return exact source-gallery contract violations without starting Chrome."""
 
@@ -1744,22 +1793,7 @@ def _gallery_contract_errors(root: Path = _REPOSITORY_ROOT) -> tuple[str, ...]:
             "gallery asset exactly once"
         )
 
-    expected_wiki_targets = {
-        f"{_WIKI_RAW_IMAGE_PREFIX}{filename}" for filename in expected_filenames
-    }
-    try:
-        wiki_targets = tuple(
-            target
-            for target in _markdown_image_targets(root / _GALLERY_WIKI)
-            if target.endswith(".png")
-        )
-    except OSError as error:
-        errors.append(f"cannot inspect {_GALLERY_WIKI}: {error}")
-        wiki_targets = ()
-    if len(wiki_targets) != len(CAPTURES) or set(wiki_targets) != expected_wiki_targets:
-        errors.append(
-            "wiki PNG references do not name each authoritative raw-main gallery asset exactly once"
-        )
+    errors.extend(_wiki_gallery_contract_errors(root))
     return tuple(errors)
 
 
@@ -1788,6 +1822,7 @@ def _required_sdist_sources(root: Path = _REPOSITORY_ROOT) -> dict[str, Path]:
         _GALLERY_GUIDE,
         Path("docs/assets/README.md"),
         _GALLERY_WIKI,
+        *(_wiki_theme_page(theme) for theme in _THEMES),
         Path("scripts/generate_web_dashboard_screenshots.py"),
         _CAPTURE_HELPER,
         Path("scripts/audit_web_dashboard_browser.mjs"),
