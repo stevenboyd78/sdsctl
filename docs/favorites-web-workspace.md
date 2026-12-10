@@ -142,7 +142,8 @@ to a `sdsctl web` invocation that already uses `--authenticated-lan`,
 `--favorites-profile-directory`, and `--favorites-profile-editing`.
 The optional `port` defaults to `21`, and `timeout` gives the per-operation
 FTP timeout in seconds with a default of `10`. The source is contacted when
-an operator requests an import. A successful import creates an SDS200
+an operator requests an import. The web server ends a configured read after
+30 seconds across all FTP operations. A successful import creates an SDS200
 profile at revision 1 and keeps the scanner files intact.
 
 ## Edit a saved profile

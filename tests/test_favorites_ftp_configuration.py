@@ -27,6 +27,7 @@ def test_source_manifest_uses_defaults_and_resolves_only_on_read(tmp_path: Path)
     environment: dict[str, str] = {}
     source = load_favorites_ftp_source_configuration(_manifest(tmp_path), environ=environment)
     assert source.label == "home-sds200"
+    assert source.isolated_read is True
     configuration = source.storage.configuration
     assert configuration.host == "scanner.example"
     assert configuration.favorites_directory == "/BCDx36HP/favorites_lists"

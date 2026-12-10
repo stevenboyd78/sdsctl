@@ -62,6 +62,7 @@ def load_favorites_ftp_source_configuration(
         return FavoritesFtpProfileSource(
             source["label"],
             FavoritesFtpStorageSource(configuration, secret_resolver=environment.__getitem__),
+            isolated_read=True,
         )
     except (TypeError, ValueError):
         raise ConfigurationError(_INVALID_FIELDS) from None

@@ -587,11 +587,8 @@ class FavoritesFtpStorageSource:
                 "Favorites FTP secret resolver must be callable."
             )
 
-    def read_snapshot(self, *, max_documents: int | None = None) -> FavoritesStorageSnapshot:
-        """Return exact two-pass stable read-only FTP evidence."""
-
-        if max_documents is not None:
-            _validate_positive_integer(max_documents, label="Favorites FTP maximum documents")
+    def resolve_read_password(self) -> str:
+        """Resolve the private password for a single admitted FTP read."""
         variable = (
             self.configuration
             .credential
@@ -612,6 +609,14 @@ class FavoritesFtpStorageSource:
                 "Favorites FTP read password secret is unavailable.",
             )
 
+        return password
+
+    def read_snapshot(self, *, max_documents: int | None = None) -> FavoritesStorageSnapshot:
+        """Return exact two-pass stable read-only FTP evidence."""
+
+        if max_documents is not None:
+            _validate_positive_integer(max_documents, label="Favorites FTP maximum documents")
+        password = self.resolve_read_password()
         try:
             session = self.session_factory(
                 self.configuration,

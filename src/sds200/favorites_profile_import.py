@@ -28,12 +28,15 @@ class FavoritesFtpProfileSource:
 
     label: str
     storage: FavoritesFtpStorageSource
+    isolated_read: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.label, str) or not _FTP_SOURCE_LABEL.fullmatch(self.label):
             raise ValueError("Favorites FTP source label is invalid.")
         if not isinstance(self.storage, FavoritesFtpStorageSource):
             raise TypeError("Favorites FTP source requires read-only FTP storage.")
+        if type(self.isolated_read) is not bool:
+            raise TypeError("Favorites FTP read isolation must be boolean.")
 
 
 def validate_favorites_import_snapshot(snapshot: FavoritesStorageSnapshot) -> None:

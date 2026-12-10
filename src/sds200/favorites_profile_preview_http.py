@@ -8,6 +8,7 @@ import io
 import json
 import re
 import threading
+import time
 import unicodedata
 import zipfile
 from collections.abc import Callable
@@ -19,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .favorites_editing import FavoritesRecordEditError
 from .favorites_editor import FavoritesEditorError
+from .favorites_ftp_worker import read_favorites_ftp_snapshot_before
 from .favorites_profile_http import present_favorites_profile_summary
 from .favorites_profile_import import (
     FavoritesFtpProfileSource,
@@ -475,9 +477,14 @@ class FavoritesProfilePreviewHTTP:
     async def _read_ftp(self, source: FavoritesFtpProfileSource) -> FavoritesStorageSnapshot:
         if not self._ftp_read_slot.acquire(blocking=False):
             raise _error(503, "The Favorites FTP source is busy.")
+        deadline = time.monotonic() + _FTP_READ_TIMEOUT_SECONDS
 
         def read() -> FavoritesStorageSnapshot:
             try:
+                if source.isolated_read:
+                    return read_favorites_ftp_snapshot_before(
+                        source.storage, limits=self._store.limits, deadline=deadline,
+                    )
                 return read_favorites_ftp_profile_snapshot(
                     source.storage, limits=self._store.limits,
                 )
@@ -495,8 +502,11 @@ class FavoritesProfilePreviewHTTP:
                 done.exception()
 
         worker.add_done_callback(observe_result)
+        complete, _ = await asyncio.wait({worker}, timeout=max(0.0, deadline - time.monotonic()))
+        if not complete:
+            raise _error(504, "The Favorites FTP read timed out.")
         try:
-            return await asyncio.wait_for(asyncio.shield(worker), _FTP_READ_TIMEOUT_SECONDS)
+            return worker.result()
         except TimeoutError:
             raise _error(504, "The Favorites FTP read timed out.") from None
 
