@@ -143,6 +143,7 @@ path without including unsupported field values.
 | `tui_psi_auto_recover` | `true` | none | `tui --psi-auto-recover`, `tui --no-psi-auto-recover` |
 | `tui_psi_recover_after` | `10.0` seconds | none | `tui --psi-recover-after` |
 | `tui_psi_recovery_cooldown` | `60.0` seconds | none | `tui --psi-recovery-cooldown` |
+| `tui_audio_metadata` | `false` | none | `tui --audio-metadata`, `tui --no-audio-metadata` |
 | `web_loopback_port` | `8000` | none | `web --listen-port` |
 | `web_loopback_access_log` | `true` | none | `web --access-log`, `web --no-access-log` |
 | `web_loopback_daemon_timeout` | 5.0 seconds if omitted | none | `web --daemon-timeout` |
@@ -312,15 +313,23 @@ version = 1
 [application]
 tui_audio_buffer_ms = 250
 tui_audio_history_limit = 100
+tui_audio_metadata = false
 ```
 
-These optional positive integers set the playback queue in milliseconds and
+The two optional positive integers set the playback queue in milliseconds and
 the maximum number of compatible recordings shown in a user-launched TUI.
 They apply to direct scanner and ordinary daemon-client launches. The defaults
 are shown above. For one launch, `--audio-buffer-ms` and
 `--audio-history-limit` override the respective saved values.
 
-Set buffer and history limits for managed displays in the
+Set `tui_audio_metadata = true` to write adjacent JSON sidecars for
+completed recordings in a user-launched TUI. The preference applies
+when the launch specifies `--audio-output` or `--audio-directory`.
+Use `--audio-metadata` or `--no-audio-metadata` to override the
+saved value for one launch. Explicit `--audio-metadata` requires
+a recording destination.
+
+Set buffer, history, and sidecar preferences for managed displays in the
 [service configuration](service-configuration.md).
 
 ## Startup and runtime configuration coverage
@@ -328,14 +337,15 @@ Set buffer and history limits for managed displays in the
 Safe, durable, non-secret preferences should ultimately be expressible in a
 versioned configuration document. Command-line forms remain useful as
 temporary higher-precedence overrides. The TUI startup view, timing and
-audio limits, ordinary loopback listener preferences, daemon PSI, RTSP and API timing,
-and Asterisk Music on Hold timing are covered above.
+audio limits and recording sidecars, ordinary loopback listener preferences,
+daemon PSI, RTSP and API timing, and Asterisk Music on Hold timing are covered
+above.
 
 The remaining long-running CLI surface was inventoried for staged follow-up:
 
 | Surface | Configuration-coverage gaps to evaluate | Boundary |
 | --- | --- | --- |
-| TUI audio and recording | playback device, recording directory/template/organization/metadata, and RTSP/RTP timing | Split durable preferences from overwrite requests and machine-specific endpoints before adding fields |
+| TUI audio and recording | playback device, recording directory/template/organization, and RTSP/RTP timing | Split durable preferences from overwrite requests and machine-specific endpoints before adding fields |
 | Daemon runtime | RTP timing, recording directory, API client counts and request sizes, and event and audio resource limits | Extend typed daemon configuration where it preserves conservative bounds and validation |
 | Native web runtime | ordinary loopback preferences covered above | Bind/exposure, TLS, authentication, password, experimental-device, and Home Assistant/container modes remain deliberate security boundaries |
 

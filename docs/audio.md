@@ -253,6 +253,11 @@ sdsctl --host 192.168.0.251 tui \
   --audio-metadata
 ```
 
+For ordinary TUI launches, you can save `tui_audio_metadata = true`
+in your application configuration. Supply a recording destination on
+each launch. Use `--no-audio-metadata` to turn sidecars off for one launch.
+See [Application configuration](configuration.md#tui-playback-buffer-and-recording-history).
+
 `ScannerTuiApp` forwards each immutable live PSI snapshot to `TuiAudioSession`.
 The session captures the latest available scanner state at successful recording
 start and stop boundaries, then writes the sidecar after WAV finalization.

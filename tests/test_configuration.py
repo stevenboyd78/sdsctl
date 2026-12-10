@@ -202,6 +202,7 @@ def test_application_configuration_defaults_include_provenance() -> None:
     assert resolved.configuration.web_loopback_daemon_pcmu_max_frame_bytes is None
     assert resolved.configuration.web_loopback_daemon_waterfall_max_record_bytes is None
     assert resolved.configuration.web_loopback_daemon_recording_file_max_content_bytes is None
+    assert resolved.configuration.tui_audio_metadata is False
     assert all(
         resolved.source_for(field) == "default"
         for field in APPLICATION_CONFIGURATION_FIELDS
@@ -466,6 +467,8 @@ def test_application_configuration_accepts_managed_theme_identifier() -> None:
         ({"tui_audio_buffer_ms": False}, "TUI audio buffer must be an integer"),
         ({"tui_audio_buffer_ms": 0}, "TUI audio buffer must be at least 1"),
         ({"tui_audio_history_limit": 0}, "TUI audio history limit must be at least 1"),
+        ({"tui_audio_metadata": 1}, "TUI audio metadata setting must be boolean"),
+        ({"tui_audio_metadata": "true"}, "TUI audio metadata setting must be boolean"),
     ],
 )
 def test_application_configuration_rejects_invalid_values(
