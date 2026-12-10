@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from sds200 import DaemonSocketLocation, cli, web_auth, web_dashboard
 from sds200.web_auth import WebDashboardAuthentication
@@ -1154,6 +1155,69 @@ def test_web_cli_favorites_profile_editing_requires_a_native_operator_store(
     ):
         assert cli.main(["web", "--favorites-profile-editing", *arguments], environ={}) == 2
         assert "--favorites-profile-editing requires" in capsys.readouterr().err
+
+
+def test_web_cli_exposes_the_configured_ftp_source_without_contacting_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    import ftplib
+
+    certificate = tmp_path / "dashboard.crt"
+    key = tmp_path / "dashboard.key"
+    source = tmp_path / "source.toml"
+    profiles = tmp_path / "profiles"
+    certificate.write_text("certificate", encoding="utf-8")
+    key.write_text("key", encoding="utf-8")
+    key.chmod(0o600)
+    source.write_text(
+        """version = 1
+[source]
+label = "office-sds200"
+host = "scanner.example"
+favorites_directory = "/BCDx36HP/favorites_lists"
+username = "example-reader"
+password_environment_variable = "SDSCTL_FTP_PASSWORD"
+""",
+        encoding="utf-8",
+    )
+    origin = "https://scanner.example:8443"
+    environment = {"SDSCTL_WEB_PASSWORD": "correct horse test password"}
+
+    def serve(app, **options):
+        assert options["authenticated_lan"] is True
+        with TestClient(app, base_url=origin) as client:
+            route = "/api/v1/favorites/ftp-import-sources"
+            assert client.get(route).status_code == 401
+            assert client.post(
+                "/auth/login", data={"password": environment["SDSCTL_WEB_PASSWORD"]},
+                headers={"Origin": origin}, follow_redirects=False,
+            ).status_code == 303
+            assert client.get(route).json() == {
+                "sources": [{"label": "office-sds200", "compatibility": "sds200"}],
+            }
+        return 0
+
+    monkeypatch.setattr(cli, "run_web_dashboard_server", serve)
+    monkeypatch.setattr(ftplib, "FTP", lambda: pytest.fail("Startup must not contact FTP"))
+    arguments = [
+        "web", "--authenticated-lan",
+        "--lan-listen-address", "192.168.0.25", "--lan-origin", origin,
+        "--lan-password-env", "SDSCTL_WEB_PASSWORD",
+        "--lan-tls-certfile", str(certificate), "--lan-tls-keyfile", str(key),
+        "--listen-port", "8443",
+        "--favorites-profile-directory", str(profiles),
+        "--favorites-ftp-source-config", str(source),
+    ]
+    assert cli.main(arguments, environ=environment) == 2
+    message = "--favorites-ftp-source-config requires --favorites-profile-editing"
+    assert message in capsys.readouterr().err
+    arguments.append("--favorites-profile-editing")
+    source.chmod(0o640)
+    assert cli.main(arguments, environ=environment) == 2
+    assert "absolute private manifest" in capsys.readouterr().err
+    assert not profiles.exists()
+    source.chmod(0o600)
+    assert cli.main(arguments, environ=environment) == 0
 
 
 def test_web_cli_home_assistant_ingress_owns_and_closes_favorites_profiles(

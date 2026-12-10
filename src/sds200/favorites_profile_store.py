@@ -357,6 +357,15 @@ class FavoritesProfileStore:
 
         return self._database
 
+    @property
+    def limits(self) -> FavoritesProfileStoreLimits:
+        """Return the immutable limits applied to stored profiles."""
+        return self._limits
+
+    def validate_name(self, name: str) -> None:
+        """Validate a requested profile name before external import work."""
+        _profile_name(name, self._limits.max_name_characters)
+
     def __enter__(self) -> FavoritesProfileStore:
         return self
 
@@ -539,13 +548,17 @@ class FavoritesProfileStore:
         name: str,
         compatibility: FavoritesProfileCompatibility,
         snapshot: FavoritesStorageSnapshot,
+        *,
+        authorize: Callable[[], None] | None = None,
     ) -> FavoritesProfileRevision:
-        """Create one named profile at immutable revision one."""
+        """Create revision one after optional authorization within the transaction."""
 
         exact_name, name_key = _profile_name(name, self._limits.max_name_characters)
         exact_compatibility = _compatibility(compatibility)
         prepared = _prepare_snapshot(snapshot, self._limits)
         with self._lock, self._transaction() as connection:
+            if authorize is not None:
+                authorize()
             count_row = connection.execute("SELECT COUNT(*) FROM profiles").fetchone()
             if count_row is None or int(count_row[0]) >= self._limits.max_profiles:
                 raise FavoritesProfileLimitError("Favorites profile limit was reached.")

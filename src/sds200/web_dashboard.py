@@ -41,6 +41,7 @@ from .favorites_profile_browser import (
     attach_favorites_profile_browser_routes,
 )
 from .favorites_profile_http import attach_favorites_profile_read_routes
+from .favorites_profile_import import FavoritesFtpProfileSource
 from .favorites_profile_preview_http import (
     FAVORITES_PROFILE_PREVIEW_OWNER_STATE,
     FavoritesProfilePreviewHTTP,
@@ -523,6 +524,7 @@ def create_web_dashboard_app(
     supplemental_consumer: bool = False,
     favorites_profile_store: FavoritesProfileStore | None = None,
     favorites_profile_editing: bool = False,
+    favorites_profile_ftp_source: FavoritesFtpProfileSource | None = None,
 ) -> FastAPI:
     """Create the daemon-backed web application without scanner ownership."""
 
@@ -585,6 +587,11 @@ def create_web_dashboard_app(
         raise ValueError(
             "Favorites profile editing requires a saved profile store and native HTTPS."
         )
+    if favorites_profile_ftp_source is not None:
+        if not isinstance(favorites_profile_ftp_source, FavoritesFtpProfileSource):
+            raise TypeError("Favorites FTP import requires a configured read-only source.")
+        if not favorites_profile_editing:
+            raise ValueError("Favorites FTP import requires native HTTPS profile editing.")
     if lan_authentication is not None and not isinstance(
         lan_authentication,
         WebDashboardAuthentication,
@@ -631,7 +638,16 @@ def create_web_dashboard_app(
         openapi_url="/api/v1/openapi.json",
     )
     favorites_profile_previews = (
-        FavoritesProfilePreviewHTTP(favorites_profile_store, editing=favorites_profile_editing)
+        FavoritesProfilePreviewHTTP(
+            favorites_profile_store,
+            editing=favorites_profile_editing,
+            ftp_source=favorites_profile_ftp_source,
+            operator_session_active=(
+                lan_authentication.operator_session_active
+                if favorites_profile_ftp_source is not None and lan_authentication is not None
+                else None
+            ),
+        )
         if favorites_profile_store is not None
         else None
     )

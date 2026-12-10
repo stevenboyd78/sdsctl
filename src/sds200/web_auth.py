@@ -472,6 +472,13 @@ class WebDashboardAuthentication:
         with self._lock:
             self._remove_session_locked(_session_digest(token))
 
+    def operator_session_active(self, digest: bytes) -> bool:
+        """Check an admitted operator's session again without extending its lifetime."""
+        with self._lock:
+            self._prune_locked(self._clock())
+            session = self._sessions.get(digest)
+            return session is not None and not session.display_only
+
     def _release_session(self, digest: bytes, watcher_id: int) -> None:
         with self._lock:
             session = self._sessions.get(digest)

@@ -361,7 +361,7 @@ body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--
 .revision-history form, .revision-history > button { margin-top: var(--space-2); }
 .revision-history form label:not(:first-child) { margin-top: var(--space-2); }
 .revision-history form select { width: 100%; }
-#favorites-import-form button { margin-top: var(--space-2); }
+:is(#favorites-import-form, #favorites-ftp-import-form) button { margin-top: var(--space-2); }
 .revision-history input { width: 100%; }
 .revision-history form p { margin-block: var(--space-1) var(--space-2); color: var(--muted); }
 [data-revision-view="history"] :is(.review-panel, .edit-tools) { display: none; }

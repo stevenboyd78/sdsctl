@@ -115,6 +115,37 @@ in an open editor. The CLI can import while the web server is stopped.
 Browser import sends only the selected file names and bytes to the profile
 store. A matching profile name is rejected by both import methods.
 
+## Configure a read-only SDS200 FTP source
+
+A native HTTPS Favorites editor can also import a new profile from one
+SDS200 source configured by the web server administrator. On a trusted LAN
+or VPN, give the server a dedicated read-only FTP account. Supply its password
+through the named environment variable of the process that runs `sdsctl web`.
+The browser receives the source label and SDS200 compatibility.
+
+Create an absolute, regular TOML file with permission mode `0600`.
+For example, `/etc/sdsctl/favorites-source.toml` could contain the following.
+
+```toml
+version = 1
+
+[source]
+label = "home-sds200"
+host = "scanner.example"
+favorites_directory = "/BCDx36HP/favorites_lists"
+username = "reader"
+password_environment_variable = "SDSCTL_FAVORITES_READER_PASSWORD"
+```
+
+Add `--favorites-ftp-source-config /etc/sdsctl/favorites-source.toml`
+to a `sdsctl web` invocation that already uses `--authenticated-lan`,
+`--favorites-profile-directory`, and `--favorites-profile-editing`.
+The optional `port` defaults to `21`, and `timeout` gives the per-operation
+FTP timeout in seconds with a default of `10`. The source is contacted when
+an operator requests an import. The web server ends a configured read after
+30 seconds across all FTP operations. A successful import creates an SDS200
+profile at revision 1 and keeps the scanner files intact.
+
 ## Edit a saved profile
 
 Add `--favorites-profile-editing` to the existing `sdsctl web` invocation

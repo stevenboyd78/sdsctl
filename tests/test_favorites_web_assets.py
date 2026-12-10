@@ -91,6 +91,21 @@ def test_profile_runtime_is_same_origin_and_uses_safe_dom_updates() -> None:
         assert mutation not in source
 
 
+def test_configured_scanner_import_has_its_own_optional_form() -> None:
+    markup = _text("favorites-workspace.html")
+    source = _text("favorites-profiles.js")
+    assert '<details id="favorites-import-tools" class="revision-history" hidden>' in markup
+    assert '<details id="favorites-ftp-import-tools" class="revision-history" hidden>' in markup
+    assert '<label for="favorites-ftp-import-source">Configured source</label>' in markup
+    assert '<label for="favorites-ftp-import-name">New profile name</label>' in markup
+    assert '<button type="submit" disabled>Import from scanner</button>' in markup
+    assert 'FTP_SOURCES_ENDPOINT = "api/v1/favorites/ftp-import-sources"' in source
+    assert 'FTP_IMPORT_ENDPOINT = "api/v1/favorites/ftp-profile-imports"' in source
+    assert 'edit["import-form"].addEventListener("submit", importProfile)' in source
+    assert 'edit["ftp-import-form"].addEventListener("submit", importFtpProfile)' in source
+    assert "JSON.stringify({source_label: label, name})" in source
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
 @pytest.mark.parametrize("obsolete_status", [201, 409])
 def test_profile_runtime_loads_and_keeps_the_latest_selection(obsolete_status: int) -> None:

@@ -271,18 +271,31 @@ class _FavoritesFtpTransferLimitExceeded(RuntimeError):
 
 
 class _FtplibFavoritesFtpSession:
-    def __init__(self, ftp: ftplib.FTP) -> None:
+    def __init__(self, ftp: ftplib.FTP, *, max_listing_entries: int) -> None:
         self._ftp = ftp
+        self._max_listing_entries = max_listing_entries
         self._closed = False
 
     def list_names(self) -> tuple[str, ...]:
+        names: list[str] = []
+
+        def consume(name: str) -> None:
+            if len(names) >= self._max_listing_entries:
+                raise FavoritesFtpStorageError(
+                    FavoritesFtpStorageErrorReason.LIMIT_EXCEEDED,
+                    "Favorites FTP listing exceeds its configured entry limit.",
+                )
+            names.append(name)
+
         try:
-            return tuple(self._ftp.nlst())
+            self._ftp.retrlines("NLST", consume)
         except (ftplib.Error, OSError, EOFError, UnicodeError):
             raise FavoritesFtpStorageError(
                 FavoritesFtpStorageErrorReason.LISTING_FAILED,
                 "Could not list the Favorites FTP directory.",
             ) from None
+
+        return tuple(names)
 
     def retrieve_file(
         self,
@@ -377,7 +390,10 @@ def _ftplib_session_factory(
             "Favorites FTP directory is unavailable.",
         ) from None
 
-    return _FtplibFavoritesFtpSession(ftp)
+    return _FtplibFavoritesFtpSession(
+        ftp,
+        max_listing_entries=configuration.max_listing_entries,
+    )
 
 
 def _environment_secret_resolver(variable: str) -> str:
@@ -498,43 +514,36 @@ class _FavoritesFtpSnapshotPass:
 def _read_snapshot_pass(
     session: FavoritesFtpSession,
     configuration: FavoritesFtpReadConfiguration,
+    *,
+    max_documents: int | None = None,
 ) -> _FavoritesFtpSnapshotPass:
     listing = _safe_listing(
         session,
         configuration,
     )
+    document_names = tuple(name for name in listing if name.endswith(".hpd"))
+    if max_documents is not None and len(document_names) > max_documents:
+        raise FavoritesFtpStorageError(
+            FavoritesFtpStorageErrorReason.LIMIT_EXCEEDED,
+            "Favorites FTP listing exceeds its configured document limit.",
+        )
 
     catalog_bytes = _retrieve_file(
         session,
         "f_list.cfg",
-        max_bytes=configuration.max_catalog_bytes,
+        max_bytes=min(configuration.max_catalog_bytes, configuration.max_snapshot_bytes),
     )
 
-    total_bytes = len(catalog_bytes)
-    if total_bytes > configuration.max_snapshot_bytes:
-        raise FavoritesFtpStorageError(
-            FavoritesFtpStorageErrorReason.LIMIT_EXCEEDED,
-            "Favorites FTP snapshot exceeds its configured byte limit.",
-        )
-
+    remaining_bytes = configuration.max_snapshot_bytes - len(catalog_bytes)
     documents: list[FavoritesStorageDocument] = []
 
-    for filename in listing:
-        if not filename.endswith(".hpd"):
-            continue
-
+    for filename in document_names:
         content = _retrieve_file(
             session,
             filename,
-            max_bytes=configuration.max_document_bytes,
+            max_bytes=min(configuration.max_document_bytes, remaining_bytes),
         )
-
-        total_bytes += len(content)
-        if total_bytes > configuration.max_snapshot_bytes:
-            raise FavoritesFtpStorageError(
-                FavoritesFtpStorageErrorReason.LIMIT_EXCEEDED,
-                "Favorites FTP snapshot exceeds its configured byte limit.",
-            )
+        remaining_bytes -= len(content)
 
         documents.append(
             FavoritesStorageDocument(
@@ -578,9 +587,8 @@ class FavoritesFtpStorageSource:
                 "Favorites FTP secret resolver must be callable."
             )
 
-    def read_snapshot(self) -> FavoritesStorageSnapshot:
-        """Return exact two-pass stable read-only FTP evidence."""
-
+    def resolve_read_password(self) -> str:
+        """Resolve the private password for a single admitted FTP read."""
         variable = (
             self.configuration
             .credential
@@ -601,6 +609,14 @@ class FavoritesFtpStorageSource:
                 "Favorites FTP read password secret is unavailable.",
             )
 
+        return password
+
+    def read_snapshot(self, *, max_documents: int | None = None) -> FavoritesStorageSnapshot:
+        """Return exact two-pass stable read-only FTP evidence."""
+
+        if max_documents is not None:
+            _validate_positive_integer(max_documents, label="Favorites FTP maximum documents")
+        password = self.resolve_read_password()
         try:
             session = self.session_factory(
                 self.configuration,
@@ -620,10 +636,12 @@ class FavoritesFtpStorageSource:
             first = _read_snapshot_pass(
                 session,
                 self.configuration,
+                max_documents=max_documents,
             )
             second = _read_snapshot_pass(
                 session,
                 self.configuration,
+                max_documents=max_documents,
             )
 
             if first != second:
