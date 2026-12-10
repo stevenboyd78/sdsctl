@@ -79,6 +79,10 @@ def present_favorites_web_node(node: FavoritesWebNode) -> dict[str, object]:
             {"channel_alert_volume": node.channel_alert_volume}
             if node.channel_alert_volume is not None else {}
         ),
+        **(
+            {"channel_saved_settings": dict(node.channel_saved_settings)}
+            if node.channel_saved_settings else {}
+        ),
         **({"can_supply_channel_copy": True} if node.can_supply_channel_copy else {}),
         **({"can_receive_channel_copy": True} if node.can_receive_channel_copy else {}),
         "operations": {

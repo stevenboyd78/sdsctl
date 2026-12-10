@@ -162,6 +162,9 @@ previews through its shared admission context.
    offset. Alert tone and alert volume edits apply to that row shape when
    both saved alert settings use documented values. These edits create a
    saved profile revision after review.
+   Open **Saved channel settings** in the draft entry form to see the saved
+   Service type ID, alert color, and alert pattern on supported conventional
+   channels and talkgroups. The read-only view shows the values as stored.
    See the C-Freq and TGID record tables in the
    [Uniden SDS100/200 File Specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS200FirmwareUpdate/SDSx00_File_Specification_V1_08.pdf#page=17).
    To populate an empty department, choose **Edit** and **Copy channel here**
