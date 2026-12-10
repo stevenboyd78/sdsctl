@@ -96,7 +96,7 @@ global.window = {{}};
 def test_display_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_DISPLAY_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-display-card.js?v="
-        "0a39d159082c5aa52719c8797fc63137181b8dc00ef6eee5c190fd6fc50cae7f"
+        "06574d26f38fdae03cc9ee041425a175d7c7091c139d492063497abe2ccc1233"
     )
 
 
@@ -266,6 +266,66 @@ process.stdout.write(JSON.stringify(result));
         "future_mode": "detail",
         "unavailable": "detail",
         "missing": "detail",
+    }
+
+
+def test_display_card_retains_native_shell_across_auto_layout_and_fit_changes() -> None:
+    result = run_display_card_javascript(
+        """
+function node(tag) {
+  const styles = new Map();
+  return {
+    tag, styles, dataset: {}, children: [],
+    style: {setProperty: (name, value) => styles.set(name, value)},
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    setAttribute() {},
+  };
+}
+
+const card = Object.assign(Object.create(Sds200DisplayCard.prototype), {
+  _card: null,
+  ownerDocument: {createElement: node},
+  shadowRoot: node("shadow-root"),
+  _states: {},
+});
+const config = {
+  type: "custom:sds200-display-card",
+  uix: {class: "scanner"},
+  layout: "auto",
+  scan_layout: "detail",
+  palette: "nord",
+  fit: "card",
+  entities: {screen_kind: "sensor.fixture_screen_kind"},
+};
+card.setConfig(config);
+const shell = card.shadowRoot.children[1];
+const before = shell.children[0].children[0];
+const extension = node("style");
+shell.append(extension);
+card._updateStates({"sensor.fixture_screen_kind": {state: "weather"}}, () => {});
+card.setConfig({...config, fit: "viewport"});
+const after = shell.children[0].children[0];
+process.stdout.write(JSON.stringify({
+  shellTag: shell.tag,
+  shellUnchanged: card.shadowRoot.children[1] === shell,
+  extensionRetained: shell.children.includes(extension),
+  extensionConfig: card.config.uix,
+  fit: shell.dataset.fit,
+  layout: [before.dataset.layout, after.dataset.layout],
+  palette: after.styles.get("--frame-bg"),
+}));
+"""
+    )
+
+    assert result == {
+        "shellTag": "ha-card",
+        "shellUnchanged": True,
+        "extensionRetained": True,
+        "extensionConfig": {"class": "scanner"},
+        "fit": "viewport",
+        "layout": ["detail", "weather"],
+        "palette": "#2E3440",
     }
 
 
