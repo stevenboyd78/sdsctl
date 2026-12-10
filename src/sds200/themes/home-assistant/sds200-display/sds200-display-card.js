@@ -404,6 +404,7 @@ class Sds200DisplayCard extends HTMLElement {
   constructor() {
     super();
     this._config = null;
+    this._card = null;
     this._states = {};
     this._unsubscribe = null;
     this._updateStates = this._updateStates.bind(this);
@@ -437,6 +438,8 @@ class Sds200DisplayCard extends HTMLElement {
 
   setConfig(config) {
     this._config = requireDisplayCardConfig(config);
+    // Preserve the Lovelace configuration for external card styling.
+    this.config = config;
     this._render();
   }
 
@@ -752,13 +755,8 @@ class Sds200DisplayCard extends HTMLElement {
     return footer;
   }
 
-  _render() {
-    if (!this.shadowRoot || !this._config) {
-      return;
-    }
-
+  _build() {
     const documentObject = this.ownerDocument;
-    const layout = this._resolvedLayout();
     const style = documentObject.createElement("style");
     style.textContent = `
       :host {
@@ -769,9 +767,11 @@ class Sds200DisplayCard extends HTMLElement {
 
       .viewport {
         box-sizing: border-box;
+        display: block;
         width: 100%;
         max-width: 100%;
         margin: 0 auto;
+        padding: var(--ha-space-2, 8px);
         container-type: inline-size;
       }
 
@@ -805,7 +805,6 @@ class Sds200DisplayCard extends HTMLElement {
         font-family: "Roboto Mono", "SFMono-Regular", Consolas, monospace;
         font-size: clamp(7px, 2.05cqi, 24px);
         line-height: 1.05;
-        box-shadow: var(--ha-card-box-shadow, none);
       }
 
       .scanner-frame[data-palette="black_on_white"] {
@@ -1052,10 +1051,24 @@ class Sds200DisplayCard extends HTMLElement {
       }
     `;
 
-    const viewport = documentObject.createElement("div");
-    viewport.className = "viewport";
-    viewport.dataset.fit = this._config.fit;
+    this._card = documentObject.createElement("ha-card");
+    this._card.className = "viewport";
+    this._content = documentObject.createElement("div");
+    this._card.append(this._content);
+    this.shadowRoot.append(style, this._card);
+  }
 
+  _render() {
+    if (!this._config) {
+      return;
+    }
+    if (this._card === null) {
+      this._build();
+    }
+    this._card.dataset.fit = this._config.fit;
+
+    const documentObject = this.ownerDocument;
+    const layout = this._resolvedLayout();
     const frame = documentObject.createElement("article");
     frame.className = "scanner-frame";
     frame.dataset.layout = layout;
@@ -1083,9 +1096,7 @@ class Sds200DisplayCard extends HTMLElement {
       content,
       this._renderFooter(documentObject, layout),
     );
-    viewport.append(frame);
-
-    const children = [style, viewport];
+    const children = [frame];
     if (Object.keys(this._config.entities).length === 0) {
       children.push(
         textElement(
@@ -1096,7 +1107,7 @@ class Sds200DisplayCard extends HTMLElement {
         ),
       );
     }
-    this.shadowRoot.replaceChildren(...children);
+    this._content.replaceChildren(...children);
   }
 }
 

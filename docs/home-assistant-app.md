@@ -451,10 +451,10 @@ Home Assistant serves them to the frontend as:
 
 ```text
 /local/sds200/sds200-card.js?v=aca1c2441fefbc9e6d0d3c747c71ad70b9fc560094de8e0e9862c1d59044a154
-/local/sds200/sds200-display-card.js?v=0a39d159082c5aa52719c8797fc63137181b8dc00ef6eee5c190fd6fc50cae7f
+/local/sds200/sds200-display-card.js?v=06574d26f38fdae03cc9ee041425a175d7c7091c139d492063497abe2ccc1233
 /local/sds200/sds200-waterfall-card.js?v=9e398b169f4df0e11da8d94b4db1bdd0557aa2837b2131e77c5eb30885620626
 /local/sds200/sds200-mimic-card.js?v=ae72bdb6c5e0d9d4035ffa1d3ba42412cbff02bcf41daa0b1bbc0ec7d179bd59
-/local/sds200/sds200-cards.js?v=0bb7cc598a31e4ecc8b3cfacb30b0dbc6791f85d4c3bbf9e2c021730853b9105
+/local/sds200/sds200-cards.js?v=7b48eec7ad2aa3f6265ba4fc965068fd4d6dcd14a370b733deb36c51b7af8471
 ```
 
 The `v` value is the exact SHA-256 of the installed JavaScript module. Home
@@ -643,8 +643,10 @@ Call activity falls back to the active frequency.
 `card` fit fills the available Lovelace column while retaining a 4:3 surface.
 `viewport` fit grows to the smaller width- or height-constrained size, centers
 the surface, and keeps it within the dynamic viewport without internal scrolling.
-Text truncates when necessary rather than changing the information grid. The
-layouts are an original accessible presentation inspired by the information
+The outer card uses the active Home Assistant theme for its surface, border,
+and shadow. The scanner frame inside uses the selected scanner palette.
+Text truncates when necessary to preserve the information grid. The layouts are
+an original accessible presentation inspired by the information
 hierarchy on pages 38–39 of the
 [SDS200 Owner's Manual](https://www.uniden.info/download/ompdf/SDS200om.pdf);
 they do not copy scanner artwork, branding, or fonts.
