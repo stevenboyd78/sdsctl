@@ -514,11 +514,19 @@ class _FavoritesFtpSnapshotPass:
 def _read_snapshot_pass(
     session: FavoritesFtpSession,
     configuration: FavoritesFtpReadConfiguration,
+    *,
+    max_documents: int | None = None,
 ) -> _FavoritesFtpSnapshotPass:
     listing = _safe_listing(
         session,
         configuration,
     )
+    document_names = tuple(name for name in listing if name.endswith(".hpd"))
+    if max_documents is not None and len(document_names) > max_documents:
+        raise FavoritesFtpStorageError(
+            FavoritesFtpStorageErrorReason.LIMIT_EXCEEDED,
+            "Favorites FTP listing exceeds its configured document limit.",
+        )
 
     catalog_bytes = _retrieve_file(
         session,
@@ -529,10 +537,7 @@ def _read_snapshot_pass(
     remaining_bytes = configuration.max_snapshot_bytes - len(catalog_bytes)
     documents: list[FavoritesStorageDocument] = []
 
-    for filename in listing:
-        if not filename.endswith(".hpd"):
-            continue
-
+    for filename in document_names:
         content = _retrieve_file(
             session,
             filename,
@@ -582,9 +587,11 @@ class FavoritesFtpStorageSource:
                 "Favorites FTP secret resolver must be callable."
             )
 
-    def read_snapshot(self) -> FavoritesStorageSnapshot:
+    def read_snapshot(self, *, max_documents: int | None = None) -> FavoritesStorageSnapshot:
         """Return exact two-pass stable read-only FTP evidence."""
 
+        if max_documents is not None:
+            _validate_positive_integer(max_documents, label="Favorites FTP maximum documents")
         variable = (
             self.configuration
             .credential
@@ -624,10 +631,12 @@ class FavoritesFtpStorageSource:
             first = _read_snapshot_pass(
                 session,
                 self.configuration,
+                max_documents=max_documents,
             )
             second = _read_snapshot_pass(
                 session,
                 self.configuration,
+                max_documents=max_documents,
             )
 
             if first != second:
