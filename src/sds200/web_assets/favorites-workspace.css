@@ -329,6 +329,7 @@ body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--
 :is(.edit-tools, .export-tools) { margin-top: var(--space-3); }
 .edit-tools form { margin-top: var(--space-3); }
 :is(.edit-tools, .export-tools) p:empty { display: none; }
+#favorites-ftp-compare-tools p { overflow-wrap: anywhere; }
 .edit-tools :is(input, select) { width: 100%; }
 .edit-tools form > div + div { margin-top: var(--space-2); }
 .edit-tools form button { margin-top: var(--space-2); }
