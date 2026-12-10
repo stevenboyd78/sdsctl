@@ -6,6 +6,8 @@
   const DRAFT_ENDPOINT = "api/v1/favorites/profile-drafts";
   const EXPORT_ENDPOINT = "api/v1/favorites/profile-exports";
   const IMPORT_ENDPOINT = "api/v1/favorites/profile-imports";
+  const FTP_SOURCES_ENDPOINT = "api/v1/favorites/ftp-import-sources";
+  const FTP_IMPORT_ENDPOINT = "api/v1/favorites/ftp-profile-imports";
   const MAX_IMPORT_BYTES = 16 * 1024 * 1024;
   const MAX_IMPORT_FILES = 257;
   const PROFILE_PROTOCOL = "sdsctl.favorites-profiles";
@@ -141,6 +143,7 @@
     "export-tools", "export-revision", "export-status",
     "import-tools", "import-form", "import-files", "import-name", "import-model",
     "import-help", "import-status",
+    "ftp-import-tools", "ftp-import-form", "ftp-import-source", "ftp-import-name", "ftp-import-status",
     "entry-form", "edit-entry", "entry-name", "cancel-entry", "entry-operation",
     "entry-operation-field", "entry-name-field", "entry-apply", "review-state", "review-summary",
     "channel-value", "channel-value-field", "channel-value-label", "channel-value-help",
@@ -154,6 +157,8 @@
   let activeProfile = null;
   let downloadBusy = false;
   let importBusy = false;
+  let ftpSource = null;
+  let ftpSourceLoading = false;
   let draft = null;
   let entryNode = null;
   let savedChannelSettings = null;
@@ -646,7 +651,7 @@
       : "No saved profiles are available on this server.");
     text(selectionMessage, hasProfiles
       ? "Choose a different scanner model or show all profiles."
-      : editing ? "Import a Favorites copy to create a profile." : "No Favorites profiles to preview.");
+      : editing ? "Import Favorites to create a profile." : "No Favorites profiles to preview.");
     resetHierarchy("No hierarchy available");
   }
 
@@ -828,7 +833,7 @@
   }
 
   async function loadProfiles() {
-    if (profilesLoading || draft !== null || draftBusy) return;
+    if (profilesLoading || draft !== null || draftBusy) return false;
     activeProfile = null;
     configureRevisionHistory(null);
     profilesLoading = true;
@@ -862,8 +867,10 @@
       }
       profiles = Object.freeze(values.map(decodeProfile));
       renderProfiles({refreshPreview: true});
+      return true;
     } catch {
       renderFailure();
+      return false;
     } finally {
       profilesLoading = false;
       refresh?.setAttribute("aria-disabled", "false");
@@ -952,6 +959,10 @@
     edit["import-tools"].hidden = hasDraft;
     for (const element of edit["import-form"].elements) {
       element.disabled = locked || importBusy || profilesLoading;
+    }
+    edit["ftp-import-tools"].hidden = hasDraft || ftpSource === null;
+    for (const element of edit["ftp-import-form"].elements) {
+      element.disabled = locked || importBusy || profilesLoading || ftpSourceLoading || ftpSource === null;
     }
     edit["undo-draft"].hidden = !draft?.undo_count;
     edit["undo-draft"].disabled = draftBusy || draftUncertain;
@@ -1158,6 +1169,101 @@
     }
   }
 
+  async function loadFtpSource() {
+    if (ftpSourceLoading || importBusy || draft !== null || draftBusy) return;
+    ftpSourceLoading = true;
+    ftpSource = null;
+    const picker = edit["ftp-import-source"];
+    picker.replaceChildren();
+    syncDraftControls();
+    try {
+      const response = await fetch(FTP_SOURCES_ENDPOINT, {
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "error",
+        headers: {Accept: "application/json", "X-SDSCTL-Favorites-Preview": "1"},
+      });
+      if (!response.ok) return;
+      const payload = await response.json();
+      if (!payload || typeof payload !== "object" || !exactKeys(payload, ["sources"])
+          || !Array.isArray(payload.sources) || payload.sources.length !== 1) return;
+      const [source] = payload.sources;
+      if (!source || typeof source !== "object" || !exactKeys(source, ["compatibility", "label"])
+          || source.compatibility !== "sds200" || typeof source.label !== "string"
+          || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(source.label)) return;
+      const option = document.createElement("option");
+      option.value = source.label;
+      option.textContent = `${source.label} — SDS200`;
+      picker.append(option);
+      picker.value = source.label;
+      ftpSource = source.label;
+    } catch {
+      // Discovery is optional. The copied-folder import stays available.
+    } finally {
+      ftpSourceLoading = false;
+      syncDraftControls();
+    }
+  }
+
+  async function importFtpProfile(event) {
+    event.preventDefault();
+    if (ftpSource === null || ftpSourceLoading || importBusy || profilesLoading || draft !== null || draftBusy) return;
+    const label = edit["ftp-import-source"].value;
+    const name = edit["ftp-import-name"].value.trim();
+    const message = edit["ftp-import-status"];
+    if (label !== ftpSource || !name) {
+      text(message, "Select the configured SDS200 and enter a profile name.");
+      return;
+    }
+    importBusy = true;
+    syncDraftControls();
+    text(message, "Reading Favorites from the SDS200…");
+    try {
+      const response = await fetch(FTP_IMPORT_ENDPOINT, {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "error",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "X-SDSCTL-Favorites-Preview": "1",
+        },
+        body: JSON.stringify({source_label: label, name}),
+      });
+      if (!response.ok) {
+        const failures = {
+          401: "Sign in as an operator to import from the SDS200.",
+          403: "Sign in as an operator to import from the SDS200.",
+          404: "The configured SDS200 is unavailable. Refresh profiles to try again.",
+          409: "The server has reached its saved profile limit.",
+          422: "Use a unique profile name and a complete Favorites list on the SDS200.",
+          502: "Could not read Favorites from the configured SDS200.",
+          503: "Scanner import is temporarily unavailable.",
+          504: "Reading Favorites from the SDS200 timed out.",
+        };
+        text(message, failures[response.status] || "Could not confirm the import. Refresh profiles before retrying.");
+        return;
+      }
+      const profile = decodeProfile(await response.json());
+      if (response.status !== 201 || profile.compatibility !== "sds200" || profile.revision !== 1) {
+        throw new Error("Unexpected imported profile");
+      }
+      selectedProfileId = profile.profile_id;
+      compatibilityFilter.value = "all";
+      edit["ftp-import-form"].reset();
+      const refreshed = await loadProfiles();
+      text(message, refreshed && profiles.some(({profile_id}) => profile_id === profile.profile_id)
+        ? `Imported ${profile.name} as revision 1.`
+        : `Imported ${profile.name} as revision 1. Refresh profiles to locate it.`);
+    } catch {
+      text(message, "Could not confirm the import. Refresh profiles before retrying.");
+    } finally {
+      importBusy = false;
+      syncDraftControls();
+    }
+  }
+
   function showDraft(payload) {
     const next = decodePreview(payload.draft, activeProfile, false);
     if (!Array.isArray(payload.nodes) || payload.nodes.length > MAX_NODES
@@ -1221,6 +1327,7 @@
       text(edit["import-help"], "Select BCDx36HP/favorites_lists on the scanner's drive or a copied favorites_lists folder.");
     }
     edit["import-form"].addEventListener("submit", importProfile);
+    edit["ftp-import-form"].addEventListener("submit", importFtpProfile);
     edit["export-revision"].addEventListener("click", () => void downloadRevision());
     const listen = (id, action, focusAfter) =>
       edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
@@ -1354,12 +1461,16 @@
     }
   });
   historyCurrent?.addEventListener("click", () => {
-    if (draft !== null || draftBusy || profilesLoading) return;
+    if (draft !== null || draftBusy || profilesLoading || importBusy) return;
     void loadProfiles();
   });
   hierarchySearch?.addEventListener("input", filterHierarchy);
   refresh?.addEventListener("click", () => {
-    if (!importBusy) void loadProfiles();
+    if (!importBusy) {
+      void loadProfiles();
+      if (edit !== null) void loadFtpSource();
+    }
   });
   void loadProfiles();
+  if (edit !== null) void loadFtpSource();
 })();
