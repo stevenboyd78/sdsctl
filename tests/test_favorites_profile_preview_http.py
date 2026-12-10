@@ -14,6 +14,8 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 import sds200.web_auth as web_auth
+from sds200 import favorites_profile_preview_http
+from sds200.favorites_profile_import import FavoritesFtpProfileSource
 from sds200.favorites_profile_preview_http import (
     FAVORITES_PROFILE_PREVIEW_OWNER_STATE,
     FAVORITES_PROFILE_PREVIEW_PATH,
@@ -24,6 +26,12 @@ from sds200.favorites_profile_store import (
     FavoritesProfileStore,
 )
 from sds200.favorites_storage import FavoritesStorageDocument, FavoritesStorageSnapshot
+from sds200.favorites_storage_ftp import (
+    FavoritesFtpReadConfiguration,
+    FavoritesFtpReadCredential,
+    FavoritesFtpSessionFactory,
+    FavoritesFtpStorageSource,
+)
 from sds200.web_auth import WebDashboardAuthentication
 from sds200.web_dashboard import (
     WEB_DASHBOARD_HOME_ASSISTANT_INGRESS_CLIENT,
@@ -44,6 +52,8 @@ _CREATION_HEADERS = {
 _DRAFT_PATH = "/api/v1/favorites/profile-drafts"
 _EXPORT_PATH = "/api/v1/favorites/profile-exports"
 _IMPORT_PATH = "/api/v1/favorites/profile-imports"
+_FTP_SOURCES_PATH = "/api/v1/favorites/ftp-import-sources"
+_FTP_IMPORT_PATH = "/api/v1/favorites/ftp-profile-imports"
 
 
 def _fast_password_key(password: bytes, salt: bytes) -> bytes:
@@ -131,6 +141,178 @@ def _rename_channel(client: TestClient, payload: dict, name: str = "Reviewed Cha
     node = next(node for node in payload["nodes"] if node["name"] == "Synthetic Channel")
     assert node["operations"] == {"rename": True, "duplicate": True, "delete": True}
     return _draft_post(client, payload["draft"], "rename", node_id=node["node_id"], name=name)
+
+
+class _ProfileFtpSession:
+    def __init__(self) -> None:
+        self.files = {
+            "f_list.cfg": (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes(),
+            "f_000001.hpd": (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes(),
+        }
+        self.observations = 0
+        self.closed = threading.Event()
+
+    def list_names(self) -> tuple[str, ...]:
+        self.observations += 1
+        return tuple(self.files)
+
+    def retrieve_file(self, filename: str, *, max_bytes: int) -> bytes:
+        assert len(self.files[filename]) <= max_bytes
+        return self.files[filename]
+
+    def close(self) -> None:
+        self.closed.set()
+
+
+def _ftp_app(store: FavoritesProfileStore, factory: FavoritesFtpSessionFactory) -> FastAPI:
+    return create_web_dashboard_app(
+        lambda: pytest.fail("Favorites FTP import must not open the scanner daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=store,
+        favorites_profile_editing=True,
+        favorites_profile_ftp_source=FavoritesFtpProfileSource(
+            "house-sds200",
+            FavoritesFtpStorageSource(
+                FavoritesFtpReadConfiguration(
+                    "scanner.test", "/private/favorites",
+                    FavoritesFtpReadCredential("fixture-user", "FIXTURE_FTP_PASSWORD"),
+                ),
+                session_factory=factory,
+                secret_resolver=lambda variable: "fixture-secret",
+            ),
+        ),
+    )
+
+
+def _import_ftp(client: TestClient, *, name: str = "Home copy", label: str = "house-sds200"):
+    return client.post(
+        _FTP_IMPORT_PATH, headers=_CREATION_HEADERS, json={"source_label": label, "name": name},
+    )
+
+
+def test_native_operator_imports_only_the_configured_ftp_source(tmp_path: Path) -> None:
+    session = _ProfileFtpSession()
+    calls: list[str] = []
+
+    def create_session(configuration: FavoritesFtpReadConfiguration, password: str):
+        assert configuration.host == "scanner.test"
+        assert password == "fixture-secret"
+        calls.append(configuration.favorites_directory)
+        return session
+
+    with (
+        FavoritesProfileStore(tmp_path / "profiles") as store,
+        TestClient(_ftp_app(store, create_session), base_url=ORIGIN) as client,
+    ):
+        assert client.get(_FTP_SOURCES_PATH).status_code == 401
+        _login(client, display=True)
+        assert client.get(_FTP_SOURCES_PATH).status_code == 403
+        assert _import_ftp(client).status_code == 403
+        _login(client)
+        listed = client.get(_FTP_SOURCES_PATH)
+        assert listed.headers["cache-control"] == "no-store"
+        assert listed.json() == {
+            "sources": [{"label": "house-sds200", "compatibility": "sds200"}],
+        }
+        assert client.get(f"{_FTP_SOURCES_PATH}?host=scanner.test").status_code == 422
+        assert _import_ftp(client, label="other-source").status_code == 404
+        assert _import_ftp(client, name=" invalid ").status_code == 422
+        assert client.post(
+            _FTP_IMPORT_PATH, headers=_CREATION_HEADERS,
+            json={"source_label": "house-sds200", "name": "Valid", "host": "scanner.test"},
+        ).status_code == 422
+        assert client.post(
+            _FTP_IMPORT_PATH, headers={**_CREATION_HEADERS, "Origin": "https://other.test"},
+            json={"source_label": "house-sds200", "name": "Valid"},
+        ).status_code == 403
+        assert calls == []
+        assert store.list_profiles() == ()
+        response = _import_ftp(client)
+        assert response.status_code == 201
+        assert response.headers["cache-control"] == "no-store"
+        assert session.observations == 2
+        assert session.closed.is_set()
+        assert calls == ["/private/favorites"]
+        summary = response.json()
+        assert summary["name"] == "Home copy"
+        assert summary["compatibility"] == "sds200" and summary["revision"] == 1
+        saved = store.get_profile(summary["profile_id"])
+        assert saved.snapshot.catalog_bytes == session.files["f_list.cfg"]
+        assert saved.snapshot.documents[0].content == session.files["f_000001.hpd"]
+
+
+def test_ftp_profile_import_rechecks_operator_after_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = _ProfileFtpSession()
+    native_check = WebDashboardAuthentication.operator_session_active
+
+    def operator_active(authentication: WebDashboardAuthentication, digest: bytes) -> bool:
+        return native_check(authentication, digest) and not session.closed.is_set()
+
+    monkeypatch.setattr(WebDashboardAuthentication, "operator_session_active", operator_active)
+    with (
+        FavoritesProfileStore(tmp_path / "profiles") as store,
+        TestClient(_ftp_app(store, lambda _configuration, _password: session), base_url=ORIGIN)
+        as client,
+    ):
+        _login(client)
+        assert _import_ftp(client).status_code == 403
+        assert session.observations == 2 and session.closed.is_set()
+        assert store.list_profiles() == ()
+
+
+def test_ftp_profile_import_redacts_transport_failure(tmp_path: Path) -> None:
+    def failed_session(configuration: FavoritesFtpReadConfiguration, password: str):
+        raise OSError(f"rejected {configuration.host} with credential {password}")
+
+    with (
+        FavoritesProfileStore(tmp_path / "profiles") as store,
+        TestClient(_ftp_app(store, failed_session), base_url=ORIGIN) as client,
+    ):
+        _login(client)
+        response = _import_ftp(client)
+        assert response.status_code == 502
+        assert response.json() == {"detail": "The Favorites FTP source could not be read."}
+        assert store.list_profiles() == ()
+
+
+@pytest.mark.parametrize("logout", [False, True], ids=["timeout", "logout"])
+def test_ftp_read_cannot_save_after_timeout_or_logout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, logout: bool,
+) -> None:
+    started = threading.Event()
+    release = threading.Event()
+    session = _ProfileFtpSession()
+
+    def create_session(configuration: FavoritesFtpReadConfiguration, password: str):
+        started.set()
+        assert release.wait(5)
+        return session
+
+    if not logout:
+        monkeypatch.setattr(favorites_profile_preview_http, "_FTP_READ_TIMEOUT_SECONDS", 0.1)
+    with (
+        FavoritesProfileStore(tmp_path / "profiles") as store,
+        TestClient(_ftp_app(store, create_session), base_url=ORIGIN) as client,
+    ):
+        _login(client)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(_import_ftp, client)
+            try:
+                assert started.wait(2)
+                if logout:
+                    signed_out = client.post(
+                        "/auth/logout", headers={"Origin": ORIGIN}, follow_redirects=False,
+                    )
+                    assert signed_out.status_code == 303
+                assert pending.result(timeout=2).status_code == (401 if logout else 504)
+                if not logout:
+                    assert _import_ftp(client, name="Competing copy").status_code == 503
+            finally:
+                release.set()
+            assert session.closed.wait(2)
+        assert store.list_profiles() == ()
 
 
 def test_opt_in_profile_draft_undo_review_save_and_reopen_in_another_session(
