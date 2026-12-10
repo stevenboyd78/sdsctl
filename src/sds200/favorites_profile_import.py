@@ -1,6 +1,7 @@
 """Seed private Favorites profiles from explicit snapshot sources."""
 
-from dataclasses import replace
+import re
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .favorites_profile_store import (
@@ -17,6 +18,22 @@ from .favorites_storage_local import (
     FavoritesCopiedTreeStorageError,
     FavoritesCopiedTreeStorageSource,
 )
+
+_FTP_SOURCE_LABEL = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+
+
+@dataclass(frozen=True, slots=True)
+class FavoritesFtpProfileSource:
+    """One administrator-configured source for read-only SDS200 profile imports."""
+
+    label: str
+    storage: FavoritesFtpStorageSource
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.label, str) or not _FTP_SOURCE_LABEL.fullmatch(self.label):
+            raise ValueError("Favorites FTP source label is invalid.")
+        if not isinstance(self.storage, FavoritesFtpStorageSource):
+            raise TypeError("Favorites FTP source requires read-only FTP storage.")
 
 
 def validate_favorites_import_snapshot(snapshot: FavoritesStorageSnapshot) -> None:

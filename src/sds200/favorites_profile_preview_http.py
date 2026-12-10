@@ -20,7 +20,11 @@ from starlette.concurrency import run_in_threadpool
 from .favorites_editing import FavoritesRecordEditError
 from .favorites_editor import FavoritesEditorError
 from .favorites_profile_http import present_favorites_profile_summary
-from .favorites_profile_import import validate_favorites_import_snapshot
+from .favorites_profile_import import (
+    FavoritesFtpProfileSource,
+    read_favorites_ftp_profile_snapshot,
+    validate_favorites_import_snapshot,
+)
 from .favorites_profile_store import (
     FAVORITES_PROFILE_DEFAULT_MAX_DOCUMENTS,
     FAVORITES_PROFILE_DEFAULT_MAX_SNAPSHOT_BYTES,
@@ -36,6 +40,7 @@ from .favorites_profile_store import (
 )
 from .favorites_profile_workspace import FavoritesProfileWorkspacePreviews
 from .favorites_storage import FavoritesStorageDocument, FavoritesStorageSnapshot
+from .favorites_storage_ftp import FavoritesFtpStorageError
 from .favorites_web_presentation import (
     present_favorites_profile_edit,
     present_favorites_web_nodes,
@@ -59,6 +64,8 @@ FAVORITES_PROFILE_PREVIEW_OWNER_STATE = "sdsctl_favorites_preview_owner"
 _DRAFT_PATH = "/api/v1/favorites/profile-drafts"
 _EXPORT_PATH = "/api/v1/favorites/profile-exports"
 _IMPORT_PATH = "/api/v1/favorites/profile-imports"
+_FTP_SOURCES_PATH = "/api/v1/favorites/ftp-import-sources"
+_FTP_IMPORT_PATH = "/api/v1/favorites/ftp-profile-imports"
 
 _CSRF_HEADER = "x-sdsctl-favorites-preview"
 _MAX_BODY_BYTES = 1024
@@ -69,6 +76,7 @@ _MAX_IMPORT_BODY_BYTES = (
 )
 _WORKER_WAIT_SECONDS = 1.0
 _WORKER_SLOTS = 2
+_FTP_READ_TIMEOUT_SECONDS = 30.0
 _HEADERS = {
     "Cache-Control": "no-store",
     "Cross-Origin-Resource-Policy": "same-origin",
@@ -237,13 +245,26 @@ def _archive_saved_revision(saved: FavoritesProfileRevision) -> tuple[str, bytes
 class FavoritesProfilePreviewHTTP:
     """Own bounded read-only preview routes and their process-local lifetime."""
 
-    def __init__(self, store: FavoritesProfileStore, *, editing: bool = False) -> None:
+    def __init__(
+        self,
+        store: FavoritesProfileStore,
+        *,
+        editing: bool = False,
+        ftp_source: FavoritesFtpProfileSource | None = None,
+        operator_session_active: Callable[[bytes], bool] | None = None,
+    ) -> None:
+        if ftp_source is not None and (not editing or operator_session_active is None):
+            raise ValueError("Favorites FTP import requires native operator admission.")
         self._store = store
         self._previews = FavoritesProfileWorkspacePreviews(store)
         self._drafts = FavoritesWebWorkspaces((), allow_profile_drafts=True)
         self._editing = editing
         self._worker_slots = asyncio.Semaphore(_WORKER_SLOTS)
         self._lifecycle_lock = threading.RLock()
+        self._ftp_source = ftp_source
+        self._operator_session_active = operator_session_active
+        self._ftp_read_slot = threading.Lock()
+        self._shutdown = threading.Event()
 
     async def _run(self, operation: Callable[[], _T]) -> _T:
         try:
@@ -265,6 +286,7 @@ class FavoritesProfilePreviewHTTP:
     def close(self) -> None:
         """Discard every process-local preview at application shutdown."""
 
+        self._shutdown.set()
         with self._lifecycle_lock:
             self._previews.close()
             self._drafts.close()
@@ -275,6 +297,8 @@ class FavoritesProfilePreviewHTTP:
         if self._editing:
             self._attach_drafts(app)
             self._attach_transfers(app)
+        if self._ftp_source is not None and self._operator_session_active is not None:
+            self._attach_ftp_import(app, self._ftp_source, self._operator_session_active)
 
         @app.post(FAVORITES_PROFILE_PREVIEW_PATH, include_in_schema=False)
         async def open_preview(request: Request) -> JSONResponse:
@@ -446,6 +470,102 @@ class FavoritesProfilePreviewHTTP:
                 raise _error(409, "The Favorites profile store limit has been reached.") from None
             except FavoritesProfileStoreError:
                 raise _error(503, "Favorites profile store is unavailable.") from None
+            return _response(present_favorites_profile_summary(summary), status_code=201)
+
+    async def _read_ftp(self, source: FavoritesFtpProfileSource) -> FavoritesStorageSnapshot:
+        if not self._ftp_read_slot.acquire(blocking=False):
+            raise _error(503, "The Favorites FTP source is busy.")
+
+        def read() -> FavoritesStorageSnapshot:
+            try:
+                return read_favorites_ftp_profile_snapshot(
+                    source.storage, limits=self._store.limits,
+                )
+            finally:
+                self._ftp_read_slot.release()
+
+        try:
+            worker = asyncio.get_running_loop().run_in_executor(None, read)
+        except RuntimeError:
+            self._ftp_read_slot.release()
+            raise _error(503, "The Favorites FTP reader is unavailable.") from None
+
+        def observe_result(done: asyncio.Future[FavoritesStorageSnapshot]) -> None:
+            if not done.cancelled():
+                done.exception()
+
+        worker.add_done_callback(observe_result)
+        try:
+            return await asyncio.wait_for(asyncio.shield(worker), _FTP_READ_TIMEOUT_SECONDS)
+        except TimeoutError:
+            raise _error(504, "The Favorites FTP read timed out.") from None
+
+    def _attach_ftp_import(
+        self,
+        app: FastAPI,
+        source: FavoritesFtpProfileSource,
+        operator_session_active: Callable[[bytes], bool],
+    ) -> None:
+        @app.get(_FTP_SOURCES_PATH, include_in_schema=False)
+        async def ftp_import_sources(request: Request) -> JSONResponse:
+            _require_no_query(request)
+            if not favorites_profile_editing_available(request):
+                raise _error(403, "Favorites imports require an individual LAN operator session.")
+            return _response({
+                "sources": [{"label": source.label, "compatibility": "sds200"}],
+            })
+
+        @app.post(_FTP_IMPORT_PATH, include_in_schema=False)
+        async def import_ftp_profile(request: Request) -> JSONResponse:
+            _require_no_query(request)
+            if not favorites_profile_editing_available(request):
+                raise _error(403, "Favorites imports require an individual LAN operator session.")
+            _require_same_origin_creation(request)
+            payload = await _read_object(request, {"source_label", "name"})
+            if payload["source_label"] != source.label:
+                raise _error(404, "The Favorites FTP source is unavailable.")
+            name = payload["name"]
+            if not isinstance(name, str):
+                raise _error(422, "Use a valid, unique name for the Favorites profile.")
+            owner = _owner_secret(request)
+            abandoned = threading.Event()
+
+            def authorize_save() -> None:
+                if (
+                    self._shutdown.is_set()
+                    or abandoned.is_set()
+                    or not operator_session_active(owner)
+                ):
+                    raise _error(403, "Favorites FTP import authorization expired.")
+
+            def save(snapshot: FavoritesStorageSnapshot) -> FavoritesProfileSummary:
+                with self._lifecycle_lock:
+                    return self._store.create_profile(
+                        name, FavoritesProfileCompatibility.SDS200, snapshot,
+                        authorize=authorize_save,
+                    ).summary
+
+            try:
+                self._store.validate_name(name)
+                authorize_save()
+                snapshot = await self._read_ftp(source)
+                if await request.is_disconnected():
+                    raise _error(499, "Favorites FTP import was canceled.")
+                summary = await self._run(lambda: save(snapshot))
+            except FavoritesProfileNameError:
+                raise _error(422, "Use a valid, unique name for the Favorites profile.") from None
+            except FavoritesFtpStorageError:
+                raise _error(502, "The Favorites FTP source could not be read.") from None
+            except ValueError:
+                raise _error(
+                    422, "The Favorites FTP source does not contain a complete copy.",
+                ) from None
+            except FavoritesProfileLimitError:
+                raise _error(409, "The Favorites profile store limit has been reached.") from None
+            except FavoritesProfileStoreError:
+                raise _error(503, "Favorites profile store is unavailable.") from None
+            finally:
+                abandoned.set()
             return _response(present_favorites_profile_summary(summary), status_code=201)
 
     async def _run_draft(self, operation: Callable[[], dict[str, object]]) -> JSONResponse:
