@@ -1901,6 +1901,12 @@ def build_parser(
         help="Allow native HTTPS operators to edit and save new Favorites profile revisions",
     )
     web.add_argument(
+        "--favorites-ftp-source-config",
+        type=Path,
+        metavar="PATH",
+        help="Private TOML for one read-only SDS200 source; requires --favorites-profile-editing",
+    )
+    web.add_argument(
         "--scanner-display-admin-config", type=Path, metavar="PATH",
         help="Explicit display-profile deployment TOML; Home Assistant Ingress only",
     )
@@ -5395,6 +5401,9 @@ def _run_web(
             "Favorites profiles require one absolute private directory and "
             "native HTTPS or Home Assistant Ingress."
         )
+    ftp_source_config = args.favorites_ftp_source_config
+    if ftp_source_config is not None and not args.favorites_profile_editing:
+        raise ValueError("--favorites-ftp-source-config requires --favorites-profile-editing.")
 
     lan_values = (
         args.lan_listen_address,
@@ -5686,6 +5695,13 @@ def _run_web(
 
     if args.lan_display_audio:
         browser_options["display_audio"] = True
+
+    if ftp_source_config is not None:
+        from .favorites_ftp_configuration import load_favorites_ftp_source_configuration
+
+        browser_options["favorites_profile_ftp_source"] = load_favorites_ftp_source_configuration(
+            ftp_source_config, environ=environ,
+        )
 
     favorites_profile_store = None
     if favorites_profile_directory is not None:
