@@ -3,6 +3,7 @@ from __future__ import annotations
 import ftplib
 from collections.abc import Callable
 from dataclasses import FrozenInstanceError
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -23,9 +24,16 @@ from sds200 import (
     FavoritesFtpStorageErrorReason,
     FavoritesFtpStorageSource,
 )
+from sds200.favorites_profile_import import import_favorites_ftp_profile
+from sds200.favorites_profile_store import (
+    FavoritesProfileCompatibility,
+    FavoritesProfileStore,
+    FavoritesProfileStoreLimits,
+)
 
 _SECRET_VARIABLE = "SDSCTL_TEST_FAVORITES_FTP_READ_PASSWORD"
 _SECRET_VALUE = "private-test-secret"
+_FIXTURES = Path(__file__).parent / "fixtures" / "favorites"
 
 
 def _configuration(
@@ -803,6 +811,131 @@ def test_default_ftplib_authentication_failure_redacts_server_text(
     assert _SECRET_VALUE not in str(captured.value)
     assert captured.value.__cause__ is None
     assert fake.calls[-1] == ("close",)
+
+
+def test_ftp_profile_import_creates_exact_sds200_revision(tmp_path: Path) -> None:
+    catalog = (_FIXTURES / "synthetic-f_list.cfg").read_bytes()
+    document = (_FIXTURES / "synthetic-favorites.hpd").read_bytes()
+    snapshot = _snapshot_pass(
+        catalog=catalog, documents={"f_000001.hpd": document},
+        names=("f_list.cfg", "ignored.txt", "f_000001.hpd"),
+    )
+    session = _FakeSession((snapshot, snapshot))
+    source, factory = _source(session)
+    directory = tmp_path / "profiles"
+
+    summary = import_favorites_ftp_profile(source, directory, name="Home scanner copy")
+
+    assert session.closed
+    assert [filename for filename, _ in session.retrievals] == ["f_list.cfg", "f_000001.hpd"] * 2
+    (used, password), = factory.calls
+    limit = FavoritesProfileStoreLimits().max_snapshot_bytes
+    assert used.max_snapshot_bytes == used.max_document_bytes == limit
+    assert used.max_catalog_bytes == source.configuration.max_catalog_bytes
+    assert source.configuration.max_snapshot_bytes == FAVORITES_FTP_DEFAULT_MAX_SNAPSHOT_BYTES
+    assert used.credential == source.configuration.credential and password == _SECRET_VALUE
+    assert summary.compatibility is FavoritesProfileCompatibility.SDS200
+    assert summary.revision == summary.revision_count == 1
+    duplicate = _FakeSession((snapshot, snapshot))
+    duplicate_source, _ = _source(duplicate)
+    with pytest.raises(ValueError, match="profile name is already in use"):
+        import_favorites_ftp_profile(duplicate_source, directory, name="HOME SCANNER COPY")
+    assert duplicate.closed
+    with FavoritesProfileStore(directory) as store:
+        assert store.list_profiles() == (summary,)
+        saved = store.get_profile(summary.profile_id, revision=1).snapshot
+    assert saved.catalog_bytes == catalog
+    (hpd,) = saved.documents
+    assert (hpd.filename, hpd.content) == ("f_000001.hpd", document)
+
+
+@pytest.mark.parametrize("missing", [True, False], ids=["missing-hpd", "ambiguous-catalog"])
+def test_ftp_profile_import_requires_complete_unambiguous_copy(
+    tmp_path: Path, missing: bool,
+) -> None:
+    catalog = (_FIXTURES / "synthetic-f_list.cfg").read_bytes()
+    document = (_FIXTURES / "synthetic-favorites.hpd").read_bytes()
+    if missing:
+        snapshot = _snapshot_pass(catalog=catalog, documents={}, names=("f_list.cfg",))
+        message = "references missing HPD files"
+    else:
+        entry = next(
+            line for line in catalog.splitlines(keepends=True) if line.startswith(b"F-List\t")
+        )
+        snapshot = _snapshot_pass(
+            catalog=catalog + entry, documents={"f_000001.hpd": document},
+            names=("f_list.cfg", "f_000001.hpd"),
+        )
+        message = "has ambiguous HPD references"
+    session = _FakeSession((snapshot, snapshot))
+    source, _ = _source(session)
+    directory = tmp_path / "profiles"
+
+    with pytest.raises(ValueError, match=message):
+        import_favorites_ftp_profile(source, directory, name="Home scanner copy")
+
+    assert session.closed
+    assert not directory.exists()
+
+
+def test_ftp_profile_import_preserves_drift_failure_and_closes_session(tmp_path: Path) -> None:
+    session = _FakeSession((_snapshot_pass(catalog=b"first"), _snapshot_pass(catalog=b"second")))
+    source, _ = _source(session)
+    directory = tmp_path / "profiles"
+
+    with pytest.raises(FavoritesFtpStorageError) as captured:
+        import_favorites_ftp_profile(source, directory, name="Home scanner copy")
+
+    assert captured.value.reason is FavoritesFtpStorageErrorReason.SNAPSHOT_CHANGED
+    assert session.closed
+    assert not directory.exists()
+
+
+def test_ftp_profile_import_applies_stricter_source_byte_limit(tmp_path: Path) -> None:
+    snapshot = _snapshot_pass(
+        catalog=b"cat", documents={"f_000001.hpd": b"doc"}, names=("f_list.cfg", "f_000001.hpd"),
+    )
+    session = _FakeSession((snapshot,))
+    source, factory = _source(session, configuration=_configuration(max_snapshot_bytes=5))
+    directory = tmp_path / "profiles"
+    with pytest.raises(FavoritesFtpStorageError) as captured:
+        import_favorites_ftp_profile(source, directory, name="Home scanner copy")
+
+    assert captured.value.reason is FavoritesFtpStorageErrorReason.LIMIT_EXCEEDED
+    assert factory.calls[0][0].max_snapshot_bytes == 5
+    assert session.retrievals == [("f_list.cfg", 5), ("f_000001.hpd", 5)]
+    assert session.closed
+    assert not directory.exists()
+
+
+def test_ftp_profile_import_requires_read_secret_before_connecting(tmp_path: Path) -> None:
+    source, factory = _source(_FakeSession(()), secret_resolver=lambda _variable: "")
+    directory = tmp_path / "profiles"
+    with pytest.raises(FavoritesFtpStorageError) as captured:
+        import_favorites_ftp_profile(source, directory, name="Home scanner copy")
+
+    assert captured.value.reason is FavoritesFtpStorageErrorReason.CREDENTIAL_UNAVAILABLE
+    assert not factory.calls
+    assert not directory.exists()
+
+
+def test_ftp_profile_import_rejects_incomplete_session_cleanup(tmp_path: Path) -> None:
+    snapshot = _snapshot_pass(
+        catalog=(_FIXTURES / "synthetic-f_list.cfg").read_bytes(),
+        documents={"f_000001.hpd": (_FIXTURES / "synthetic-favorites.hpd").read_bytes()},
+        names=("f_list.cfg", "f_000001.hpd"),
+    )
+    session = _FakeSession((snapshot, snapshot), close_error=RuntimeError(_SECRET_VALUE))
+    source, _ = _source(session)
+    directory = tmp_path / "profiles"
+
+    with pytest.raises(FavoritesFtpStorageError) as captured:
+        import_favorites_ftp_profile(source, directory, name="Home scanner copy")
+
+    assert captured.value.reason is FavoritesFtpStorageErrorReason.CLEANUP_FAILED
+    assert _SECRET_VALUE not in str(captured.value)
+    assert session.closed
+    assert not directory.exists()
 
 
 def test_ftp_public_symbols_are_package_exports() -> None:

@@ -1,5 +1,6 @@
-"""Seed private Favorites profiles from explicit offline copies."""
+"""Seed private Favorites profiles from explicit snapshot sources."""
 
+from dataclasses import replace
 from pathlib import Path
 
 from .favorites_profile_store import (
@@ -10,6 +11,7 @@ from .favorites_profile_store import (
     FavoritesProfileSummary,
 )
 from .favorites_storage import FavoritesStorageSnapshot, project_favorites_storage_snapshot
+from .favorites_storage_ftp import FavoritesFtpStorageSource
 from .favorites_storage_local import (
     FavoritesCopiedTreeStorageError,
     FavoritesCopiedTreeStorageSource,
@@ -54,4 +56,33 @@ def import_favorites_copied_tree_profile(
         with FavoritesProfileStore(profile_directory, limits=limits) as store:
             return store.create_profile(name, compatibility, snapshot).summary
     except (FavoritesCopiedTreeStorageError, FavoritesProfileStoreError) as error:
+        raise ValueError(str(error)) from error
+
+
+def import_favorites_ftp_profile(
+    source: FavoritesFtpStorageSource,
+    profile_directory: Path,
+    *,
+    name: str,
+) -> FavoritesProfileSummary:
+    """Create an SDS200 profile from an explicit trusted-network read-only FTP source."""
+
+    if not profile_directory.is_absolute():
+        raise ValueError("Favorites profile directory must be an absolute path.")
+    limits = FavoritesProfileStoreLimits()
+    configuration = source.configuration
+    read_limit = min(configuration.max_snapshot_bytes, limits.max_snapshot_bytes)
+    bounded_source = replace(source, configuration=replace(
+        configuration,
+        max_snapshot_bytes=read_limit,
+        max_catalog_bytes=min(configuration.max_catalog_bytes, read_limit),
+        max_document_bytes=min(configuration.max_document_bytes, read_limit),
+    ))
+    snapshot = bounded_source.read_snapshot()
+    validate_favorites_import_snapshot(snapshot)
+    try:
+        with FavoritesProfileStore(profile_directory, limits=limits) as store:
+            profile = store.create_profile(name, FavoritesProfileCompatibility.SDS200, snapshot)
+            return profile.summary
+    except FavoritesProfileStoreError as error:
         raise ValueError(str(error)) from error
