@@ -132,7 +132,12 @@ def test_workflow_checks_actual_namespace_report_and_keeps_latest_full_suite():
     namespace = namespace.split("  package:\n", 1)[0]
     supported_matrix = 'python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]'
     assert "runs-on: ubuntu-latest" in ordinary
-    assert "run: pytest --cov=sds200 --cov-report=term-missing" in ordinary
+    full_step = ordinary.split("      - name: Pytest\n", 1)[1].split("\n      - name: ", 1)[0]
+    _, _, run = full_step.partition("\n        run: ")
+    command = "pytest --cov=sds200 --cov-report=term-missing"
+    assert run.strip() == command or (
+        run.startswith("|\n") and run.rstrip().endswith(f"\n          {command}")
+    )
     assert supported_matrix in ordinary
     assert "runs-on: ubuntu-22.04" in namespace
     assert supported_matrix in namespace
