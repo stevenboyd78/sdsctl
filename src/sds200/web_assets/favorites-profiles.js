@@ -134,6 +134,7 @@
   let visibleProfiles = [];
   let profilesLoading = false;
   let selectedProfileId = null;
+  let historySelection = null;
   let selectionGeneration = 0;
   let pendingSelection = null;
   let previewInProgress = false;
@@ -646,6 +647,7 @@
     selectionGeneration += 1;
     pendingSelection = null;
     selectedProfileId = null;
+    historySelection = null;
     text(selectedName, "No saved profile selected");
     text(selectedRevision, "Revision —");
     Object.values(metrics).forEach((element) => text(element, "—"));
@@ -791,6 +793,9 @@
 
   function selectProfile(profile, savedRevision = null) {
     selectedProfileId = profile.profile_id;
+    historySelection = savedRevision === null ? null : {
+      profileId: profile.profile_id, revision: savedRevision,
+    };
     selectionGeneration += 1;
     pendingSelection = {profile, generation: selectionGeneration, savedRevision};
     renderSelection(profile, savedRevision);
@@ -831,7 +836,9 @@
     const profile = visibleProfiles[index];
     if (refreshPreview || profile.profile_id !== selectedProfileId) {
       text(sourceState, "Select a saved server-side profile to open its exact read-only preview.");
-      selectProfile(profile);
+      const savedRevision = historySelection?.profileId === profile.profile_id
+        && historySelection.revision < profile.revision ? historySelection.revision : null;
+      selectProfile(profile, savedRevision);
     }
   }
 
@@ -1551,6 +1558,7 @@
   });
   historyCurrent?.addEventListener("click", () => {
     if (draft !== null || draftBusy || profilesLoading || importBusy) return;
+    historySelection = null;
     void loadProfiles();
   });
   hierarchySearch?.addEventListener("input", filterHierarchy);

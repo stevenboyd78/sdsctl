@@ -236,7 +236,8 @@ path-free profile and hierarchy data, and review metadata.
 Select a profile with earlier revisions and expand **Revision history**.
 Enter a revision from the indicated range and choose **Open revision**. The
 preview shows the hierarchy, profile name, scanner compatibility and saved
-time from that immutable revision. Use **Back to current revision** to
+time from that immutable revision. **Refresh profiles** reopens the selected
+earlier revision when the profile is still available. Use **Back to current revision** to
 refresh the profile and open the latest saved version. The editing controls
 apply to the current revision. History is available wherever read-only
 profile previews are enabled.
