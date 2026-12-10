@@ -519,6 +519,24 @@ def test_ftp_source_enforces_complete_snapshot_limit() -> None:
         captured.value.reason
         is FavoritesFtpStorageErrorReason.LIMIT_EXCEEDED
     )
+    assert session.retrievals == [("f_list.cfg", 5), ("f_000001.hpd", 2)]
+
+
+def test_ftp_source_allows_empty_document_at_snapshot_byte_limit() -> None:
+    configuration = _configuration(max_snapshot_bytes=3)
+    one_pass = _snapshot_pass(
+        catalog=b"cat",
+        documents={"f_000001.hpd": b""},
+        names=("f_list.cfg", "f_000001.hpd"),
+    )
+    session = _FakeSession((one_pass, one_pass))
+    source, _ = _source(session, configuration=configuration)
+
+    snapshot = source.read_snapshot()
+
+    assert snapshot.documents[0].content == b""
+    assert session.retrievals == [("f_list.cfg", 3), ("f_000001.hpd", 0)] * 2
+    assert session.closed
 
 
 def test_ftp_source_redacts_untyped_listing_failure() -> None:
@@ -606,6 +624,8 @@ class _FakeFtplib:
             "f_list.cfg": b"catalog",
             "f_000001.hpd": b"document",
         }
+        self.listing = ("f_list.cfg", "f_000001.hpd")
+        self.listed_names: list[str] = []
 
     def connect(
         self,
@@ -634,12 +654,12 @@ class _FakeFtplib:
         self.calls.append(("cwd", directory))
         return "cwd"
 
-    def nlst(self) -> list[str]:
-        self.calls.append(("nlst",))
-        return [
-            "f_list.cfg",
-            "f_000001.hpd",
-        ]
+    def retrlines(self, command: str, callback: Callable[[str], object]) -> str:
+        self.calls.append(("retrlines", command))
+        for name in self.listing:
+            self.listed_names.append(name)
+            callback(name)
+        return "listed"
 
     def retrbinary(
         self,
@@ -703,7 +723,7 @@ def test_default_ftplib_adapter_uses_only_read_operations(
             "cwd",
             "/BCDx36HP/favorites_lists",
         ),
-        ("nlst",),
+        ("retrlines", "NLST"),
         (
             "retrbinary",
             "RETR f_list.cfg",
@@ -716,7 +736,7 @@ def test_default_ftplib_adapter_uses_only_read_operations(
             64 * 1024,
             None,
         ),
-        ("nlst",),
+        ("retrlines", "NLST"),
         (
             "retrbinary",
             "RETR f_list.cfg",
@@ -731,6 +751,25 @@ def test_default_ftplib_adapter_uses_only_read_operations(
         ),
         ("quit",),
     ]
+
+
+def test_default_ftplib_adapter_stops_reading_an_over_limit_listing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = _FakeFtplib()
+    fake.listing += ("f_000002.hpd", "f_000003.hpd")
+    monkeypatch.setattr(ftp_storage.ftplib, "FTP", lambda: cast(ftplib.FTP, fake))
+    source = FavoritesFtpStorageSource(
+        configuration=_configuration(max_listing_entries=2),
+        secret_resolver=lambda variable: _SECRET_VALUE,
+    )
+
+    with pytest.raises(FavoritesFtpStorageError) as captured:
+        source.read_snapshot()
+
+    assert captured.value.reason is FavoritesFtpStorageErrorReason.LIMIT_EXCEEDED
+    assert fake.listed_names == ["f_list.cfg", "f_000001.hpd", "f_000002.hpd"]
+    assert fake.calls[-2:] == [("retrlines", "NLST"), ("quit",)]
 
 
 def test_default_ftplib_authentication_failure_redacts_server_text(
