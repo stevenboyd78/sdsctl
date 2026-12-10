@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import threading
-import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -275,11 +274,18 @@ def test_disconnect_during_start_is_uncertain_and_not_retried(scanner: ResearchS
 
 
 @pytest.mark.parametrize(
-    "error", [CommandTimeoutError("private endpoint"), OSError("private endpoint")]
+    ("error", "failure"),
+    [
+        (CommandTimeoutError("private endpoint"), "timeout"),
+        (OSError("private endpoint"), "operation_failed"),
+    ],
 )
 def test_start_error_is_sanitized_consumed_and_not_retried(
-    scanner: ResearchScanner, error: Exception
+    scanner: ResearchScanner, error: Exception, failure: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # This case injects a transport error after preflight has reserved the start.
+    monkeypatch.setattr("sds200.daemon_system_status_research.monotonic", lambda: 10.0)
+
     def fail() -> None:
         raise error
 
@@ -287,12 +293,13 @@ def test_start_error_is_sanitized_consumed_and_not_retried(
     probe = attempt()
     result = probe.run(scanner, operator_ready=True, timeout=0.1)
     assert result.status is SystemStatusResearchStatus.START_UNCONFIRMED
-    assert not result.acknowledged and not result.analysis_observed
+    assert result.start_reserved and not result.acknowledged and not result.analysis_observed
+    assert result.failure == failure
     assert "private" not in str(asdict(result))
     assert scanner.hook_count == 0
-    with pytest.raises(SystemStatusProbeRefused):
+    with pytest.raises(SystemStatusProbeRefused, match="already attempted"):
         probe.run(scanner, operator_ready=True, timeout=0.1)
-    assert len(scanner.commands) == 1
+    assert scanner.commands == ["AST,SYSTEM_STATUS,240"]
 
 
 def test_nonexact_ack_and_pre_ack_frame_do_not_pass(scanner: ResearchScanner) -> None:
@@ -331,14 +338,28 @@ def test_no_qualified_post_ack_frame_does_not_pass(
     assert scanner.hook_count == 0 and len(scanner.commands) == 1
 
 
-def test_preflight_timeout_does_not_send_and_consumes_attempt(scanner: ResearchScanner) -> None:
-    scanner.after_stage = lambda _: time.sleep(0.02)
+def test_preflight_timeout_does_not_send_and_consumes_attempt(
+    scanner: ResearchScanner, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [10.0]
+    monkeypatch.setattr("sds200.daemon_system_status_research.monotonic", lambda: clock[0])
+
+    def expire_during_second_read(stage: str) -> None:
+        if stage == "GSI" and scanner.stages.count("GSI") == 2:
+            clock[0] = 10.125
+
+    scanner.after_stage = expire_during_second_read
     probe = attempt()
-    result = probe.run(scanner, operator_ready=True, timeout=0.01)
+    result = probe.run(scanner, operator_ready=True, timeout=0.125)
     assert result.status is SystemStatusResearchStatus.NOT_STARTED
-    assert result.failure == "timeout" and scanner.commands == []
-    with pytest.raises(SystemStatusProbeRefused):
-        probe.run(scanner, operator_ready=True, timeout=0.1)
+    assert not result.start_reserved and not result.acknowledged and not result.analysis_observed
+    assert result.failure == "timeout"
+    assert scanner.hook_count == 0
+    with scanner.waterfall_session.reserve_idle_for_research():
+        pass
+    with pytest.raises(SystemStatusProbeRefused, match="already attempted"):
+        probe.run(scanner, operator_ready=True, timeout=0.125)
+    assert scanner.stages == ["scope", "MDL", "VER", "GSI", "GSI"] and scanner.commands == []
 
 
 def test_selection_preparation_expires_even_with_time_left(
