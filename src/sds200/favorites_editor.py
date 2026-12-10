@@ -17,12 +17,14 @@ from .favorites_editing import (
     favorites_channel_copy_settings,
     favorites_channel_value,
     rename_favorites_record,
+    replace_favorites_channel_alert_tone,
     replace_favorites_channel_attenuation,
     replace_favorites_channel_avoid,
     replace_favorites_channel_delay,
     replace_favorites_channel_modulation,
     replace_favorites_channel_priority,
     replace_favorites_channel_value,
+    replace_favorites_channel_volume_offset,
     select_favorites_record_target,
 )
 from .favorites_file import FavoritesSourceRecord
@@ -494,6 +496,26 @@ class FavoritesEditorSession:
         """Apply saved conventional-channel modulation and return its reviewed values."""
 
         intended, before, after = replace_favorites_channel_modulation(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
+
+    def set_channel_volume_offset(
+        self, path: FavoritesNavigationPath, value: str,
+    ) -> tuple[str, str]:
+        """Apply a saved conventional-channel volume offset and return its reviewed values."""
+
+        intended, before, after = replace_favorites_channel_volume_offset(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
+
+    def set_channel_alert_tone(self, path: FavoritesNavigationPath, value: str) -> tuple[str, str]:
+        """Apply a saved conventional-channel alert tone and return its reviewed values."""
+
+        intended, before, after = replace_favorites_channel_alert_tone(
             self._intended_snapshot, self.target(path), value,
         )
         self._replace_intended(intended)

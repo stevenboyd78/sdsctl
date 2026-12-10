@@ -112,6 +112,12 @@ _CONVENTIONAL_CHANNEL_MODULATION_VALUES = frozenset({"AUTO", "AM", "NFM", "FM"})
 # The v1.08 C-Freq table places Attenuator between FuncTagId and Delay.
 _CHANNEL_ATTENUATION_FIELD_INDEX = 8
 _CHANNEL_DELAY_FIELD_INDEX = 9
+_CHANNEL_VOLUME_OFFSET_FIELD_INDEX = 10
+_CHANNEL_ALERT_TONE_FIELD_INDEX = 11
+_CHANNEL_ALERT_VOLUME_FIELD_INDEX = 12
+_CONVENTIONAL_CHANNEL_ALERT_TONE = re.compile(r"Off|[1-9]")
+_CONVENTIONAL_CHANNEL_ALERT_VOLUME = re.compile(r"Auto|[1-9]|1[0-5]")
+_CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES = frozenset({"-3", "-2", "-1", "0", "1", "2", "3"})
 _CONVENTIONAL_CHANNEL_DELAY_VALUES = frozenset(
     {"-10", "-5", "0", "1", "2", "3", "4", "5", "10", "30"},
 )
@@ -710,6 +716,72 @@ def replace_favorites_channel_modulation(
         raise FavoritesRecordEditError("Choose a different supported modulation setting.")
     intended = _replace_favorites_record_field(
         snapshot, target, _CHANNEL_MODULATION_FIELD_INDEX, value,
+    )
+    return intended, before, value
+
+
+def favorites_channel_volume_offset(record: FavoritesSourceRecord) -> str | None:
+    """Return the saved volume offset for a standard, unbound C-Freq row."""
+
+    if not _is_standard_conventional_channel(record) or favorites_channel_value(record) is None:
+        return None
+    value = record.fields[_CHANNEL_VOLUME_OFFSET_FIELD_INDEX]
+    return value if value in _CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES else None
+
+
+def replace_favorites_channel_volume_offset(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace only the saved volume offset of the exact channel record."""
+
+    before = favorites_channel_volume_offset(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported volume offset.")
+    if (
+        type(value) is not str
+        or value not in _CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES
+        or value == before
+    ):
+        raise FavoritesRecordEditError("Choose a different supported volume offset.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_VOLUME_OFFSET_FIELD_INDEX, value,
+    )
+    return intended, before, value
+
+
+def favorites_channel_alert_tone(record: FavoritesSourceRecord) -> str | None:
+    """Return the activation alert tone of a standard, unbound C-Freq row."""
+
+    if not _is_standard_conventional_channel(record) or favorites_channel_value(record) is None:
+        return None
+    fields = record.fields
+    alert_volume = fields[_CHANNEL_ALERT_VOLUME_FIELD_INDEX]
+    if _CONVENTIONAL_CHANNEL_ALERT_VOLUME.fullmatch(alert_volume) is None:
+        return None
+    value = fields[_CHANNEL_ALERT_TONE_FIELD_INDEX]
+    return value if _CONVENTIONAL_CHANNEL_ALERT_TONE.fullmatch(value) is not None else None
+
+
+def replace_favorites_channel_alert_tone(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace the saved activation alert tone while retaining other record bytes."""
+
+    before = favorites_channel_alert_tone(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported alert tone.")
+    if (
+        type(value) is not str
+        or _CONVENTIONAL_CHANNEL_ALERT_TONE.fullmatch(value) is None
+        or value == before
+    ):
+        raise FavoritesRecordEditError("Choose a different supported alert tone.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_ALERT_TONE_FIELD_INDEX, value,
     )
     return intended, before, value
 

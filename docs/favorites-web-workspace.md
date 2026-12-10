@@ -139,7 +139,12 @@ previews through its shared admission context.
    Choose **Change Priority** to set the saved channel priority to **On** or
    **Off** on a supported conventional or trunked channel. Choose
    **Change modulation** to select **AUTO**, **AM**, **NFM**, or **FM** for a
-   supported conventional channel. Other hierarchy entries offer **Rename**.
+   supported conventional channel. Choose **Change volume offset** to set a
+   saved conventional channel's volume offset from **−3** to **+3**. Zero
+   leaves the volume at its normal level. Choose **Change alert tone** to
+   select **Off** or one of nine alerts for when a supported conventional
+   channel becomes active. The channel's saved alert volume applies to an
+   enabled tone. Other hierarchy entries offer **Rename**.
    Names must contain 1–64 printable
    ASCII characters. The editor offers tuning changes only for the documented
    conventional channel and plain decimal talkgroup record shapes. It keeps
@@ -151,8 +156,11 @@ previews through its shared admission context.
    saved delay is one of the documented values. Priority editing applies to
    standard rows with blank ID fields and an existing On or Off priority flag.
    Modulation editing applies to standard conventional rows with blank ID
-   fields, a supported frequency and a documented saved modulation. These
-   edits create a saved profile revision after review.
+   fields, a supported frequency and a documented saved modulation. Volume
+   offset editing applies to that same row shape with a documented saved
+   offset. Alert tone editing applies to that row shape when the saved
+   alert tone and its volume use documented values. These edits create a
+   saved profile revision after review.
    See the C-Freq and TGID record tables in the
    [Uniden SDS100/200 File Specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS200FirmwareUpdate/SDSx00_File_Specification_V1_08.pdf#page=17).
    To populate an empty department, choose **Edit** and **Copy channel here**
