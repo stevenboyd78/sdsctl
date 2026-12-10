@@ -193,6 +193,15 @@ def test_application_configuration_defaults_include_provenance() -> None:
 
     assert resolved.configuration == ApplicationConfiguration()
     assert resolved.configuration.tui_startup_view == "dashboard"
+    assert resolved.configuration.web_loopback_port == 8000
+    assert resolved.configuration.web_loopback_access_log is True
+    assert resolved.configuration.web_loopback_daemon_timeout is None
+    assert resolved.configuration.web_loopback_daemon_max_response_bytes is None
+    assert resolved.configuration.web_loopback_daemon_max_event_bytes is None
+    assert resolved.configuration.web_loopback_daemon_pcmu_max_endpoint_bytes is None
+    assert resolved.configuration.web_loopback_daemon_pcmu_max_frame_bytes is None
+    assert resolved.configuration.web_loopback_daemon_waterfall_max_record_bytes is None
+    assert resolved.configuration.web_loopback_daemon_recording_file_max_content_bytes is None
     assert all(
         resolved.source_for(field) == "default"
         for field in APPLICATION_CONFIGURATION_FIELDS
@@ -367,6 +376,10 @@ def test_application_configuration_normalizes_operational_values(
         log_level=" debug ",
         log_file=tmp_path / "sdsctl.log",
         tui_startup_view=" MIMIC ",
+        tui_stale_after=5,
+        tui_psi_auto_recover=False,
+        tui_psi_recover_after=2,
+        tui_psi_recovery_cooldown=0,
     )
 
     assert config.reconnect_initial_delay == 2.0
@@ -378,6 +391,13 @@ def test_application_configuration_normalizes_operational_values(
     assert config.log_level == "DEBUG"
     assert config.log_file == tmp_path / "sdsctl.log"
     assert config.tui_startup_view == "mimic"
+    assert config.tui_stale_after == 5.0
+    assert type(config.tui_stale_after) is float
+    assert config.tui_psi_auto_recover is False
+    assert config.tui_psi_recover_after == 2.0
+    assert type(config.tui_psi_recover_after) is float
+    assert config.tui_psi_recovery_cooldown == 0.0
+    assert type(config.tui_psi_recovery_cooldown) is float
 
 
 def test_application_configuration_accepts_managed_theme_identifier() -> None:
@@ -407,6 +427,45 @@ def test_application_configuration_accepts_managed_theme_identifier() -> None:
         ({"theme": "Bad Theme"}, "lowercase kebab-case identifier"),
         ({"log_level": "TRACE"}, "Log level must be one of"),
         ({"tui_startup_view": "favorites"}, "TUI startup view must be one of"),
+        ({"tui_interval_ms": True}, "TUI PSI interval must be an integer"),
+        ({"tui_interval_ms": 250.5}, "TUI PSI interval must be an integer"),
+        ({"tui_interval_ms": 0}, "TUI PSI interval must be at least 1"),
+        ({"tui_stale_after": "3"}, "TUI stale threshold must be a number"),
+        ({"tui_stale_after": False}, "TUI stale threshold must be a number"),
+        ({"tui_stale_after": -1}, "TUI stale threshold must be greater than 0"),
+        ({"tui_stale_after": float("nan")}, "TUI stale threshold must be finite"),
+        ({"tui_stale_after": float("inf")}, "TUI stale threshold must be finite"),
+        ({"tui_stale_after": 10**309}, "TUI stale threshold must be finite"),
+        ({"tui_psi_auto_recover": 1}, "TUI PSI auto-recovery must be boolean"),
+        ({"tui_psi_auto_recover": "true"}, "TUI PSI auto-recovery must be boolean"),
+        ({"tui_psi_recover_after": True}, "TUI PSI recovery threshold must be a number"),
+        ({"tui_psi_recover_after": 0}, "TUI PSI recovery threshold must be greater than 0"),
+        ({"tui_psi_recover_after": float("nan")}, "TUI PSI recovery threshold must be finite"),
+        ({"tui_psi_recovery_cooldown": "0"}, "TUI PSI recovery cooldown must be a number"),
+        ({"tui_psi_recovery_cooldown": -1}, "TUI PSI recovery cooldown must be at least 0"),
+        ({"tui_psi_recovery_cooldown": float("inf")}, "TUI PSI recovery cooldown must be finite"),
+        ({"web_loopback_port": True}, "Web dashboard listen port must be an integer"),
+        ({"web_loopback_port": 0}, "Web dashboard listen port must be between 1 and 65535"),
+        ({"web_loopback_port": 65536}, "Web dashboard listen port must be between 1 and 65535"),
+        ({"web_loopback_access_log": 1}, "Web dashboard access-log setting must be boolean"),
+        ({"web_loopback_access_log": "false"}, "Web dashboard access-log setting must be boolean"),
+        ({"web_loopback_daemon_timeout": "2"}, "Web loopback daemon timeout must be a number"),
+        (
+            {"web_loopback_daemon_timeout": -0.5},
+            "Web loopback daemon timeout must be greater than 0",
+        ),
+        (
+            {"web_loopback_daemon_timeout": float("nan")},
+            "Web loopback daemon timeout must be finite",
+        ),
+        ({"web_loopback_daemon_timeout": 10**309}, "Web loopback daemon timeout must be finite"),
+        ({"asterisk_moh_rtsp_timeout": 0}, "Asterisk MOH RTSP timeout"),
+        ({"asterisk_moh_keepalive_interval": float("inf")}, "Asterisk MOH keepalive interval"),
+        ({"asterisk_moh_buffer_seconds": True}, "Asterisk MOH buffer duration"),
+        ({"asterisk_moh_stop_timeout": -1}, "Asterisk MOH shutdown timeout"),
+        ({"tui_audio_buffer_ms": False}, "TUI audio buffer must be an integer"),
+        ({"tui_audio_buffer_ms": 0}, "TUI audio buffer must be at least 1"),
+        ({"tui_audio_history_limit": 0}, "TUI audio history limit must be at least 1"),
     ],
 )
 def test_application_configuration_rejects_invalid_values(

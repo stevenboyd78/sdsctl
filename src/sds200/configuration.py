@@ -5,27 +5,42 @@ import re
 import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from math import isfinite
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, TypeAlias
 
+from .daemon_waterfall_protocol import DAEMON_WATERFALL_DEFAULT_MAX_RECORD_BYTES
 from .exceptions import ConfigurationError
 from .logging_config import LOG_LEVEL_NAMES
+from .pcmu_protocol import PCMU_STREAM_DEFAULT_MAX_FRAME_BYTES, PCMU_STREAM_HEADER_BYTES
 from .reliability import ReconnectPolicy
+from .web_server import (
+    WEB_DASHBOARD_DEFAULT_ACCESS_LOG,
+    WEB_DASHBOARD_DEFAULT_PORT,
+    normalize_web_dashboard_port,
+)
 
 APPLICATION_CONFIG_FILENAME = "config.toml"
 APPLICATION_CONFIGURATION_VERSION = 1
+DEFAULT_TUI_AUDIO_BUFFER_MS = 250
+DEFAULT_TUI_AUDIO_HISTORY_LIMIT = 100
 CONFIG_DIRECTORY_NAME = "sdsctl"
 CONNECTION_PROFILE_FILENAME = "profiles.toml"
 DAEMON_DESTINATION_CONFIG_FILENAME = "daemon-destinations.toml"
 DAEMON_MQTT_CONFIG_FILENAME = "daemon-mqtt.toml"
 DAEMON_REMOTE_CONFIG_FILENAME = "daemon-remote.toml"
 DAEMON_REMOTE_CLIENT_PROFILES_FILENAME = "daemon-remote-clients.toml"
+DAEMON_API_DEFAULT_CLIENT_TIMEOUT = 5.0
+DAEMON_API_DEFAULT_SHUTDOWN_TIMEOUT = 5.0
 DAEMON_RECORDING_DIRECTORY_NAME = "recordings"
 FAVORITES_EXTERNAL_PROVENANCE_FILENAME = "favorites-external-provenance.json"
 THEME_DIRECTORY_NAME = "themes"
 DEFAULT_SYSTEM_CONFIG_DIR = Path("/etc/sdsctl")
+DEFAULT_TUI_PSI_AUTO_RECOVER = True
+DEFAULT_TUI_PSI_RECOVER_AFTER = 10.0
+DEFAULT_TUI_PSI_RECOVERY_COOLDOWN = 60.0
 LEGACY_CONFIG_DIRECTORY_NAME = "sds200"
 REMOTE_AUDIO_PROFILE_FILENAME = "remote-audio-profiles.toml"
 
@@ -60,6 +75,26 @@ APPLICATION_CONFIGURATION_FIELDS: tuple[str, ...] = (
     "log_level",
     "log_file",
     "tui_startup_view",
+    "tui_interval_ms",
+    "tui_stale_after",
+    "tui_psi_auto_recover",
+    "tui_psi_recover_after",
+    "tui_psi_recovery_cooldown",
+    "web_loopback_port",
+    "web_loopback_access_log",
+    "web_loopback_daemon_timeout",
+    "web_loopback_daemon_max_response_bytes",
+    "web_loopback_daemon_max_event_bytes",
+    "web_loopback_daemon_pcmu_max_endpoint_bytes",
+    "web_loopback_daemon_pcmu_max_frame_bytes",
+    "asterisk_moh_rtsp_timeout",
+    "asterisk_moh_keepalive_interval",
+    "asterisk_moh_buffer_seconds",
+    "asterisk_moh_stop_timeout",
+    "tui_audio_buffer_ms",
+    "tui_audio_history_limit",
+    "web_loopback_daemon_waterfall_max_record_bytes",
+    "web_loopback_daemon_recording_file_max_content_bytes",
 )
 ENVIRONMENT_CONFIGURATION_VARIABLES: tuple[tuple[str, str], ...] = (
     ("max_xml_retries", "SDSCTL_MAX_XML_RETRIES"),
@@ -176,6 +211,26 @@ class ApplicationConfiguration:
     log_level: str | None = None
     log_file: Path | None = None
     tui_startup_view: TuiStartupView = "dashboard"
+    tui_interval_ms: int = 500
+    tui_stale_after: float = 3.0
+    tui_psi_auto_recover: bool = DEFAULT_TUI_PSI_AUTO_RECOVER
+    tui_psi_recover_after: float = DEFAULT_TUI_PSI_RECOVER_AFTER
+    tui_psi_recovery_cooldown: float = DEFAULT_TUI_PSI_RECOVERY_COOLDOWN
+    web_loopback_port: int = WEB_DASHBOARD_DEFAULT_PORT
+    web_loopback_access_log: bool = WEB_DASHBOARD_DEFAULT_ACCESS_LOG
+    web_loopback_daemon_timeout: float | None = None
+    web_loopback_daemon_max_response_bytes: int | None = None
+    web_loopback_daemon_max_event_bytes: int | None = None
+    web_loopback_daemon_pcmu_max_endpoint_bytes: int | None = None
+    web_loopback_daemon_pcmu_max_frame_bytes: int | None = None
+    asterisk_moh_rtsp_timeout: float = 2.0
+    asterisk_moh_keepalive_interval: float = 15.0
+    asterisk_moh_buffer_seconds: float = 1.0
+    asterisk_moh_stop_timeout: float = 1.0
+    tui_audio_buffer_ms: int = DEFAULT_TUI_AUDIO_BUFFER_MS
+    tui_audio_history_limit: int = DEFAULT_TUI_AUDIO_HISTORY_LIMIT
+    web_loopback_daemon_waterfall_max_record_bytes: int | None = None
+    web_loopback_daemon_recording_file_max_content_bytes: int | None = None
 
     def __post_init__(self) -> None:
         _require_integer(
@@ -261,6 +316,108 @@ class ApplicationConfiguration:
             raise ValueError(f"TUI startup view must be one of: {choices}.")
         object.__setattr__(self, "tui_startup_view", normalized_startup_view)
 
+        _require_integer(self.tui_interval_ms, label="TUI PSI interval", minimum=1)
+        stale_after = _require_number(
+            self.tui_stale_after,
+            label="TUI stale threshold",
+            minimum=0.0,
+            minimum_inclusive=False,
+        )
+        object.__setattr__(self, "tui_stale_after", stale_after)
+        if not isinstance(self.tui_psi_auto_recover, bool):
+            raise TypeError("TUI PSI auto-recovery must be boolean.")
+        recover_after = _require_number(
+            self.tui_psi_recover_after,
+            label="TUI PSI recovery threshold",
+            minimum=0.0,
+            minimum_inclusive=False,
+        )
+        recovery_cooldown = _require_number(
+            self.tui_psi_recovery_cooldown,
+            label="TUI PSI recovery cooldown",
+            minimum=0.0,
+        )
+        object.__setattr__(self, "tui_psi_recover_after", recover_after)
+        object.__setattr__(self, "tui_psi_recovery_cooldown", recovery_cooldown)
+
+        normalize_web_dashboard_port(self.web_loopback_port)
+        if type(self.web_loopback_access_log) is not bool:
+            raise TypeError("Web dashboard access-log setting must be boolean.")
+        if self.web_loopback_daemon_timeout is not None:
+            timeout = _require_number(
+                self.web_loopback_daemon_timeout,
+                label="Web loopback daemon timeout",
+                minimum=0.0,
+                minimum_inclusive=False,
+            )
+            object.__setattr__(self, "web_loopback_daemon_timeout", timeout)
+        if self.web_loopback_daemon_max_response_bytes is not None:
+            _require_integer(
+                self.web_loopback_daemon_max_response_bytes,
+                label="Web loopback daemon response byte limit",
+                minimum=1,
+            )
+        if self.web_loopback_daemon_max_event_bytes is not None:
+            _require_integer(
+                self.web_loopback_daemon_max_event_bytes,
+                label="Web loopback daemon event byte limit",
+                minimum=1,
+            )
+        if self.web_loopback_daemon_pcmu_max_endpoint_bytes is not None:
+            _require_integer(
+                self.web_loopback_daemon_pcmu_max_endpoint_bytes,
+                label="Web loopback daemon PCMU endpoint byte limit",
+                minimum=1,
+            )
+        frame_limit = self.web_loopback_daemon_pcmu_max_frame_bytes
+        if frame_limit is not None:
+            _require_integer(
+                frame_limit,
+                label="Web loopback daemon PCMU frame byte limit",
+                minimum=PCMU_STREAM_HEADER_BYTES,
+            )
+            if frame_limit > PCMU_STREAM_DEFAULT_MAX_FRAME_BYTES:
+                raise ValueError(
+                    "Web loopback daemon PCMU frame byte limit must not exceed the browser "
+                    f"stream limit of {PCMU_STREAM_DEFAULT_MAX_FRAME_BYTES}."
+                )
+        waterfall_limit = self.web_loopback_daemon_waterfall_max_record_bytes
+        if waterfall_limit is not None:
+            _require_integer(
+                waterfall_limit,
+                label="Web loopback daemon Waterfall record byte limit",
+                minimum=1,
+            )
+            if waterfall_limit > DAEMON_WATERFALL_DEFAULT_MAX_RECORD_BYTES:
+                raise ValueError(
+                    "--daemon-waterfall-max-record-bytes must not exceed the browser "
+                    f"stream limit of {DAEMON_WATERFALL_DEFAULT_MAX_RECORD_BYTES}."
+                )
+        recording_file_limit = self.web_loopback_daemon_recording_file_max_content_bytes
+        if recording_file_limit is not None:
+            _require_integer(
+                recording_file_limit,
+                label="Web loopback daemon recording-file content byte limit",
+                minimum=1,
+            )
+
+        for field, label in (
+            ("asterisk_moh_rtsp_timeout", "Asterisk MOH RTSP timeout"),
+            ("asterisk_moh_keepalive_interval", "Asterisk MOH keepalive interval"),
+            ("asterisk_moh_buffer_seconds", "Asterisk MOH buffer duration"),
+            ("asterisk_moh_stop_timeout", "Asterisk MOH shutdown timeout"),
+        ):
+            value = _require_number(
+                getattr(self, field),
+                label=label,
+                minimum=0,
+                minimum_inclusive=False,
+            )
+            object.__setattr__(self, field, value)
+
+        _require_integer(self.tui_audio_buffer_ms, label="TUI audio buffer", minimum=1)
+        _require_integer(self.tui_audio_history_limit, label="TUI audio history limit", minimum=1)
+
     @property
     def reconnect_policy(self) -> ReconnectPolicy:
         return ReconnectPolicy(
@@ -269,6 +426,96 @@ class ApplicationConfiguration:
             max_delay=self.reconnect_max_delay,
             max_attempts=self.reconnect_attempts or None,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class DaemonPsiConfiguration:
+    """Saved timing and automatic recovery settings for the scanner owner."""
+
+    interval_ms: int = 500
+    timeout_seconds: float = 3.0
+    auto_recover: bool = True
+    recover_after_seconds: float = 10.0
+    recovery_cooldown_seconds: float = 60.0
+
+    def __post_init__(self) -> None:
+        _require_integer(self.interval_ms, label="psi.interval_ms", minimum=1)
+        _require_number(
+            self.timeout_seconds,
+            label="psi.timeout_seconds",
+            minimum=0,
+            minimum_inclusive=False,
+        )
+        if not isinstance(self.auto_recover, bool):
+            raise TypeError("psi.auto_recover must be a boolean.")
+        _require_number(
+            self.recover_after_seconds,
+            label="psi.recover_after_seconds",
+            minimum=0,
+            minimum_inclusive=False,
+        )
+        _require_number(
+            self.recovery_cooldown_seconds,
+            label="psi.recovery_cooldown_seconds",
+            minimum=0,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class DaemonAudioTimingConfiguration:
+    """Saved RTSP timing for the daemon's network audio transport."""
+
+    rtsp_timeout_seconds: float = 5.0
+    keepalive_interval_seconds: float = 15.0
+
+    def __post_init__(self) -> None:
+        _require_number(
+            self.rtsp_timeout_seconds,
+            label="audio.rtsp_timeout_seconds",
+            minimum=0,
+            minimum_inclusive=False,
+        )
+        _require_number(
+            self.keepalive_interval_seconds,
+            label="audio.keepalive_interval_seconds",
+            minimum=0,
+            minimum_inclusive=False,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class DaemonApiTimingConfiguration:
+    """Saved idle client and worker shutdown limits for the daemon API."""
+
+    client_timeout_seconds: float = DAEMON_API_DEFAULT_CLIENT_TIMEOUT
+    shutdown_timeout_seconds: float = DAEMON_API_DEFAULT_SHUTDOWN_TIMEOUT
+
+    def __post_init__(self) -> None:
+        _require_number(
+            self.client_timeout_seconds,
+            label="api.client_timeout_seconds",
+            minimum=0,
+            minimum_inclusive=False,
+        )
+        _require_number(
+            self.shutdown_timeout_seconds,
+            label="api.shutdown_timeout_seconds",
+            minimum=0,
+            minimum_inclusive=False,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class DaemonRuntimeConfiguration:
+    """Timing preferences read from the daemon's explicitly selected file."""
+
+    psi: DaemonPsiConfiguration = dataclass_field(default_factory=DaemonPsiConfiguration)
+    audio: DaemonAudioTimingConfiguration = dataclass_field(
+        default_factory=DaemonAudioTimingConfiguration
+    )
+    api: DaemonApiTimingConfiguration = dataclass_field(
+        default_factory=DaemonApiTimingConfiguration
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,6 +583,56 @@ class ResolvedApplicationConfiguration:
 
     def source_for(self, field: str) -> ConfigurationSource:
         return self.origin_for(field).source
+
+
+def load_daemon_runtime_configuration(path: Path | None) -> DaemonRuntimeConfiguration:
+    """Load version 1 of an explicitly selected daemon runtime document."""
+
+    if path is None:
+        return DaemonRuntimeConfiguration()
+
+    try:
+        with path.open("rb") as stream:
+            document = tomllib.load(stream)
+    except (OSError, ValueError) as error:
+        raise ConfigurationError(
+            f"Could not read daemon runtime configuration {path}: {error}"
+        ) from error
+
+    section_fields = {
+        "psi": DaemonPsiConfiguration.__dataclass_fields__,
+        "audio": DaemonAudioTimingConfiguration.__dataclass_fields__,
+        "api": DaemonApiTimingConfiguration.__dataclass_fields__,
+    }
+    unexpected = sorted(document.keys() - {"version", *section_fields})
+    if unexpected:
+        raise ConfigurationError(
+            f"Daemon runtime configuration {path} has unsupported fields: {unexpected!r}."
+        )
+    version = document.get("version")
+    if type(version) is not int or version != 1:
+        raise ConfigurationError(f"Daemon runtime configuration {path} version must be 1.")
+
+    for section, fields in section_fields.items():
+        table = document.setdefault(section, {})
+        if not isinstance(table, dict):
+            raise ConfigurationError(
+                f"Daemon runtime configuration {path} {section} must be a table."
+            )
+        unexpected = sorted(table.keys() - fields.keys())
+        if unexpected:
+            raise ConfigurationError(
+                f"Daemon runtime configuration {path} has unsupported {section} fields: "
+                f"{unexpected!r}."
+            )
+    try:
+        return DaemonRuntimeConfiguration(
+            psi=DaemonPsiConfiguration(**document["psi"]),
+            audio=DaemonAudioTimingConfiguration(**document["audio"]),
+            api=DaemonApiTimingConfiguration(**document["api"]),
+        )
+    except (TypeError, ValueError, OverflowError) as error:
+        raise ConfigurationError(f"Invalid daemon runtime configuration {path}: {error}") from error
 
 
 def resolve_configuration_paths(
@@ -673,7 +970,10 @@ def _require_number(
 ) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"{label} must be a number.")
-    normalized = float(value)
+    try:
+        normalized = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{label} must be finite.") from exc
     if not isfinite(normalized):
         raise ValueError(f"{label} must be finite.")
     invalid = (

@@ -7,7 +7,7 @@ from typing import Self
 
 import pytest
 
-from sds200 import cli, tui
+from sds200 import cli, resolve_configuration_paths, tui
 from sds200.models import ScannerInfo
 from sds200.tui_audio import TuiAudioSession
 from sds200.xml_protocol import ScannerInfoParser
@@ -47,10 +47,31 @@ class FakeTuiRadio:
         return ScannerInfoParser().parse("GSI", XML)
 
 
+@pytest.mark.parametrize(
+    ("saved_preferences", "overrides", "expected_audio_preferences"),
+    [
+        (False, (), (250, 100)),
+        (True, (), (325, 42)),
+        (True, ("--audio-buffer-ms", "500", "--audio-history-limit", "20"), (500, 20)),
+    ],
+)
 def test_tui_cli_builds_optional_audio_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    saved_preferences: bool,
+    overrides: tuple[str, ...],
+    expected_audio_preferences: tuple[int, int],
 ) -> None:
+    paths = resolve_configuration_paths(
+        environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc"
+    )
+    if saved_preferences:
+        paths.user_config_dir.mkdir(parents=True)
+        paths.user_config_file.write_text(
+            "version = 1\n[application]\ntui_audio_buffer_ms = 325\n"
+            "tui_audio_history_limit = 42\n",
+            encoding="utf-8",
+        )
     output = tmp_path / "tui.wav"
     radio = FakeTuiRadio()
     audio_transport = FakeAudioTransport()
@@ -64,6 +85,14 @@ def test_tui_cli_builds_optional_audio_session(
     )
     monkeypatch.setattr(tui, "run_tui", lambda **kwargs: captured.update(kwargs))
 
+    preferences: list[tuple[object, object]] = []
+
+    def create_audio_session(*args, **kwargs):
+        preferences.append((kwargs["buffer_ms"], kwargs["history_limit"]))
+        return TuiAudioSession(*args, **kwargs)
+
+    monkeypatch.setattr(cli, "TuiAudioSession", create_audio_session)
+
     result = cli.main(
         [
             "--host",
@@ -71,15 +100,56 @@ def test_tui_cli_builds_optional_audio_session(
             "tui",
             "--audio-output",
             str(output),
-        ]
+            *overrides,
+        ],
+        configuration_paths=paths,
+        environ={},
     )
 
     assert result == 0
+    assert preferences == [expected_audio_preferences]
     session = captured["audio_session"]
     assert isinstance(session, TuiAudioSession)
     assert session.path_policy.output == output
     assert not session.repeatable
     assert session.stream.transport is audio_transport
+
+
+@pytest.mark.parametrize(
+    ("mode", "overrides", "expected"),
+    [
+        (("--daemon-client",), (), (325, 42)),
+        (("--daemon-client", "--managed-display"), (), (250, 100)),
+        (
+            ("--daemon-client", "--managed-display"),
+            ("--audio-buffer-ms", "400", "--audio-history-limit", "80"),
+            (400, 80),
+        ),
+    ],
+)
+def test_saved_tui_audio_limits_respect_managed_display_settings(
+    tmp_path: Path,
+    mode: tuple[str, ...],
+    overrides: tuple[str, ...],
+    expected: tuple[int, int],
+) -> None:
+    paths = resolve_configuration_paths(
+        environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc"
+    )
+    paths.system_config_dir.mkdir()
+    paths.system_config_file.write_text(
+        "version = 1\n[application]\ntui_audio_buffer_ms = 325\n"
+        "tui_audio_history_limit = 42\n",
+        encoding="utf-8",
+    )
+    args = cli.build_parser(suppress_configuration_defaults=True).parse_args(
+        ["tui", *mode, *overrides]
+    )
+
+    cli._apply_cli_configuration(args, paths=paths, environ={})
+
+    assert (args.audio_buffer_ms, args.audio_history_limit) == expected
+    assert not args.audio_playback
 
 
 def test_tui_cli_builds_organized_audio_session(
