@@ -591,9 +591,13 @@ function decodeFrontPanel(payload) {
   return value;
 }
 function configValue(input) {
-  const allowed = ["type", "title", "layout", "led_treatment", "density", "show_details", "grid_options"];
+  const rendererKeys = ["type", "title", "layout", "led_treatment", "density", "show_details", "grid_options"];
+  const allowed = [...rendererKeys, "theme", "uix", "card_mod"];
   if (input === null || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(key => !allowed.includes(key))) throw new Error("Unsupported Mimic-SDS card option.");
-  const value = {title: "Mimic-SDS", layout: "preferred", led_treatment: "strips", density: "standard", show_details: true, ...input};
+  const settings = Object.fromEntries(
+    rendererKeys.filter(key => Object.hasOwn(input, key)).map(key => [key, input[key]]),
+  );
+  const value = {title: "Mimic-SDS", layout: "preferred", led_treatment: "strips", density: "standard", show_details: true, ...settings};
   if (value.type !== undefined && value.type !== `custom:${TAG}` || !text(value.title, 128) || typeof value.show_details !== "boolean" ||
       !layouts.some(item => item.value === value.layout) || !treatments.some(item => item.value === value.led_treatment) || !densities.some(item => item.value === value.density)) throw new Error("Invalid Mimic-SDS card configuration.");
   const grid = value.grid_options ?? {};
@@ -714,6 +718,8 @@ class Sds200MimicCard extends HTMLElement {
   }
   setConfig(input) {
     this._config = configValue(input);
+    // Preserve the Lovelace configuration for external card styling.
+    this.config = input;
     this._title.textContent = this._config.title; this._title.hidden = this._config.title === "";
     this.dataset.density = this._config.density; this.dataset.ledTreatment = this._config.led_treatment;
     this.dataset.fixed = String(Number.isInteger(this._config.grid_options.rows));

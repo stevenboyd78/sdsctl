@@ -262,6 +262,45 @@ async function run(options) {
     for (const resource of [...resources, aggregate]) {
       assert.ok(requests.includes(origin + resource.url), 'Browser did not load a versioned packaged resource.');
     }
+    const styling = await evaluate(cdp, `(() => {
+      const title = '<sdsctl-audit-title>Scanner title</sdsctl-audit-title>';
+      const style = '--sdsctl-audit-style: #a2b1c0;';
+      const keys = ['theme','uix','card_mod'];
+      return ${JSON.stringify(elements)}.map(name => {
+        const card = document.createElement(name);
+        const config = Object.freeze({
+          type: 'custom:' + name, title, theme: 'Synthetic theme',
+          uix: Object.freeze({class: 'test-card', style}),
+          card_mod: Object.freeze({style}),
+        });
+        card.constructor.getConfigForm().assertConfig(config);
+        card.setConfig(config);
+        const shell = card.shadowRoot.querySelector('ha-card');
+        const result = {
+          name, originalConfig: card.config === config,
+          metadataOnly: keys.every(key => !Object.hasOwn(card._config,key)),
+          literalTitle: shell.textContent.includes(title) &&
+            !shell.querySelector('sdsctl-audit-title'),
+          styleInert: !card.shadowRoot.innerHTML.includes('--sdsctl-audit-style'),
+        };
+        if (name === 'sds200-waterfall-card' || name === 'sds200-mimic-card') {
+          try {
+            card.setConfig({...config, unknownFixtureOption: true});
+            result.strict = false;
+          } catch {
+            result.strict = card.config === config;
+          }
+        }
+        return result;
+      });
+    })()`);
+    for (const result of styling) {
+      assert.ok(result.originalConfig && result.metadataOnly && result.literalTitle && result.styleInert,
+        `Card ${result.name} did not keep styling metadata separate from the literal renderer.`);
+      if (Object.hasOwn(result, 'strict')) {
+        assert.equal(result.strict, true, `Card ${result.name} accepted an unknown option.`);
+      }
+    }
     // Coexisting individual resource registrations must not replace live classes
     // or create a second Ingress owner when the aggregate is already loaded.
     assert.equal(await evaluate(cdp, `(async()=>{
@@ -425,7 +464,7 @@ async function run(options) {
     assert.deepEqual(await evaluate(cdp, 'fixture.errors'), []);assert.deepEqual(errors, []);
     assert.deepEqual(failures, [], 'A packaged browser resource failed to load.');
     assert.ok(requests.every(url=>new URL(url).origin===origin), 'Audit reached a non-fixture origin.');
-    console.log(`PASS: exact versioned four-card aggregate and duplicate registration, ${frames} Mimic frame/layout cases, ${sizes} sizing cases, held profile colors, 3% block/two-column inline LED geometry, stable rows, trusted keyboard details, exact disabled 27-key inventory, shared session and complete removal cleanup.`);
+    console.log(`PASS: exact versioned four-card aggregate, inert styling metadata, duplicate registration, ${frames} Mimic frame/layout cases, ${sizes} sizing cases, held profile colors, 3% block/two-column inline LED geometry, stable rows, trusted keyboard details, exact disabled 27-key inventory, shared session and complete removal cleanup.`);
   } finally {
     cdp?.close();await stopChild(browser?.child ?? null);
     server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
