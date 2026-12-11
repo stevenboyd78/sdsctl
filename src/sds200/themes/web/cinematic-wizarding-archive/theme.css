@@ -287,6 +287,53 @@
   :root[data-theme="cinematic-wizarding-archive"] *::after { animation: none !important; transition: none !important; }
 }
 
+@media (max-width: 56rem) {
+  :root[data-theme="cinematic-wizarding-archive"] .site-header::before,
+  :root[data-theme="cinematic-wizarding-archive"] .site-header::after { display: none; }
+}
+
+@layer sdsctl-viewport-contract {
+  @media (min-width: 56.01rem) {
+    :root[data-theme="cinematic-wizarding-archive"] .site-header {
+      padding-inline: 2.95rem !important;
+    }
+  }
+
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) {
+    :root[data-theme="cinematic-wizarding-archive"] .site-header {
+      padding-inline: clamp(3.65rem, 3.7vw, 4.55rem) !important;
+    }
+  }
+
+  :root[data-theme="cinematic-wizarding-archive"] .native-menu-heading {
+    container: wizarding-heading / inline-size;
+  }
+
+  /* Keep the Menu trigger clear of the title when the heading has less room. */
+  @container wizarding-heading (inline-size < 14em) {
+    :root[data-theme="cinematic-wizarding-archive"] #native-menu-toggle {
+      display: inline-grid !important;
+      place-items: center !important;
+      flex: 0 0 44px;
+      width: 44px !important;
+      max-width: 44px !important;
+      padding: 0 !important;
+    }
+
+    :root[data-theme="cinematic-wizarding-archive"] #native-menu-toggle .native-menu-label {
+      display: none !important;
+    }
+
+    :root[data-theme="cinematic-wizarding-archive"] #native-menu-toggle .native-menu-icon {
+      display: inline !important;
+      font-family: sans-serif !important;
+      font-size: 1.25rem !important;
+      font-weight: 700 !important;
+      line-height: 1 !important;
+    }
+  }
+}
+
 @media (forced-colors: active) {
   :root[data-theme="cinematic-wizarding-archive"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; }
   :root[data-theme="cinematic-wizarding-archive"] .theme-stage { display: none; }
@@ -328,6 +375,7 @@
       linear-gradient(45deg, transparent 42%, #d5a854 43% 57%, transparent 58%),
       linear-gradient(-45deg, transparent 42%, #d5a854 43% 57%, transparent 58%);
     content: "";
+    transform: rotate(45deg);
     translate: 0 -50%;
   }
 
@@ -343,12 +391,8 @@
       linear-gradient(45deg, transparent 42%, #d5a854 43% 57%, transparent 58%),
       linear-gradient(-45deg, transparent 42%, #d5a854 43% 57%, transparent 58%);
     content: "";
+    transform: rotate(45deg);
     translate: 0 -50%;
-  }
-
-  :root[data-theme="cinematic-wizarding-archive"] .header-actions {
-    /* Keep the selector clear of the right-hand brass seal. */
-    margin-right: 2.65rem;
   }
 
   :root[data-theme="cinematic-wizarding-archive"] .workspace-shell {
@@ -420,10 +464,15 @@
   }
 
   :root[data-theme="cinematic-wizarding-archive"] .radio-view-controls {
+    padding: 0.25rem 0.55rem 0.32rem;
     border: 0.18rem solid #9b7440;
-    border-radius: 999px;
+    border-radius: 0.85rem;
     background: rgb(54 32 20 / 0.72);
-    box-shadow: inset 0 0 1.2rem rgb(0 0 0 / 0.28);
+    box-shadow: inset 0 0 0 1px rgb(255 220 146 / 0.11), inset 0 0 1.2rem rgb(0 0 0 / 0.28);
+  }
+
+  :root[data-theme="cinematic-wizarding-archive"] .radio-view-controls :is(button, select) {
+    border-radius: 0.48rem;
   }
 
   :root[data-theme="cinematic-wizarding-archive"] .scanner-display-hierarchy {
@@ -501,61 +550,103 @@
     letter-spacing: 0.08em;
   }
 
-  :root[data-theme="cinematic-wizarding-archive"]
-    .radio-field-group[data-radio-group="hierarchy"]
-    .radio-field-list {
-    display: grid !important;
-    height: calc(100% - 1.45rem);
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    grid-template-rows: repeat(5, minmax(0, 1fr)) !important;
-    gap: 0.28rem 7rem !important;
-    padding: 0.25rem 2.1rem 0.35rem;
+  /* The hierarchy reads like the index in an open archive folio. */
+  :root[data-theme="cinematic-wizarding-archive"] {
+    --archive-paper: #e6ceaa;
+    --archive-ink: #392621;
+  }
+
+  :root[data-theme="cinematic-wizarding-archive"] .radio-field-group[data-radio-group="hierarchy"] {
+    background: transparent;
+  }
+
+  :root[data-theme="cinematic-wizarding-archive"] .radio-field-group[data-radio-group="hierarchy"] h3 {
+    background: #4d2a24;
+    border: 1px solid #cea06a;
+    border-radius: 0.15rem;
+    color: #fff0cb;
+    font-style: normal;
+    font-variant-caps: small-caps;
+    text-transform: none;
+    box-shadow: 0 0.22rem 0.45rem rgb(34 13 10 / 0.45);
   }
 
   :root[data-theme="cinematic-wizarding-archive"]
-    .radio-field-group[data-radio-group="hierarchy"]
-    .radio-field-list
-    > div {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    align-self: center;
-    gap: 1rem;
-    padding: 0.36rem 1rem 0.4rem 1.75rem;
-    border: 1px solid rgb(109 68 35 / 0.62);
-    border-radius: 50% 0.5rem 0.5rem 50% / 0.72rem 0.5rem 0.5rem 0.72rem;
-    background:
-      linear-gradient(90deg, rgb(232 205 151 / 0.88), rgb(199 159 94 / 0.8)),
-      repeating-linear-gradient(0deg, transparent 0 1rem, rgb(92 54 26 / 0.06) 1rem 1.06rem);
+    .radio-field-group[data-radio-group="hierarchy"] :is(h3, dt) {
+    font-family: "IM FELL English", Georgia, "Times New Roman", serif;
+    font-weight: 400;
+  }
+
+  :root[data-theme="cinematic-wizarding-archive"]
+    .radio-field-group[data-radio-group="hierarchy"] .radio-field-list {
+    box-sizing: border-box;
+    height: min(calc(100% - 1.55rem), 17rem);
+    margin: 0.22rem clamp(0.25rem, 1.6vw, 2rem) 0;
+    padding: 0.12rem clamp(0.65rem, 1.6vw, 2rem) 0.3rem;
+    border: 1px solid #966d46;
+    border-radius: 0.55rem 0.55rem 1.35rem 1.35rem / 0.3rem 0.3rem 0.8rem 0.8rem;
     background-color: #c79f5e;
-    color: #392111;
-    box-shadow: 0 0.42rem 0.7rem rgb(36 17 9 / 0.25), inset 0 0 0.8rem rgb(255 235 184 / 0.16);
+    background-image:
+      linear-gradient(90deg, transparent 47%, rgb(98 55 38 / 0.2) 49.6%,
+        #906b4e 50%, rgb(98 55 38 / 0.18) 50.4%, transparent 53%),
+      repeating-linear-gradient(4deg, transparent 0 0.68rem, rgb(98 55 38 / 0.045) 0.7rem 0.74rem),
+      linear-gradient(180deg, #efdbb8, var(--archive-paper));
+    box-shadow:
+      inset 0 0 0 0.2rem rgb(145 91 54 / 0.22),
+      inset 0 -0.22rem #b88e62,
+      0 0.4rem 0 #896044,
+      0 0.66rem 0 #5a3729,
+      0 0.9rem 1.3rem rgb(33 13 9 / 0.48);
   }
 
   :root[data-theme="cinematic-wizarding-archive"]
-    .radio-field-group[data-radio-group="hierarchy"]
-    .radio-field-list
-    :is(dt, dd) {
+    .radio-field-group[data-radio-group="hierarchy"] .radio-field-list > div {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: baseline;
+    align-content: center;
+    column-gap: 0.48rem;
+    padding: 0 clamp(0.28rem, 0.75vw, 0.8rem);
+    border: 0;
+    color: var(--archive-ink);
+  }
+
+  :root[data-theme="cinematic-wizarding-archive"]
+    .radio-field-group[data-radio-group="hierarchy"] .radio-field-list > div::after {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    translate: 0 0.23em;
+    border-block-end: 1px dotted #98724f;
+    content: "";
+    pointer-events: none;
+  }
+
+  :root[data-theme="cinematic-wizarding-archive"]
+    .radio-field-group[data-radio-group="hierarchy"] .radio-field-list :is(dt, dd) {
     min-width: 0;
-    font-size: clamp(0.78rem, 1.1vmin, 0.92rem);
-    line-height: 1;
     overflow: hidden;
+    color: var(--archive-ink);
+    font-size: clamp(0.8rem, 1.38vmin, 0.98rem);
+    line-height: 1.1;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   :root[data-theme="cinematic-wizarding-archive"]
-    .radio-field-group[data-radio-group="hierarchy"]
-    .radio-field-list
-    dt {
-    text-align: left;
+    .radio-field-group[data-radio-group="hierarchy"] .radio-field-list dt {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: clamp(0.92rem, 1.56vmin, 1.12rem);
+    text-align: start;
   }
 
   :root[data-theme="cinematic-wizarding-archive"]
-    .radio-field-group[data-radio-group="hierarchy"]
-    .radio-field-list
-    dd {
-    text-align: right;
+    .radio-field-group[data-radio-group="hierarchy"] .radio-field-list dd {
+    grid-column: 3;
+    grid-row: 1;
+    font-variant-numeric: lining-nums tabular-nums;
+    text-align: end;
   }
 
   :root[data-theme="cinematic-wizarding-archive"]
@@ -571,11 +662,6 @@
   :root[data-theme="cinematic-wizarding-archive"] .radio-field-group[data-radio-group="hierarchy"] .radio-field-list > :is(:nth-child(3), :nth-child(8)) { grid-row: 3; }
   :root[data-theme="cinematic-wizarding-archive"] .radio-field-group[data-radio-group="hierarchy"] .radio-field-list > :is(:nth-child(4), :nth-child(9)) { grid-row: 4; }
   :root[data-theme="cinematic-wizarding-archive"] .radio-field-group[data-radio-group="hierarchy"] .radio-field-list > :is(:nth-child(5), :nth-child(10)) { grid-row: 5; }
-
-  :root[data-theme="cinematic-wizarding-archive"]
-    .radio-field-group[data-radio-group="hierarchy"]
-    .radio-field-list
-    :is(dt, dd) { color: #392111; }
 
   :root[data-theme="cinematic-wizarding-archive"]
     #radio-activity-panel

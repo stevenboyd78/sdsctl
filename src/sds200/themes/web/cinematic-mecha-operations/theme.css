@@ -25,5 +25,289 @@
 :root[data-theme="cinematic-mecha-operations"] :is(button, .recording-action, select, input, textarea) { border-color: #728088; border-radius: 0; background: linear-gradient(#ffffff, #d4dbda); color: var(--text); }
 :root[data-theme="cinematic-mecha-operations"] :is(button, .recording-action):hover:not(:disabled):not([aria-selected="true"]) { border-color: #064f73; background: #d4edf5; }
 :root[data-theme="cinematic-mecha-operations"] .status-badge { border-radius: 0; letter-spacing: 0.08em; text-transform: uppercase; }
+/* Separate the right-hand selector panel from the main instrument display. */
+@media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+  :root[data-theme="cinematic-mecha-operations"] {
+    --mecha-cockpit-art: url("../mecha-service-cockpit.webp");
+    --mecha-gutter: min(14vw, 17.5rem);
+    --mecha-metal: #e0e7e7;
+    --mecha-graphite: #233641;
+    --mecha-frame: #6a818b;
+    --mecha-line: #90aab5;
+    --mecha-panel: #eff4f3;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"][data-theme-artwork="vector"] {
+    --mecha-cockpit-art: url("../mecha-service-cockpit.svg");
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] body {
+    background: var(--mecha-cockpit-art) center / cover fixed no-repeat #39494f;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .site-header {
+    border: 1px solid #6b7c81;
+    border-left: 0.48rem solid #c58943;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 3px, rgb(255 255 255 / 0.22) 3px 4px),
+      linear-gradient(117deg, #edf2ef, #cbd7d8) #dae3e3;
+    box-shadow: inset 0 0 0 2px #e6ecec, 0 0.37rem 0.9rem rgb(18 30 34 / 0.45);
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .site-header::after {
+    right: 0.6rem;
+    bottom: 0.27rem;
+    height: 0.18rem;
+    background: repeating-linear-gradient(135deg, #b17b3c 0 0.68rem, #374850 0.68rem 1.36rem);
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .workspace-shell {
+    margin-inline: var(--mecha-gutter);
+    padding: clamp(0.3rem, 0.68vw, 0.72rem);
+    border: 0.23rem solid #536871;
+    border-block-start-color: #92a4a7;
+    border-radius: 0.46rem;
+    background: linear-gradient(135deg, #5e737c, #394e58 65%) #3b4f56;
+    box-shadow: inset 0 0 0 2px #293f48, 0 0.72rem 1.9rem rgb(16 29 35 / 0.58);
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .workspace-tabs {
+    padding: 0.33rem;
+    border: 1px solid #6d858e;
+    background: linear-gradient(#aabbbd, #cbd8d9) #b7c6ca;
+    box-shadow: inset 0 1px #d7e0df, inset 0 -0.17rem rgb(72 99 108 / 0.23);
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .workspace-tabs [role="tab"] {
+    border-color: #6a838e;
+    border-radius: 0.18rem;
+    color: #1c3845;
+    background: linear-gradient(#f1f6f5, #bacbd1) #d3e1e3;
+    box-shadow: inset 0 1px #f8fbfa, inset 0 -0.16rem #a6bac3;
+    letter-spacing: 0.045em;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .workspace-tabs [role="tab"][aria-selected="true"] {
+    border-color: #29586f;
+    color: #fff;
+    background: linear-gradient(100deg, #d29d52 0 0.25rem, #285e7a 0.25rem) #285e7a;
+    box-shadow: inset 0 1px #7ca0b3, inset 0 -0.16rem #24465b;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"]
+    .workspace-tabs [role="tab"]:hover:not([aria-selected="true"]) {
+    color: #183645;
+    background: #e1f1f3;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .workspace-deck {
+    border: 1px solid #5e7b88;
+    background: #e1ecee;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] #radio-activity-panel {
+    border: 1px solid #7e9ba5;
+    border-left: 0.24rem solid #b28345;
+    background: linear-gradient(150deg, #f5f8f7, #dbe9eb 73%) var(--mecha-panel);
+    box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.56), inset 0 0 1.2rem rgb(50 123 148 / 0.18);
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] #radio-activity-panel .panel-header {
+    padding: 0.26rem 0.58rem;
+    border: 1px solid #6c8791;
+    border-left: 0.3rem solid #c89b53;
+    background: linear-gradient(112deg, #354953, #233641) var(--mecha-graphite);
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] #radio-activity-panel .panel-kicker,
+  :root[data-theme="cinematic-mecha-operations"] #activity-title {
+    color: #e5f4f7;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .scanner-display-context {
+    padding: 0.34rem;
+    border: 1px solid #73929d;
+    background: linear-gradient(120deg, #d4e4e7, #e1eded) var(--mecha-metal);
+    box-shadow: inset 0 0 0 1px #f0f6f5;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .scanner-display-hierarchy {
+    border-color: var(--mecha-line);
+    background: #e9f2f3;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"]
+    .scanner-display-hierarchy > div:not([data-hold-state="held"]) {
+    border-color: var(--mecha-line);
+    background: linear-gradient(115deg, #f4f9f8, #dfebec) #e9f2f3;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .radio-summary {
+    padding: 0.24rem 0.36rem;
+    border: 1px solid var(--mecha-line);
+    background: #dfecef;
+    box-shadow: inset 0 1px #f3faf9;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .radio-summary > div {
+    border-color: #a3bcc4;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .radio-summary dd {
+    color: #123849;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .radio-field-groups {
+    border: 1px solid var(--mecha-line);
+    background:
+      repeating-linear-gradient(0deg, transparent 0 2.15rem, rgb(69 111 122 / 0.1) 2.15rem calc(2.15rem + 1px)),
+      #e2eef0;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .radio-field-group h3 {
+    padding: 0.29rem 0.43rem;
+    color: #1e414c;
+    border-bottom: 1px solid #87a6ac;
+    background: #cbdfe3;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .radio-field-list > div {
+    align-content: center;
+    min-height: clamp(2rem, 5.9vh, 4rem);
+    padding: 0.28rem 0.4rem;
+    border: 1px solid #a4bdc2;
+    background: #f0f6f5;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .radio-view-controls {
+    position: relative;
+    padding: 0.48rem 0.42rem 0.43rem 1.06rem;
+    border: 1px solid #587682;
+    border-left: 0.17rem solid #8eaaa8;
+    background: linear-gradient(140deg, #c4d6d9, #d1e1e2) #c7dadd;
+    box-shadow: inset 0 0 0 1px #e4eeed;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .radio-view-controls::before,
+  :root[data-theme="cinematic-mecha-operations"] .radio-view-controls::after {
+    position: absolute;
+    bottom: 0.53rem;
+    left: 0.35rem;
+    width: 0.29rem;
+    pointer-events: none;
+    content: "";
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .radio-view-controls::before {
+    top: 0.53rem;
+    background: repeating-linear-gradient(0deg, #5e8b97 0 6px, transparent 6px 9px);
+    opacity: 0.52;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .radio-view-controls::after {
+    height: calc(var(--theme-signal-normalized, 0) * (100% - 1.06rem));
+    background: repeating-linear-gradient(0deg, #0a748c 0 6px, transparent 6px 9px);
+    opacity: 0;
+    transition: height 370ms ease-out, opacity 180ms ease-out;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"]:is([data-theme-effects="subtle"], [data-theme-effects="full"])[data-theme-signal-state="available"]
+    .radio-view-controls::after {
+    opacity: 0.74;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"][data-theme-effects="full"][data-theme-signal-state="available"]
+    .radio-view-controls::after {
+    opacity: 1;
+    filter: drop-shadow(0 0 calc(0.06rem + var(--theme-rssi-normalized, 0) * 0.2rem) #4196a7);
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .radio-view-controls button {
+    border-color: #7796a0;
+    background: linear-gradient(#edf6f6, #cadcdd) #e0ebec;
+  }
+
+  :root[data-theme="cinematic-mecha-operations"] .radio-view-controls button[aria-pressed="true"] {
+    border-color: #265975;
+    color: #fff;
+    background: #285f7a;
+    box-shadow: inset 0 1px #71a3b7;
+  }
+}
+
+/* Tall viewports can show the longer two-column inspection tray. */
+@media (min-height: 900px) {
+  :root[data-theme="cinematic-mecha-operations"] {
+    --mecha-hierarchy-columns: 2;
+  }
+}
+
+@layer sdsctl-viewport-contract {
+  @media (max-width: 26rem) and (min-height: 28rem) {
+    :root[data-theme="cinematic-mecha-operations"] .site-header .brand h1 {
+      white-space: normal !important;
+      overflow-wrap: anywhere !important;
+    }
+  }
+
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-mecha-operations"] .workspace-tabs {
+      grid-template-columns: none !important;
+      grid-auto-columns: minmax(0, 1fr) !important;
+      grid-auto-flow: column !important;
+    }
+
+    :root[data-theme="cinematic-mecha-operations"] #radio-activity-panel {
+      grid-template-columns: minmax(0, 1fr) clamp(8.5rem, 14vw, 13rem) !important;
+      grid-template-rows: auto auto auto minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-mecha-operations"] #radio-activity-panel > .panel-header {
+      grid-column: 1 / -1 !important;
+      grid-row: 1 !important;
+    }
+
+    :root[data-theme="cinematic-mecha-operations"] #radio-activity-panel > .scanner-display-context {
+      grid-column: 1 !important;
+      grid-row: 2 !important;
+    }
+
+    :root[data-theme="cinematic-mecha-operations"] #radio-activity-panel > .radio-summary {
+      grid-column: 1 !important;
+      grid-row: 3 !important;
+    }
+
+    :root[data-theme="cinematic-mecha-operations"] #radio-activity-panel > .radio-field-groups {
+      grid-column: 1 !important;
+      grid-row: 4 !important;
+    }
+
+    :root[data-theme="cinematic-mecha-operations"] #radio-activity-panel > .radio-view-controls {
+      display: grid !important;
+      grid-column: 2 !important;
+      grid-row: 2 / 5 !important;
+      grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) !important;
+      align-items: stretch !important;
+      justify-content: stretch !important;
+    }
+
+    :root[data-theme="cinematic-mecha-operations"] .radio-view-controls [role="group"] {
+      grid-template-columns: minmax(0, 1fr) !important;
+      grid-auto-rows: minmax(0, 1fr) !important;
+      gap: clamp(0.34rem, 0.83vh, 0.62rem) !important;
+    }
+
+    :root[data-theme="cinematic-mecha-operations"] .radio-view-controls select {
+      min-width: 0 !important;
+      width: 100% !important;
+    }
+
+    :root[data-theme="cinematic-mecha-operations"] #radio-group-hierarchy .radio-field-list {
+      grid-template-columns: repeat(var(--mecha-hierarchy-columns, 5), minmax(0, 1fr)) !important;
+      gap: 0.28rem 0.41rem !important;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) { :root[data-theme="cinematic-mecha-operations"] *, :root[data-theme="cinematic-mecha-operations"] *::before, :root[data-theme="cinematic-mecha-operations"] *::after { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) { :root[data-theme="cinematic-mecha-operations"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; } :root[data-theme="cinematic-mecha-operations"] :is(.site-header, .workspace-shell, .workspace-tabs, .workspace-deck, [data-workspace-pane], .panel, .radio-view-controls, .radio-field-groups) { background: Canvas; box-shadow: none; } :root[data-theme="cinematic-mecha-operations"] .site-header::after { display: none; } }

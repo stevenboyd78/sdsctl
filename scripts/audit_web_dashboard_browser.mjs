@@ -2323,9 +2323,11 @@ export function browserAuditLibrary() {
 
   function subpanelButtonGeometry(expectedPane) {
     const failures = [];
-    // Prominent LCARS Scanner filters are a separate role from compact utility
-    // actions. Keep utility geometry consistent across every other pane.
-    const referenceSelector = lcarsScrollableLayout() && expectedPane !== "scanner"
+    // Prominent LCARS filters and Noir folder tabs have their own geometry.
+    // Compare buttons in other panes against the utility button they match.
+    const noirFolderTabs = document.documentElement.dataset.theme === "cinematic-noir-detective" &&
+      matchMedia("(min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none)").matches;
+    const referenceSelector = expectedPane !== "scanner" && (lcarsScrollableLayout() || noirFolderTabs)
       ? "#scanner-reconnect" : "#radio-view-auto";
     const reference = document.querySelector(referenceSelector);
     const pane = document.querySelector(

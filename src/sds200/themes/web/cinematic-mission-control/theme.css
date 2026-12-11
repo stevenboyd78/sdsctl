@@ -643,3 +643,11 @@
   transform: rotate(calc(-14deg + var(--theme-rssi-normalized, 0.5) * 28deg));
   transition: transform 720ms ease-out;
 }
+
+/* Keep the meter faces as decoration when their last reading is stale. */
+:root[data-theme="cinematic-mission-control"]:is(
+  [data-theme-effects="subtle"], [data-theme-effects="full"]
+):is([data-connection-state="offline"], [data-theme-telemetry="paused"])
+  .mission-meters .mission-needle {
+  display: none;
+}

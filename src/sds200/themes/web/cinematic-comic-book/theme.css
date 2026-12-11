@@ -10,7 +10,6 @@
 }
 :root[data-theme="cinematic-comic-book"] body { background: radial-gradient(circle, rgb(23 19 15 / 0.12) 0 1px, transparent 1.4px), linear-gradient(135deg, rgb(226 54 55 / 0.07), transparent 40%), #f5e9c9; background-size: 0.65rem 0.65rem, auto, auto; }
 :root[data-theme="cinematic-comic-book"] .site-header { position: relative; border: 3px solid #17130f; border-radius: 0; background: linear-gradient(110deg, #fff8e5, #ffd95e); box-shadow: var(--shadow); }
-:root[data-theme="cinematic-comic-book"] .site-header::after { position: absolute; right: 1rem; bottom: 0.45rem; width: min(28rem, 36vw); height: 0.35rem; border: 2px solid #17130f; background: linear-gradient(90deg, #e23637 0 33%, #ffd95e 33% 66%, #1660a8 66%); content: ""; }
 :root[data-theme="cinematic-comic-book"] :is(.brand h1, .panel h2, .panel h3, .workspace-tabs [role="tab"]) { font-family: "Barlow Condensed", sans-serif; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
 :root[data-theme="cinematic-comic-book"] .workspace-shell { border: 3px solid #17130f; border-radius: 0; background: #fff8e5; box-shadow: var(--shadow); }
 :root[data-theme="cinematic-comic-book"] .workspace-tabs { border-bottom: 3px solid #17130f; background: #f2dca7; }
@@ -23,7 +22,308 @@
 :root[data-theme="cinematic-comic-book"] .radio-view-controls { border: 3px solid #17130f; border-radius: 0; background: #f2dca7; }
 :root[data-theme="cinematic-comic-book"] .radio-field-groups { border: 2px solid #17130f; background: rgb(22 96 168 / 0.04); }
 :root[data-theme="cinematic-comic-book"] :is(button, .recording-action, select, input, textarea) { border: 2px solid #17130f; border-radius: 0; background: #fff8e5; color: var(--text); }
-:root[data-theme="cinematic-comic-book"] :is(button, .recording-action):hover:not(:disabled):not([aria-selected="true"]) { background: #ffd95e; box-shadow: 0.2rem 0.2rem 0 #17130f; }
+:root[data-theme="cinematic-comic-book"] :is(button, .recording-action):hover:not(:disabled):not([aria-selected="true"]):not([aria-pressed="true"]) { background: #ffd95e; box-shadow: 0.2rem 0.2rem 0 #17130f; }
+:root[data-theme="cinematic-comic-book"] .radio-view-controls button[aria-pressed="true"] { background: #1660a8; color: #fff; box-shadow: inset 0 -0.16rem #0e4478; }
 :root[data-theme="cinematic-comic-book"] .status-badge { border: 2px solid #17130f; border-radius: 0; text-transform: uppercase; }
 @media (prefers-reduced-motion: reduce) { :root[data-theme="cinematic-comic-book"] *, :root[data-theme="cinematic-comic-book"] *::before, :root[data-theme="cinematic-comic-book"] *::after { animation: none !important; transition: none !important; } }
-@media (forced-colors: active) { :root[data-theme="cinematic-comic-book"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; } :root[data-theme="cinematic-comic-book"] :is(.site-header, .workspace-shell, .workspace-tabs, .workspace-deck, [data-workspace-pane], .panel, .radio-view-controls, .radio-field-groups) { background: Canvas; box-shadow: none; } :root[data-theme="cinematic-comic-book"] .site-header::after { display: none; } }
+@media (forced-colors: active) { :root[data-theme="cinematic-comic-book"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; } :root[data-theme="cinematic-comic-book"] :is(.site-header, .workspace-shell, .workspace-tabs, .workspace-deck, [data-workspace-pane], .panel, .radio-view-controls, .radio-field-groups) { background: Canvas; box-shadow: none; } }
+
+/* Frame the wide scanner as two inked panels with an illustrated gutter. */
+@media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+  :root[data-theme="cinematic-comic-book"] {
+    --comic-art: url("../comic-radio-city.webp");
+    --comic-ink: #241814;
+    --comic-paper: #fff4d6;
+    --comic-cyan: #97dbe0;
+    --comic-yellow: #ffdd70;
+    --comic-red: #8b2826;
+    --comic-border: 0.17rem solid var(--comic-ink);
+    --comic-halftone: radial-gradient(circle, rgb(36 24 20 / 0.23) 0 1px, transparent 1.38px);
+  }
+
+  :root[data-theme="cinematic-comic-book"][data-theme-artwork="vector"] {
+    --comic-art: url("../comic-radio-city.svg");
+  }
+
+  :root[data-theme="cinematic-comic-book"] body {
+    background: var(--comic-art) center / cover fixed no-repeat #eed4a0;
+  }
+
+  :root[data-theme="cinematic-comic-book"] .site-header {
+    border: var(--comic-border);
+    border-inline-start: 0.58rem solid var(--comic-red);
+    background: var(--comic-halftone) right / 0.35rem 0.35rem, #ffdf77;
+    box-shadow: var(--shadow);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .brand {
+    padding-inline: clamp(0.36rem, 0.75vw, 0.75rem);
+    border-inline-end: var(--comic-border);
+    background: var(--comic-yellow);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .brand h1 {
+    font-style: italic;
+    letter-spacing: 0.035em;
+    line-height: 1.12;
+  }
+
+  :root[data-theme="cinematic-comic-book"] .workspace-shell {
+    margin-inline: clamp(4rem, 12vw, 18rem) clamp(3rem, 8vw, 13rem);
+    padding: clamp(0.23rem, 0.5vmin, 0.55rem);
+    border: var(--comic-border);
+    background: var(--comic-paper);
+    box-shadow: 0.5rem 0.48rem var(--comic-ink), 0.73rem 0.68rem #8b2826;
+  }
+
+  :root[data-theme="cinematic-comic-book"] .workspace-tabs {
+    padding: clamp(0.25rem, 0.53vmin, 0.51rem);
+    gap: clamp(0.26rem, 0.58vmin, 0.53rem);
+    border: var(--comic-border);
+    background: var(--comic-halftone) 0 0 / 0.35rem 0.35rem, #d2272f;
+  }
+
+  :root[data-theme="cinematic-comic-book"] .workspace-tabs [role="tab"] {
+    border: var(--comic-border);
+    color: var(--comic-ink);
+    background: #fff4d6;
+    box-shadow: 0.15rem 0.15rem var(--comic-ink);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .workspace-tabs [role="tab"][aria-selected="true"] {
+    color: var(--comic-ink);
+    background: var(--comic-cyan);
+    box-shadow: 0.15rem 0.15rem var(--comic-ink), inset 0 -0.21rem #399fb3;
+  }
+
+  :root[data-theme="cinematic-comic-book"] :is(.workspace-deck, #pane-scanner, #radio-activity-panel) {
+    border: 0;
+    background: var(--comic-paper);
+    box-shadow: none;
+  }
+
+  :root[data-theme="cinematic-comic-book"] #radio-activity-panel > .panel-header {
+    align-items: center;
+    padding: 0.23rem clamp(0.5rem, 1vw, 1.05rem);
+    border: var(--comic-border);
+    background: var(--comic-halftone) 0 0 / 0.31rem 0.31rem, #e9ba5b;
+  }
+
+  :root[data-theme="cinematic-comic-book"] #radio-activity-panel .panel-kicker {
+    padding: 0.22rem 0.5rem;
+    border: var(--comic-border);
+    color: var(--comic-ink);
+    background: var(--comic-paper);
+  }
+
+  :root[data-theme="cinematic-comic-book"] #activity-title {
+    padding: 0.16rem clamp(0.45rem, 1.3vw, 1.3rem);
+    border: var(--comic-border);
+    border-radius: 45% 10% 12% 25% / 35% 32% 30% 34%;
+    color: var(--comic-ink);
+    background: var(--comic-yellow);
+    box-shadow: 0.16rem 0.17rem var(--comic-ink);
+    font-style: italic;
+    line-height: 1.1;
+  }
+
+  :root[data-theme="cinematic-comic-book"] .radio-view-controls {
+    padding: 0.25rem;
+    border: var(--comic-border);
+    background: #c0e3df;
+  }
+
+  :root[data-theme="cinematic-comic-book"] .radio-view-controls button {
+    border-color: var(--comic-ink);
+    background: var(--comic-paper);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .radio-view-controls button[aria-pressed="true"] {
+    border-color: var(--comic-ink);
+    color: var(--comic-ink);
+    background: var(--comic-yellow);
+    box-shadow: inset 0 -0.17rem #a75b32;
+  }
+
+  :root[data-theme="cinematic-comic-book"] .scanner-display-context {
+    padding: clamp(0.28rem, 0.8vmin, 0.8rem);
+    border: var(--comic-border);
+    gap: clamp(0.28rem, 0.8vmin, 0.8rem);
+    background: var(--comic-halftone) 0 0 / 0.42rem 0.42rem, var(--comic-cyan);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .scanner-display-hierarchy {
+    border: var(--comic-border);
+    background: var(--comic-paper);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .scanner-display-hierarchy > div {
+    border-color: var(--comic-ink);
+    padding-inline: clamp(0.34rem, 1vw, 1.1rem);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .scanner-display-context [data-hold-scope] {
+    position: relative;
+    isolation: isolate;
+  }
+
+  :root[data-theme="cinematic-comic-book"] .scanner-display-context [data-hold-scope]::after {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: repeating-conic-gradient(from 252deg at 100% 100%, #a3d7d9 0deg 2deg, transparent 2deg 9deg);
+    clip-path: polygon(100% 30%, 100% 100%, 50% 100%);
+    opacity: 0.7;
+    pointer-events: none;
+    content: "";
+  }
+
+  :root[data-theme="cinematic-comic-book"] .scanner-display-context [data-hold-scope="channel"]::after {
+    background: repeating-conic-gradient(from 252deg at 100% 100%, #d88345 0deg 2deg, transparent 2deg 9deg);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .scanner-display-context [data-hold-scope] dd {
+    font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+    letter-spacing: 0.018em;
+  }
+
+  :root[data-theme="cinematic-comic-book"] .scanner-display-favorites {
+    max-width: 100%;
+    justify-self: start;
+    box-shadow: 0.15rem 0.17rem var(--comic-ink);
+    background: var(--comic-yellow);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .scanner-display-favorites > div {
+    border: 0;
+    padding-inline: clamp(0.45rem, 1.25vw, 1.35rem);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .radio-field-groups {
+    padding: clamp(0.25rem, 0.69vmin, 0.68rem);
+    border: var(--comic-border);
+    background: var(--comic-halftone) 0 0 / 0.42rem 0.42rem, #ce6242;
+  }
+
+  :root[data-theme="cinematic-comic-book"] .radio-field-group:not([hidden]) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .radio-field-group h3 {
+    justify-self: start;
+    margin-bottom: 0.38rem;
+    padding: 0.26rem 0.55rem;
+    border: var(--comic-border);
+    color: var(--comic-ink);
+    background: var(--comic-yellow);
+    box-shadow: 0.13rem 0.13rem var(--comic-ink);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .radio-field-list > div {
+    align-content: center;
+    padding: clamp(0.15rem, 0.35vmin, 0.36rem) clamp(0.26rem, 0.63vmin, 0.62rem);
+    border: 1px solid var(--comic-ink);
+    background: var(--comic-paper);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .radio-field-list dt {
+    color: #61403b;
+  }
+
+  :root[data-theme="cinematic-comic-book"] .radio-field-list dd {
+    font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+    letter-spacing: 0.025em;
+  }
+
+  :root[data-theme="cinematic-comic-book"] .radio-summary {
+    padding: 0.15rem 0.3rem;
+    border: var(--comic-border);
+    background: #f7e1b0;
+  }
+
+  :root[data-theme="cinematic-comic-book"] .radio-summary > div {
+    position: relative;
+    border-color: var(--comic-ink);
+  }
+
+  :root[data-theme="cinematic-comic-book"] .radio-summary > div:has(#radio-signal)::after {
+    position: absolute;
+    inset: auto auto 0.05rem 0.32rem;
+    width: calc((100% - 0.64rem) * var(--theme-signal-normalized, 0));
+    height: 0.2rem;
+    background: repeating-linear-gradient(90deg, var(--comic-red) 0 0.3rem, transparent 0.3rem 0.44rem);
+    opacity: 0;
+    pointer-events: none;
+    transition: width 240ms ease-out;
+    content: "";
+  }
+
+  :root[data-theme="cinematic-comic-book"]:is([data-theme-effects="subtle"], [data-theme-effects="full"])[data-theme-signal-state="available"]
+    .radio-summary > div:has(#radio-signal)::after {
+    opacity: 1;
+  }
+}
+
+@layer sdsctl-viewport-contract {
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-comic-book"] .workspace-tabs {
+      grid-template-columns: none !important;
+      grid-auto-columns: minmax(0, 1fr) !important;
+      grid-auto-flow: column !important;
+    }
+
+    :root[data-theme="cinematic-comic-book"] #radio-activity-panel {
+      grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr) !important;
+      grid-template-rows: auto auto minmax(0, 1fr) auto !important;
+    }
+
+    :root[data-theme="cinematic-comic-book"] #radio-activity-panel > .panel-header {
+      grid-column: 1 / -1 !important;
+      grid-row: 1 !important;
+    }
+
+    :root[data-theme="cinematic-comic-book"] #radio-activity-panel > .radio-view-controls {
+      grid-column: 1 / -1 !important;
+      grid-row: 2 !important;
+    }
+
+    :root[data-theme="cinematic-comic-book"] #radio-activity-panel > .scanner-display-context {
+      grid-column: 1 !important;
+      grid-row: 3 !important;
+      grid-template-rows: auto minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-comic-book"] #radio-activity-panel > .radio-field-groups {
+      grid-column: 2 !important;
+      grid-row: 3 !important;
+    }
+
+    :root[data-theme="cinematic-comic-book"] #radio-activity-panel > .radio-summary {
+      grid-column: 1 / -1 !important;
+      grid-row: 4 !important;
+    }
+
+    :root[data-theme="cinematic-comic-book"] #radio-activity-panel[data-active-radio-group="none"] > .scanner-display-context {
+      grid-column: 1 / -1 !important;
+    }
+
+    :root[data-theme="cinematic-comic-book"] #radio-activity-panel[data-active-radio-group="none"] > .radio-field-groups {
+      display: none !important;
+    }
+
+    :root[data-theme="cinematic-comic-book"] .scanner-display-context [data-hold-scope] dd {
+      font-size: clamp(1.05rem, 2.9vmin, 2.6rem) !important;
+    }
+
+    :root[data-theme="cinematic-comic-book"] #radio-activity-panel .radio-field-list dd {
+      font-size: clamp(0.84rem, 1.75vmin, 1.35rem) !important;
+    }
+
+    :root[data-theme="cinematic-comic-book"] .radio-field-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      grid-auto-rows: minmax(min-content, 1fr) !important;
+      gap: clamp(0.2rem, 0.58vh, 0.56rem) !important;
+    }
+  }
+}

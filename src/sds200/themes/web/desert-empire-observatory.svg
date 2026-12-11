@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#664036"/><stop offset=".48" stop-color="#c98346"/><stop offset="1" stop-color="#754628"/></linearGradient>
+    <linearGradient id="sand" x2="0" y2="1"><stop stop-color="#97592e"/><stop offset="1" stop-color="#30201a"/></linearGradient>
+    <linearGradient id="stone" x2="1" y2=".68"><stop stop-color="#38231b"/><stop offset=".35" stop-color="#754d32"/><stop offset="1" stop-color="#ad7849"/></linearGradient>
+    <linearGradient id="terrace" x2="1" y2=".26"><stop stop-color="#39271f"/><stop offset=".73" stop-color="#755338"/><stop offset="1" stop-color="#aa7445"/></linearGradient>
+    <radialGradient id="haze"><stop stop-color="#ffc86c" stop-opacity=".42"/><stop offset="1" stop-color="#f6a157" stop-opacity="0"/></radialGradient>
+    <pattern id="stone-courses" width="66" height="36" patternUnits="userSpaceOnUse">
+      <path d="M0 0h66M0 18h66M32 0v18m31 0v18" fill="none" stroke="#e4ab65" stroke-opacity=".28" stroke-width="1.3"/>
+    </pattern>
+    <pattern id="lattice" width="34" height="34" patternUnits="userSpaceOnUse">
+      <path d="M0 17 17 0l17 17-17 17Z" fill="none" stroke="#cd985b" stroke-opacity=".61" stroke-width="1.4"/>
+      <path d="M17 11l6 6-6 6-6-6Z" fill="#d9a469" fill-opacity=".28"/>
+    </pattern>
+    <clipPath id="left-rock"><path d="M0 0h151l19 45-17 83 45 65-27 95 64 46-6 70 69 46 46 120-30 51 70 79 72 20v180H0Z"/></clipPath>
+    <g id="observatory">
+      <path d="M164 604h375l-52-69v-85h-33v-75h-52v-68h-71v-73H216v93h-39v167l-38 78Z" fill="url(#terrace)" stroke="#4b3024" stroke-width="6"/>
+      <path d="M176 327h204v10H176zm20 52h234v9H196zm-17 69h277v9H179zm-9 84h313v11H170z" fill="#c89255" opacity=".47"/>
+      <path d="M235 241v-19c-38-49-45-123-16-180 31 1 81 23 105 85 18 46 11 82-4 114Z" fill="url(#stone)" stroke="#4e3025" stroke-width="5"/>
+      <circle cx="269" cy="157" r="62" fill="#be7a46" stroke="#4b3024" stroke-width="8"/>
+      <circle cx="269" cy="157" r="51" fill="#d39150" stroke="#f5be73" stroke-opacity=".59" stroke-width="3"/>
+      <path d="M269 100v113m-56-56h112m-96-40 80 80m0-80-80 80" fill="none" stroke="#5b392b" stroke-width="4"/>
+      <circle cx="269" cy="157" r="9.5" fill="#e8b369" stroke="#5a382a" stroke-width="3"/>
+      <g fill="#2b1e18" stroke="#c38a52" stroke-opacity=".72" stroke-width="2">
+        <path d="M224 313v-35q0-10 10-19 10 9 10 19v35zm33 0v-35q0-10 10-19 10 9 10 19v35zm33 0v-35q0-10 10-19 10 9 10 19v35z"/>
+        <path d="M264 437v-36q0-14 15-25 15 11 15 25v36zm47 0v-36q0-14 15-25 15 11 15 25v36zm47 0v-36q0-14 15-25 15 11 15 25v36z"/>
+        <path d="M379 521v-32q0-11 14-24 14 13 14 24v32zm45 0v-32q0-11 14-24 14 13 14 24v32z"/>
+      </g>
+      <path d="M181 338h205v37H181zm0 55h83v53h-83zm0 67h196v66H181zm0 84h306v42H181z" fill="url(#stone-courses)"/>
+    </g>
+    <g id="cliff">
+      <path d="M0 0h151l19 45-17 83 45 65-27 95 64 46-6 70 69 46 46 120-30 51 70 79 72 20v180H0Z" fill="url(#stone)" stroke="#4a3025" stroke-width="8"/>
+      <g clip-path="url(#left-rock)">
+        <path d="M1 131c109 42 141 240 138 478L15 742 0 747Z" fill="#201713"/>
+        <path d="M0 107c145 58 173 287 162 514l-39 46c18-275-3-446-123-520Z" fill="#93613b" stroke="#593b28" stroke-width="7"/>
+        <path d="M100 32l49 31-13 248-30-50Zm105 316 31 33-8 225-45 31 18-244Zm-58 234 14-219 39 41-17 177Z" fill="url(#lattice)"/>
+        <path d="M14 779h395v121H14zM141 221h92v417h-92Z" fill="url(#stone-courses)"/>
+        <path d="M0 679h164l53 42H0zm0 72h261l63 44H0zm0 74h365l84 38H0z" fill="#754b31" stroke="#aa7846" stroke-opacity=".74" stroke-width="4"/>
+      </g>
+    </g>
+  </defs>
+  <path d="M0 0h1600v900H0z" fill="url(#sky)"/>
+  <ellipse cx="800" cy="307" rx="417" ry="295" fill="url(#haze)"/>
+  <circle cx="800" cy="254" r="57" fill="#e7b66b"/>
+  <path d="M140 286q218-8 294-40t205-3m146 21q54 6 100-11t187-6m76 53q198 13 383-40M25 182q224 36 421 3m445-27q152 17 349-16t242 11" fill="none" stroke="#f4ae69" stroke-opacity=".35" stroke-width="3"/>
+  <path d="M0 557q238-66 370-138 79-38 183 15t186 6q94-64 195-16t259 13q171-44 407 93v370H0z" fill="#945832"/>
+  <path d="M0 581q230-40 438-96 127-31 245 15t263 12q221-38 337-17t317 58v347H0z" fill="#a16335"/>
+  <path d="M0 655q218-81 487-96 199-11 344 33t326 9q227-42 443 4v295H0z" fill="url(#sand)"/>
+  <path d="M52 799q348-144 695-120 214 14 376-39m-645-19q236-28 447 21m-288 81q216-7 451 38m-298 15q217 0 314 32m-920-92q160-34 224-31" fill="none" stroke="#cf8c50" stroke-opacity=".37" stroke-width="3"/>
+  <use href="#observatory"/><use href="#observatory" transform="translate(1600 26) scale(-1 1)"/>
+  <use href="#cliff"/><use href="#cliff" transform="translate(1600 0) scale(-1 1)"/>
+  <path d="M0 872q436-40 722-26 399 16 878 3v51H0z" fill="#36241f" opacity=".62"/>
+</svg>

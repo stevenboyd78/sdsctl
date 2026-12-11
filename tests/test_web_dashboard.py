@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import threading
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -722,11 +723,15 @@ def test_web_dashboard_shell_does_not_connect_to_daemon() -> None:
         '<option value="pip-boy-inspired">Pip-Boy-inspired</option>'
         in response.text
     )
-    for theme in built_in_web_theme_registry().themes:
-        assert (
-            f'<option value="{theme.identifier}">{theme.label}</option>'
-            in response.text
+    picker = response.text.split('id="theme-select"', 1)[1].split("</select>", 1)[0]
+    options = re.findall(r'<option value="([^"]+)">([^<]+)</option>', picker)
+    assert options == [
+        (theme.identifier, theme.label)
+        for theme in sorted(
+            built_in_web_theme_registry().themes,
+            key=lambda theme: theme.label.casefold(),
         )
+    ]
     assert 'src="assets/theme-bootstrap.js"' in response.text
     assert 'href="assets/dashboard.css"' in response.text
     assert 'href="assets/system-palettes.css"' in response.text
@@ -794,6 +799,16 @@ def test_raw_dashboard_source_has_truthful_static_file_preview() -> None:
     assert "fetch(" not in preview
 
 
+def test_static_file_preview_lists_each_cinematic_theme_once() -> None:
+    web_assets = Path(web_dashboard.__file__).resolve().parent / "web_assets"
+    source = (web_assets / "dashboard-file-preview.js").read_text(encoding="utf-8")
+    cinematic_ids = re.findall(r'^ {4}"(cinematic-[a-z0-9-]+)":', source, re.MULTILINE)
+    expected = {theme for theme in BUILT_IN_WEB_THEME_IDS if theme.startswith("cinematic-")}
+
+    assert len(cinematic_ids) == len(set(cinematic_ids))
+    assert set(cinematic_ids) == expected
+
+
 def test_web_dashboard_serves_packaged_static_assets() -> None:
     def forbidden_factory() -> FakeDaemonApiClient:
         raise AssertionError("static assets must not connect to the daemon")
@@ -811,12 +826,55 @@ def test_web_dashboard_serves_packaged_static_assets() -> None:
             for theme in BUILT_IN_WEB_THEME_IDS
         }
         theme_bootstrap = client.get("/assets/theme-bootstrap.js")
+        theme_artwork = client.get("/assets/theme-artwork.js")
         matrix_rain = client.get("/assets/matrix-rain.js")
         script = client.get("/assets/dashboard.js")
         audio_worklet = client.get("/assets/audio-worklet.js")
         favicon = client.get("/assets/favicon.svg")
+        artwork_names = (
+            "art-deco-radio-cabinet",
+            "cold-war-radar-console",
+            "comic-radio-city",
+            "desert-empire-observatory",
+            "dieselpunk-dispatch-board",
+            "fantasy-cartographer-atlas",
+            "gothic-cathedral-nave",
+            "mecha-service-cockpit",
+            "motorsport-pit-wall-booth",
+            "national-parks-ranger-station",
+            "solarpunk-greenhouse-relay",
+            "noir-detective-office",
+            "retro-arcade-cabinet",
+            "steampunk-telegraph-desk",
+            "y2k-media-receiver",
+        )
+        photographs = [
+            client.get(f"/assets/themes/{name}.webp") for name in artwork_names
+        ]
+        vectors = [
+            client.get(f"/assets/themes/{name}.svg") for name in artwork_names
+        ]
+        unrelated_art = [
+            client.get(f"/assets/themes/other-cabinet.{extension}")
+            for extension in ("webp", "svg")
+        ]
 
     assert shell.status_code == 200
+    assert 'src="assets/theme-artwork.js"' in shell.text
+    assert '<label for="theme-artwork-select">Artwork</label>' in shell.text
+    assert theme_artwork.status_code == 200
+    assert theme_artwork.headers["content-type"].startswith("application/javascript")
+    for artwork in photographs:
+        assert artwork.status_code == 200
+        assert artwork.headers["content-type"] == "image/webp"
+        assert artwork.content[:4] == b"RIFF"
+        assert artwork.content[8:12] == b"WEBP"
+    for artwork in vectors:
+        assert artwork.status_code == 200
+        assert artwork.headers["content-type"] == "image/svg+xml"
+        assert artwork.content.startswith(b"<svg ")
+        assert b'viewBox="0 0 1600 900"' in artwork.content
+    assert all(response.status_code == 404 for response in unrelated_art)
     assert stylesheet.status_code == 200
     assert stylesheet.headers["content-type"].startswith("text/css")
     assert stylesheet.headers["cache-control"] == "no-store"

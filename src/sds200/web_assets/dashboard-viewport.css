@@ -113,6 +113,58 @@
   #native-menu .theme-picker-controls {
     grid-template-columns: minmax(0, 1fr) auto !important;
   }
+  .theme-select-field { display: contents !important; }
+  #theme-select-value { display: none !important; }
+  #native-menu .theme-picker { container: native-theme-picker / inline-size; }
+
+  @container native-theme-picker (inline-size < 21em) {
+    #native-menu .theme-picker-controls {
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+    #native-menu .theme-rotation-settings:not([open]) {
+      width: auto !important;
+      justify-self: start;
+    }
+    #native-menu .theme-select-field:has(> #theme-select-value:not(:empty)) {
+      position: relative;
+      display: grid !important;
+      min-height: 44px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-small);
+      background: var(--surface);
+      color: var(--text);
+    }
+    #native-menu .theme-select-field:has(> #theme-select-value:not(:empty)) > #theme-select {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+    }
+    #native-menu .theme-select-field:has(> #theme-select:is(:focus-visible, [data-preview-focus]:focus)) {
+      outline: 3px solid var(--focus);
+      outline-offset: 3px;
+    }
+    #native-menu #theme-select-value:not(:empty) {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 0.35em;
+      padding: 0.5rem;
+      font-size: 1rem;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
+      pointer-events: none;
+    }
+    #native-menu #theme-select-value::after {
+      width: 0.38em;
+      height: 0.38em;
+      border-right: 0.1em solid currentColor;
+      border-bottom: 0.1em solid currentColor;
+      transform: translateY(-0.1em) rotate(45deg);
+      content: "";
+    }
+  }
   #native-menu .theme-rotation-settings[open] {
     grid-column: 1 / -1 !important;
   }
@@ -229,6 +281,7 @@
   }
   #native-menu :is(button, a[href], summary) { touch-action: manipulation !important; }
   #native-menu :is(button, select, input, textarea, a[href], summary):focus-visible,
+  #native-menu #theme-select[data-preview-focus]:focus,
   #native-menu:focus-visible,
   #native-menu-toggle:focus-visible {
     outline: 3px solid var(--focus) !important;
@@ -872,6 +925,33 @@
     overflow: hidden !important;
   }
 
+  /* The compact scanner panel owns overflow above the phone reflow range. */
+  @media (min-width: 736px) and (width < 1280px) {
+    #radio-activity-panel {
+      overflow-y: auto !important;
+    }
+
+    #radio-activity-panel > .radio-field-groups,
+    #radio-activity-panel .radio-field-group {
+      overflow: visible !important;
+    }
+  }
+
+  @media (min-width: 352px) and (width < 736px) {
+    /* Keep all hierarchy cards reachable when scanner names wrap above them. */
+    :root[data-theme="cinematic-mission-control"]
+      #radio-activity-panel[data-active-radio-group="hierarchy"] {
+      grid-template-rows: auto auto auto auto minmax(min-content, 1fr) !important;
+      overflow-y: auto !important;
+    }
+
+    :root[data-theme="cinematic-mission-control"]
+      #radio-activity-panel[data-active-radio-group="hierarchy"]
+      :is(.radio-field-groups, .radio-field-group) {
+      overflow: visible !important;
+    }
+  }
+
   .radio-field-list {
     display: grid !important;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr)) !important;
@@ -1127,6 +1207,14 @@
       align-items: stretch !important;
       flex-direction: column !important;
       gap: 0.25rem !important;
+    }
+
+    :root[data-theme="cinematic-wizarding-archive"] .radio-view-controls [role="group"] {
+      grid-template-columns: repeat(5, minmax(min(1.5rem, 18%), auto)) !important;
+    }
+
+    :root[data-theme="cinematic-wizarding-archive"] .radio-view-controls [data-radio-view] {
+      min-block-size: 1.5rem !important;
     }
 
     .radio-scan-fallback {
@@ -1823,6 +1911,17 @@
     }
   }
 
+  /* Compact Noir folder tabs size to their labels. */
+  @media (max-width: 24rem) {
+    :root[data-theme="cinematic-noir-detective"] .radio-view-controls [role="group"] {
+      grid-template-columns: repeat(5, minmax(min(1.5rem, 18%), auto)) !important;
+    }
+
+    :root[data-theme="cinematic-noir-detective"] .radio-view-controls [data-radio-view] {
+      min-block-size: 1.5rem !important;
+    }
+  }
+
   /* At enlarged text or browser zoom, reachability overrides no-scroll. */
   @media (max-height: 27.99rem), (max-width: 21.99rem) {
     html {
@@ -1982,6 +2081,138 @@
     }
   }
 
+  @media (width < 352px) {
+    .radio-scan-fallback {
+      flex-wrap: wrap !important;
+    }
+
+    .radio-scan-fallback select {
+      min-width: min(6.8rem, 100%) !important;
+    }
+
+    /* Keep the ordinary themed tracks and give enlarged Activity labels two columns. */
+    :root:is([data-theme="cinematic-wizarding-archive"], [data-theme="cinematic-noir-detective"])
+      .radio-view-controls [role="group"] {
+      grid-template-columns: repeat(
+        calc(5 - 3 * max(0, sign(1rem - 16px))),
+        minmax(min(1.5rem, 18%), auto)
+      ) !important;
+    }
+
+    /* Release the decoration clearance only when the text is enlarged. */
+    :root[data-theme="matrix"] #radio-activity-panel > .panel-header {
+      margin-right: calc(5.2rem * (1 - max(0, sign(1rem - 16px)))) !important;
+    }
+  }
+
+  /* Use computed text size as well as the viewport's default font size. */
+  @media (min-width: 352px) and (max-width: 736px) {
+    html {
+      container: dashboard-viewport / inline-size;
+      overflow-y: auto !important;
+    }
+  }
+
+  /* Keep the 352px cutoff at 16px text and allow 32px text to reflow through 735px. */
+  @container dashboard-viewport (width < calc(24em - 32px)) {
+    body {
+      display: block !important;
+      height: auto !important;
+      min-height: 100dvh !important;
+      overflow: visible !important;
+    }
+
+    .site-header {
+      display: flex !important;
+      flex-direction: column !important;
+      align-items: stretch !important;
+    }
+
+    .site-header > .status-badge {
+      align-self: center !important;
+    }
+
+    .site-header .dashboard-message {
+      max-width: none !important;
+      text-align: start !important;
+    }
+
+    .dashboard,
+    .workspace-shell {
+      display: block !important;
+      overflow: visible !important;
+    }
+
+    .workspace-deck.dashboard-grid,
+    .workspace-pane,
+    .workspace-pane > .panel {
+      height: auto !important;
+      min-height: 0 !important;
+      overflow: visible !important;
+    }
+
+    .workspace-tabs {
+      display: flex !important;
+      flex-wrap: wrap !important;
+    }
+
+    .workspace-tabs [role="tab"] {
+      flex: 1 1 min(100%, 6em) !important;
+    }
+
+    #radio-activity-panel {
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    .radio-view-controls {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    .radio-view-controls [role="group"] {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+
+    .radio-scan-fallback select {
+      width: 100% !important;
+      min-width: 0 !important;
+    }
+
+    .radio-field-groups,
+    .radio-field-group {
+      overflow: visible !important;
+    }
+
+    .radio-field-list :is(dt, dd) {
+      line-height: 1.4 !important;
+    }
+  }
+
+  /* Let Wizarding's native options keep their intrinsic width in an enlarged, narrow row. */
+  @container dashboard-viewport (width < 12em) {
+    :root[data-theme="cinematic-wizarding-archive"] .radio-scan-fallback {
+      flex-wrap: wrap !important;
+    }
+
+    :root[data-theme="cinematic-wizarding-archive"] .radio-scan-fallback label {
+      flex-basis: min-content !important;
+    }
+
+    :root[data-theme="cinematic-wizarding-archive"] .radio-scan-fallback select {
+      flex: 1 1 auto !important;
+      width: auto !important;
+    }
+  }
+
+  /* At ordinary text size a scrollbar can also trip the 352px reflow
+   * boundary. Yield the compact theme tracks only when text is enlarged. */
+  @container dashboard-viewport (width < calc((24em - 32px) * sign(1em - 16px))) {
+    :root:is([data-theme="cinematic-wizarding-archive"], [data-theme="cinematic-noir-detective"])
+      .radio-view-controls [role="group"] {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+  }
+
   /*
    * Trusted built-in production skins may deliberately recompose the mode
    * selector on roomy displays. Keep those exceptions in this protected
@@ -2131,6 +2362,12 @@
       gap: 0.28rem 7rem !important;
     }
 
+    :root[data-theme="cinematic-wizarding-archive"]
+      .radio-field-group[data-radio-group="hierarchy"]
+      .radio-field-list > div {
+      grid-template-columns: auto minmax(0, 1fr) minmax(min(4em, 25%), auto) !important;
+    }
+
     :root[data-theme="cinematic-galactic-operations"]
       .radio-field-group[data-radio-group="hierarchy"]
       .radio-field-list {
@@ -2139,11 +2376,26 @@
       gap: 0.3rem 0.5rem !important;
     }
 
+    /* Wrapped scanner names can leave less height than the telemetry needs.
+     * Let Activity scroll when the hierarchy cannot fit at its intrinsic size. */
+    :root[data-theme="cinematic-mission-control"]
+      #radio-activity-panel[data-active-radio-group="hierarchy"] {
+      grid-template-rows: auto auto auto auto minmax(min-content, 1fr) !important;
+      overflow-y: auto !important;
+    }
+
+    :root[data-theme="cinematic-mission-control"]
+      .radio-field-group[data-radio-group="hierarchy"]:not([hidden]) {
+      display: grid !important;
+      grid-template-rows: auto minmax(min-content, 1fr) !important;
+    }
+
     :root[data-theme="cinematic-mission-control"]
       .radio-field-group[data-radio-group="hierarchy"]
       .radio-field-list {
+      height: auto !important;
       grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-      grid-template-rows: repeat(5, minmax(0, 1fr)) !important;
+      grid-template-rows: repeat(5, minmax(max-content, 1fr)) !important;
       gap: 0.22rem 4.8rem !important;
     }
 
@@ -2188,6 +2440,18 @@
    * rows vertically. Keep this geometry in the protected viewport layer so
    * its normal two-column hero restoration cannot override the 4x3 bank. */
   @media (min-width: 1280px) and (min-height: 720px) and (max-height: 800px) and (min-aspect-ratio: 3/2) {
+    :root[data-theme="cinematic-mission-control"]
+      #radio-activity-panel[data-active-radio-group="hierarchy"]
+      .scanner-display-hierarchy {
+      padding-block: 0.2rem !important;
+    }
+
+    :root[data-theme="cinematic-mission-control"]
+      #radio-activity-panel[data-active-radio-group="hierarchy"]
+      .scanner-display-hierarchy > div {
+      padding-block: 0.2rem !important;
+    }
+
     :root[data-theme="cinematic-mission-control"] .radio-field-groups {
       border-width: 0.3rem !important;
     }
@@ -2204,7 +2468,7 @@
       .radio-field-group[data-radio-group="hierarchy"]
       .radio-field-list {
       grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-      grid-template-rows: repeat(3, minmax(0, 1fr)) !important;
+      grid-template-rows: repeat(3, minmax(max-content, 1fr)) !important;
       align-content: stretch !important;
       gap: 0.0625rem 0.35rem !important;
       padding-block: 0.08rem !important;
@@ -2400,6 +2664,7 @@
     }
 
     #native-menu :is(button, select, input, textarea, a[href], summary):focus-visible,
+    #native-menu #theme-select[data-preview-focus]:focus,
     #native-menu:focus-visible,
     #native-menu-toggle:focus-visible {
       outline-color: Highlight !important;

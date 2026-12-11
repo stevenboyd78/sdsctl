@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="steel" x2="0" y2="1">
+      <stop stop-color="#4a4137"/>
+      <stop offset=".21" stop-color="#2d2d2a"/>
+      <stop offset=".8" stop-color="#182323"/>
+      <stop offset="1" stop-color="#121617"/>
+    </linearGradient>
+    <linearGradient id="jamb" x2="1" y2="0">
+      <stop stop-color="#141514"/>
+      <stop offset=".25" stop-color="#4b4135"/>
+      <stop offset=".7" stop-color="#282524"/>
+      <stop offset="1" stop-color="#0d1010"/>
+    </linearGradient>
+    <radialGradient id="board" cx=".63" cy=".18" r=".86">
+      <stop stop-color="#33271c"/>
+      <stop offset="1" stop-color="#13110f"/>
+    </radialGradient>
+    <radialGradient id="bulb" cx=".45" cy=".41" r=".59">
+      <stop stop-color="#fff5c6"/>
+      <stop offset=".43" stop-color="#fcc579"/>
+      <stop offset=".78" stop-color="#9a572d"/>
+      <stop offset="1" stop-color="#2d2018"/>
+    </radialGradient>
+    <linearGradient id="meter" x2="0" y2="1">
+      <stop stop-color="#b68c60"/>
+      <stop offset=".68" stop-color="#ead4a3"/>
+      <stop offset="1" stop-color="#d6a768"/>
+    </linearGradient>
+    <pattern id="grain" width="7" height="6" patternUnits="userSpaceOnUse">
+      <path d="M0 2h1m4 2h2m-4-4h1" stroke="#c7a879" stroke-opacity=".09"/>
+    </pattern>
+    <pattern id="rivets" width="56" height="25" patternUnits="userSpaceOnUse">
+      <circle cx="16" cy="12" r="6.5" fill="#252323" stroke="#9c7756" stroke-opacity=".65"/>
+      <circle cx="15" cy="11" r="2" fill="#a68f73" opacity=".7"/>
+    </pattern>
+    <pattern id="jacks" width="27" height="25" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="12" r="6" fill="#0b100f" stroke="#9f7046" stroke-width="2"/>
+      <circle cx="14" cy="12" r="2" fill="#26322d"/>
+    </pattern>
+    <pattern id="vents" width="27" height="12" patternUnits="userSpaceOnUse">
+      <path d="M0 6h27" stroke="#0a0e0e" stroke-width="6"/>
+      <path d="M0 9.5h27" stroke="#657064" stroke-opacity=".5"/>
+    </pattern>
+    <g id="patch-plug">
+      <circle r="6" fill="#34261d" stroke="#bc9264" stroke-width="1.5"/>
+      <rect x="-4.5" y="-3" width="9" height="14" rx="2.2"
+            fill="url(#meter)" stroke="#583e2a" stroke-width="1.2"/>
+      <path d="M-4 5h8m-8 3h8" stroke="#73573a" stroke-width="1"/>
+      <rect x="-3.1" y="10" width="6.2" height="9" rx="1.7"
+            fill="#352b22" stroke="#120e0b"/>
+      <path d="M-2.5 13h5m-5 3h5" stroke="#785a3d" stroke-width=".8"/>
+    </g>
+    <path id="patch-cables"
+          d="M1337 504C1337 611 1419 713 1441 632Q1445 612 1445 554
+             M1391 504C1391 581 1443 671 1482 602Q1499 573 1499 529
+             M1445 504C1445 563 1501 666 1535 603Q1553 572 1553 529"
+          fill="none" stroke-linecap="round"/>
+    <g id="knob">
+      <circle r="29" fill="none" stroke="#a58b60" stroke-width="5" stroke-dasharray="1 7"/>
+      <circle r="22" fill="#171b1b" stroke="#866949" stroke-width="2"/>
+      <circle r="16" fill="#292623" stroke="#151413" stroke-width="3"/>
+      <path d="M0-15v8" stroke="#e0c492" stroke-width="2"/>
+    </g>
+    <g id="gauge">
+      <rect width="126" height="111" rx="6" fill="#221d18" stroke="#a58555" stroke-width="2"/>
+      <rect x="9" y="12" width="108" height="73" rx="4" fill="url(#meter)" stroke="#110f0c" stroke-width="6"/>
+      <path d="M26 70q39-36 74 0m-65-8 4 6m6-13 4 6m6-10 3 7m5-8v7m9-6-2 7m10-4-3 7m11-3-4 6"
+            fill="none" stroke="#694d33" stroke-width="1.4"/>
+      <path d="M63 80 42 55" stroke="#613c23" stroke-width="2.5"/>
+      <circle cx="63" cy="80" r="4" fill="#422d1d"/>
+      <circle cx="63" cy="96" r="5" fill="#120e0b" stroke="#977c57"/>
+    </g>
+  </defs>
+
+  <rect width="1600" height="900" fill="url(#board)"/>
+  <rect x="0" y="0" width="1600" height="876" fill="url(#grain)"/>
+  <rect x="2" y="5" width="39" height="830" fill="url(#jamb)" stroke="#8b6949"/>
+  <rect x="38" y="7" width="1160" height="42" fill="url(#steel)" stroke="#77604a"/>
+  <rect x="48" y="17" width="1140" height="25" fill="url(#rivets)"/>
+  <path d="M46 55H1154V788H46z" fill="none" stroke="#926b50" stroke-opacity=".39" stroke-width="2"/>
+
+  <rect x="1188" y="2" width="409" height="822" rx="8" fill="url(#steel)" stroke="#987456" stroke-width="2"/>
+  <path d="M1205 55h380m-380 138h380m-380 224h380m-380 192h380m-380 159h380"
+        stroke="#7b6a50" stroke-opacity=".54" stroke-width="3"/>
+  <rect x="1204" y="9" width="388" height="25" fill="url(#rivets)"/>
+  <path d="M1218 784V122q0-51 54-51h129m-162 713V131q0-33 38-33h122"
+        fill="none" stroke="#181110" stroke-width="15"/>
+  <path d="M1218 784V122q0-51 54-51h129m-162 713V131q0-33 38-33h122"
+        fill="none" stroke="#8a613a" stroke-width="9"/>
+  <path d="M1216 790V122q0-53 55-53h131m-165 712V131q0-35 39-35h124"
+        fill="none" stroke="#c59459" stroke-opacity=".53" stroke-width="2"/>
+  <path d="M1208 220h39m-39 131h39m-39 154h39m-39 153h39"
+        stroke="#9a7650" stroke-width="9"/>
+  <path d="M1469 9v50m-35 13q35-36 70 0l25 46h-120z" fill="#6e4b2e" stroke="#a77c4a" stroke-width="3"/>
+  <ellipse cx="1469" cy="119" rx="56" ry="51" fill="url(#bulb)" stroke="#bf9159" stroke-width="3"/>
+  <path d="M1415 124h107m-86-45q-9 43 13 78m58-78q9 43-13 78m-25-87v93" fill="none" stroke="#81502d" stroke-width="4"/>
+
+  <use href="#gauge" x="1270" y="212"/>
+  <use href="#gauge" x="1414" y="212"/>
+  <rect x="1555" y="222" width="29" height="205" rx="4" fill="url(#vents)"/>
+  <rect x="1269" y="350" width="279" height="46" rx="5" fill="#201a16" stroke="#9c7951"/>
+  <g fill="url(#bulb)" stroke="#b88644" stroke-width="2">
+    <circle cx="1292" cy="372" r="10"/><circle cx="1332" cy="372" r="10" opacity=".56"/>
+    <circle cx="1372" cy="372" r="10"/><circle cx="1412" cy="372" r="10" opacity=".72"/>
+    <circle cx="1452" cy="372" r="10"/><circle cx="1492" cy="372" r="10" opacity=".59"/>
+    <circle cx="1528" cy="372" r="10"/>
+  </g>
+  <rect x="1267" y="447" width="307" height="110" rx="6" fill="#25211c" stroke="#a48055"/>
+  <rect x="1274" y="456" width="293" height="92" rx="5" fill="url(#jacks)"/>
+  <use href="#patch-cables" stroke="#0f1212" stroke-width="12"/>
+  <use href="#patch-cables" stroke="#8b603c" stroke-width="7"/>
+  <use href="#patch-cables" stroke="#c68a52" stroke-opacity=".45" stroke-width="2" stroke-dasharray="2 3"/>
+  <!-- Plugs are centered on jack pattern holes; cable ends seat in the strain relief. -->
+  <use href="#patch-plug" x="1337" y="487"/><use href="#patch-plug" x="1445" y="537"/>
+  <use href="#patch-plug" x="1391" y="487"/><use href="#patch-plug" x="1499" y="512"/>
+  <use href="#patch-plug" x="1445" y="487"/><use href="#patch-plug" x="1553" y="512"/>
+  <use href="#knob" x="1297" y="726"/><use href="#knob" x="1376" y="726"/>
+  <use href="#knob" x="1455" y="726"/><use href="#knob" x="1534" y="726"/>
+
+  <rect y="792" width="1600" height="108" fill="url(#steel)"/>
+  <path d="M0 793h1600m-1600 48h1600" stroke="#b28859" stroke-opacity=".65" stroke-width="3"/>
+  <rect y="846" width="1600" height="41" fill="url(#grain)"/>
+  <rect y="861" width="1600" height="25" fill="url(#rivets)"/>
+</svg>

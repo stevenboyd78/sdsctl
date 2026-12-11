@@ -10,11 +10,10 @@
 }
 :root[data-theme="cinematic-gothic-cathedral"] body { background: radial-gradient(ellipse at 50% 0%, rgb(119 70 146 / 0.2), transparent 35%), linear-gradient(120deg, rgb(181 138 208 / 0.05), transparent 30%), repeating-linear-gradient(90deg, rgb(255 255 255 / 0.018) 0 1px, transparent 1px 5rem), #0f0d15; }
 :root[data-theme="cinematic-gothic-cathedral"] .site-header { position: relative; border: 1px solid #76577e; border-top: 0.28rem solid var(--accent); border-radius: 0.25rem 0.25rem 0.8rem 0.8rem; background: linear-gradient(115deg, #2d2034, #120f19 72%); box-shadow: 0 0 1.2rem rgb(181 138 208 / 0.12), var(--shadow); }
-:root[data-theme="cinematic-gothic-cathedral"] .site-header::after { position: absolute; right: 1rem; bottom: 0.5rem; width: min(27rem, 35vw); height: 0.22rem; background: linear-gradient(90deg, #7d4ba4, #bf7e93 32%, #d5bd66 64%, #4c8f91); content: ""; box-shadow: 0 0 0.6rem rgb(181 138 208 / 0.4); }
-:root[data-theme="cinematic-gothic-cathedral"] :is(.brand h1, .panel h2, .panel h3) { font-family: Georgia, "Times New Roman", serif; letter-spacing: 0.06em; }
+:root[data-theme="cinematic-gothic-cathedral"] :is(.brand h1, .panel h2, .panel h3) { font-family: "IM Fell English", Georgia, serif; letter-spacing: 0.06em; }
 :root[data-theme="cinematic-gothic-cathedral"] .workspace-shell { border: 1px solid #76577e; border-radius: 0.25rem 0.25rem 0.8rem 0.8rem; background: #141019; box-shadow: var(--shadow); }
 :root[data-theme="cinematic-gothic-cathedral"] .workspace-tabs { border-bottom: 1px solid #76577e; background: #211827; }
-:root[data-theme="cinematic-gothic-cathedral"] .workspace-tabs [role="tab"] { border-color: #624d69; border-radius: 0.18rem 0.18rem 0.5rem 0.5rem; background: #2b2032; color: var(--muted); font-family: Georgia, "Times New Roman", serif; }
+:root[data-theme="cinematic-gothic-cathedral"] .workspace-tabs [role="tab"] { border-color: #624d69; border-radius: 0.18rem 0.18rem 0.5rem 0.5rem; background: #2b2032; color: var(--muted); font-family: "IM Fell English", Georgia, serif; }
 :root[data-theme="cinematic-gothic-cathedral"] .workspace-tabs [role="tab"][aria-selected="true"] { border-color: var(--accent-strong); background: linear-gradient(#5d3c70, #32233b); color: #fff; }
 :root[data-theme="cinematic-gothic-cathedral"] .workspace-deck { background: linear-gradient(#1d1624, #0d0b11); }
 :root[data-theme="cinematic-gothic-cathedral"] [data-workspace-pane] { border-color: #4d3a53; background: rgb(15 13 21 / 0.82); }
@@ -23,7 +22,331 @@
 :root[data-theme="cinematic-gothic-cathedral"] .radio-view-controls { border: 1px solid #624d69; border-radius: 0.2rem 0.2rem 0.55rem 0.55rem; background: #251b2c; }
 :root[data-theme="cinematic-gothic-cathedral"] .radio-field-groups { border-color: #4d3a53; background: rgb(181 138 208 / 0.04); }
 :root[data-theme="cinematic-gothic-cathedral"] :is(button, .recording-action, select, input, textarea) { border-color: #76577e; border-radius: 0.18rem 0.18rem 0.45rem 0.45rem; background: linear-gradient(#372740, #1d1624); color: var(--text); }
-:root[data-theme="cinematic-gothic-cathedral"] :is(button, .recording-action):hover:not(:disabled) { border-color: var(--accent-strong); background: #51345f; }
-:root[data-theme="cinematic-gothic-cathedral"] .status-badge { border-radius: 0.18rem 0.18rem 0.55rem 0.55rem; font-family: Georgia, "Times New Roman", serif; }
+:root[data-theme="cinematic-gothic-cathedral"] :is(button, .recording-action):hover:not(:disabled):not([aria-selected="true"]):not([aria-pressed="true"]) { border-color: var(--accent-strong); background: #51345f; }
+:root[data-theme="cinematic-gothic-cathedral"] .radio-view-controls button[aria-pressed="true"] { border-color: #c8aee4; color: #fff; background: #53356b; }
+:root[data-theme="cinematic-gothic-cathedral"] .status-badge { border-radius: 0.18rem 0.18rem 0.55rem 0.55rem; font-family: "IM Fell English", Georgia, serif; }
 @media (prefers-reduced-motion: reduce) { :root[data-theme="cinematic-gothic-cathedral"] *, :root[data-theme="cinematic-gothic-cathedral"] *::before, :root[data-theme="cinematic-gothic-cathedral"] *::after { animation: none !important; transition: none !important; } }
-@media (forced-colors: active) { :root[data-theme="cinematic-gothic-cathedral"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; } :root[data-theme="cinematic-gothic-cathedral"] :is(.site-header, .workspace-shell, .workspace-tabs, .workspace-deck, [data-workspace-pane], .panel, .radio-view-controls, .radio-field-groups) { background: Canvas; box-shadow: none; } :root[data-theme="cinematic-gothic-cathedral"] .site-header::after { display: none; } }
+@media (forced-colors: active) { :root[data-theme="cinematic-gothic-cathedral"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; } :root[data-theme="cinematic-gothic-cathedral"] :is(.site-header, .workspace-shell, .workspace-tabs, .workspace-deck, [data-workspace-pane], .panel, .radio-view-controls, .radio-field-groups) { background: Canvas; box-shadow: none; } }
+
+/* Three tall bays keep the reception, tuning, and inspection views in one line. */
+@media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+  :root[data-theme="cinematic-gothic-cathedral"] {
+    --gothic-nave: url("../gothic-cathedral-nave.webp");
+    --gothic-brass: #ad8c67;
+    --gothic-ivory: #f7eddf;
+    --gothic-frame: #645774;
+    --gothic-frame-shadow: inset 0 0 0 0.19rem #191723, 0 0.36rem 0.95rem rgb(0 0 0 / 0.36);
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"][data-theme-artwork="vector"] {
+    --gothic-nave: url("../gothic-cathedral-nave.svg");
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] body {
+    background: var(--gothic-nave) center / cover fixed no-repeat #11131d;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .site-header {
+    border: 1px solid var(--gothic-brass);
+    border-radius: 0.18rem;
+    background: linear-gradient(108deg, #292237, #121725 37%, #171825 69%, #302136);
+    box-shadow: inset 0 0 0 0.24rem #100f19, 0 0.42rem 1.4rem #08090f;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .brand h1 {
+    color: var(--gothic-ivory);
+    font-weight: 400;
+    font-variant: small-caps;
+    letter-spacing: 0.07em;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .workspace-shell {
+    margin-inline: clamp(5rem, 13vw, 21rem);
+    padding: clamp(0.25rem, 0.65vmin, 0.65rem);
+    border: 1px solid var(--gothic-brass);
+    border-radius: 0.77rem 0.77rem 0.15rem 0.15rem;
+    background: linear-gradient(90deg, #383141, #1d1f2e 20%, #2b2638 60%, #30283b);
+    box-shadow: inset 0 0 0 0.15rem #15141d, 0 0.85rem 2.4rem #070811;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .workspace-tabs {
+    padding: clamp(0.27rem, 0.66vmin, 0.63rem);
+    border: 1px solid var(--gothic-frame);
+    border-radius: 0.56rem 0.56rem 0.1rem 0.1rem;
+    background: #151722;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .workspace-tabs [role="tab"] {
+    border-color: #6b5c7c;
+    border-radius: 37% 37% 0.08rem 0.08rem / 51% 51% 0.08rem 0.08rem;
+    color: #e6dbee;
+    background: linear-gradient(110deg, #24223b, #1e2032 64%, #352944);
+    box-shadow: inset 0 0 0 0.14rem #191721, inset 0 -0.15rem #89708c;
+    font-variant: small-caps;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .workspace-tabs [role="tab"][aria-selected="true"] {
+    border-color: #d9b699;
+    color: #fff4e4;
+    background: linear-gradient(108deg, #443765, #4c3264 52%, #644654);
+    box-shadow: inset 0 0 0 0.14rem #282036, inset 0 -0.15rem #cead8a, 0 0 0.72rem rgb(175 125 202 / 0.28);
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .workspace-deck {
+    border: 1px solid #393145;
+    background: #141722;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] :is(#pane-scanner, #radio-activity-panel) {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] #radio-activity-panel > .panel-header {
+    align-items: center;
+    padding: 0.32rem clamp(0.5rem, 1.05vw, 1.06rem);
+    border-block: 1px solid #5b4a60;
+    background: linear-gradient(90deg, #211b2c, #32283c 48%, #1d1929);
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] #radio-activity-panel .panel-kicker {
+    color: #d9b991;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] #activity-title {
+    color: var(--gothic-ivory);
+    font-weight: 400;
+    font-variant: small-caps;
+    text-align: right;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .radio-view-controls {
+    padding: 0.26rem;
+    border-radius: 0.18rem;
+    background: #191725;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .radio-view-controls button {
+    border-radius: 0.13rem 0.13rem 0.42rem 0.42rem;
+    background: linear-gradient(#30283e, #201a2b);
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .radio-view-controls button[aria-pressed="true"] {
+    border-color: #cfad86;
+    background: #594366;
+    box-shadow: inset 0 -0.13rem #c3a785;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] :is(.radio-summary, .scanner-display-context, .radio-field-groups) {
+    padding: clamp(0.25rem, 0.7vmin, 0.64rem);
+    border: 1px solid var(--gothic-frame);
+    border-radius: 1.08rem 1.08rem 0.16rem 0.16rem;
+    box-shadow: var(--gothic-frame-shadow);
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .radio-summary {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(135deg, #29304c, #151827 62%);
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .radio-summary > div {
+    border: 0;
+    border-block-end: 1px solid #4f4b6e;
+    color: #efe4fa;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .radio-summary > div:last-child {
+    border-block-end: 0;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .radio-summary dt {
+    color: #cdb8d8;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .scanner-display-context {
+    position: relative;
+    isolation: isolate;
+    border-color: #a18680;
+    background: radial-gradient(ellipse at 50% 0%, #4f3564, transparent 74%), #201c2d;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .scanner-display-context::before {
+    position: absolute;
+    z-index: -1;
+    top: 8%;
+    left: 6%;
+    width: 88%;
+    height: 80%;
+    border-radius: 50%;
+    background: radial-gradient(ellipse, #9c62c0, transparent 72%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 360ms ease-out;
+    content: "";
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"][data-theme-rssi-state="available"][data-theme-effects="subtle"]
+    .scanner-display-context::before {
+    opacity: calc(0.06 + 0.14 * var(--theme-rssi-normalized, 0));
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"][data-theme-rssi-state="available"][data-theme-effects="full"]
+    .scanner-display-context::before {
+    opacity: calc(0.12 + 0.43 * var(--theme-rssi-normalized, 0));
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .scanner-display-favorites {
+    margin-inline: clamp(0.1rem, 0.32vw, 0.5rem);
+    border-color: #ad8c67;
+    border-radius: 2.6rem 2.6rem 0.22rem 0.22rem;
+    background: linear-gradient(90deg, #302337, #392841 50%, #302337);
+    text-align: center;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .scanner-display-favorites :is(dt, dd) {
+    color: var(--gothic-ivory);
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .scanner-display-hierarchy:not(.scanner-display-favorites) {
+    padding: clamp(0.22rem, 0.52vmin, 0.52rem);
+    gap: clamp(0.24rem, 0.61vmin, 0.56rem);
+    border: 0;
+    background: transparent;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .scanner-display-context [data-hold-scope] {
+    --gothic-leadlight: #936bc3;
+    position: relative;
+    isolation: isolate;
+    border: 1px solid #725e7e;
+    border-radius: 1.14rem 1.14rem 0.14rem 0.14rem;
+    background: linear-gradient(158deg, rgb(46 34 62 / 0.68), rgb(17 20 34 / 0.9) 78%);
+    box-shadow: inset 0 0 0 0.16rem #1b1729;
+    text-align: center;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .scanner-display-context [data-hold-scope]:nth-child(even) {
+    --gothic-leadlight: #629bd7;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .scanner-display-context [data-hold-scope]::after {
+    position: absolute;
+    z-index: -1;
+    inset: 0.19rem;
+    border-radius: inherit;
+    background:
+      repeating-linear-gradient(57deg, transparent 0 23px, var(--gothic-leadlight) 24px 25px, transparent 26px 44px),
+      repeating-linear-gradient(-57deg, transparent 0 23px, var(--gothic-leadlight) 24px 25px, transparent 26px 44px),
+      radial-gradient(ellipse at 50% 100%, var(--gothic-leadlight), transparent 84%);
+    mask-image: radial-gradient(ellipse at center, transparent 57%, black 120%);
+    opacity: 0.44;
+    pointer-events: none;
+    content: "";
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .scanner-display-context [data-hold-state="held"] {
+    --gothic-leadlight: #d7a858;
+    border-color: #e0bd62;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .scanner-display-context [data-hold-scope] dd {
+    font-family: "IM Fell English", Georgia, serif;
+    font-weight: 400;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .radio-field-groups {
+    background: linear-gradient(164deg, #302740, #171625 58%);
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .radio-field-group:not([hidden]) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    border: 0;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .radio-field-group h3 {
+    padding: 0.2rem 0.3rem;
+    border-block-end: 1px solid #ad8c67;
+    color: var(--gothic-ivory);
+    font-weight: 400;
+    text-align: center;
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .radio-field-list > div {
+    align-content: center;
+    padding: 0.15rem clamp(0.2rem, 0.54vmin, 0.54rem);
+    border-color: #644e6d;
+    background: rgb(15 14 24 / 0.58);
+  }
+
+  :root[data-theme="cinematic-gothic-cathedral"] .radio-field-list dd {
+    color: #f0e6f4;
+  }
+}
+
+@layer sdsctl-viewport-contract {
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-gothic-cathedral"] .workspace-tabs {
+      grid-template-columns: none !important;
+      grid-auto-columns: minmax(0, 1fr) !important;
+      grid-auto-flow: column !important;
+    }
+
+    :root[data-theme="cinematic-gothic-cathedral"] #radio-activity-panel {
+      grid-template-columns: minmax(6rem, 0.64fr) minmax(0, 2.36fr) minmax(0, 1.3fr) !important;
+      grid-template-rows: auto auto minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-gothic-cathedral"] #radio-activity-panel > .panel-header {
+      grid-column: 1 / -1 !important;
+      grid-row: 1 !important;
+    }
+
+    :root[data-theme="cinematic-gothic-cathedral"] #radio-activity-panel > .radio-view-controls {
+      grid-column: 1 / -1 !important;
+      grid-row: 2 !important;
+    }
+
+    :root[data-theme="cinematic-gothic-cathedral"] #radio-activity-panel > .radio-summary {
+      grid-column: 1 !important;
+      grid-row: 3 !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+      grid-auto-rows: minmax(min-content, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-gothic-cathedral"] #radio-activity-panel > .scanner-display-context {
+      grid-column: 2 !important;
+      grid-row: 3 !important;
+      grid-template-rows: auto minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-gothic-cathedral"] #radio-activity-panel > .radio-field-groups {
+      grid-column: 3 !important;
+      grid-row: 3 !important;
+    }
+
+    :root[data-theme="cinematic-gothic-cathedral"] #radio-activity-panel[data-active-radio-group="none"] > .scanner-display-context {
+      grid-column: 2 / -1 !important;
+    }
+
+    :root[data-theme="cinematic-gothic-cathedral"] #radio-activity-panel[data-active-radio-group="none"] > .radio-field-groups {
+      display: none !important;
+    }
+
+    :root[data-theme="cinematic-gothic-cathedral"] .scanner-display-context [data-hold-scope] dd {
+      font-size: clamp(1.02rem, 2.75vmin, 2.25rem) !important;
+    }
+
+    :root[data-theme="cinematic-gothic-cathedral"] #radio-activity-panel .radio-field-list dd {
+      font-size: clamp(0.75rem, 1.5vmin, 1.1rem) !important;
+    }
+
+    :root[data-theme="cinematic-gothic-cathedral"] .radio-field-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      grid-auto-rows: minmax(min-content, 1fr) !important;
+      gap: clamp(0.14rem, 0.47vmin, 0.47rem) !important;
+    }
+  }
+}

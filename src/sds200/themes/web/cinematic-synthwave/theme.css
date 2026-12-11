@@ -720,12 +720,12 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :root[data-theme="cinematic-synthwave"][data-theme-effects="subtle"][data-theme-activity="active"]
+  :root[data-theme="cinematic-synthwave"][data-connection-state="online"][data-theme-telemetry="live"][data-theme-effects="subtle"][data-theme-activity="active"]
     .synthwave-road-dashes {
     animation-duration: 2.1s;
   }
 
-  :root[data-theme="cinematic-synthwave"][data-theme-effects="full"][data-theme-activity="active"]
+  :root[data-theme="cinematic-synthwave"][data-connection-state="online"][data-theme-telemetry="live"][data-theme-effects="full"][data-theme-activity="active"]
     .synthwave-road-dashes {
     animation-duration: 1.25s;
     filter: drop-shadow(0 0 0.5rem rgb(255 221 105 / 0.72));
