@@ -19,6 +19,7 @@ import pytest
 
 from . import test_supplemental_recording_peer_host_source as source
 from ._passive_outer_driver import failure_types
+from ._staged_passive_pipeline import staged_failure_phase
 
 OUTER_ADDITIONS = frozenset(
     {
@@ -198,7 +199,11 @@ def test_original_passive_pipeline_uses_staged_outer_policy_and_unchanged_peer_p
                 stream.write(raw[:65536])
         # Do not let assertion rewriting render CompletedProcess.stdout/args.
         raise AssertionError(
-            dict(status=result.returncode, types=failure_types(result.stdout + result.stderr))
+            dict(
+                status=result.returncode,
+                types=failure_types(result.stdout + result.stderr),
+                fixture_phase=staged_failure_phase(result.stderr),
+            )
         )
     report = json.loads(result.stdout.splitlines()[-1])
     assert report["staged_outer_result"] == 0

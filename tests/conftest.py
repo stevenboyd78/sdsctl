@@ -20,6 +20,11 @@ from sds200.configuration import (
 
 from ._supplemental_failure_diagnostics import failure_locations
 
+ENGINE_DEADLINE_FIXTURE = (
+    "tests/test_supplemental_recording_web_exec.py"
+    "::test_post_begin_object_cannot_be_substituted_or_used_twice"
+)
+
 
 @pytest.fixture
 def subprocess_waitpid_reaping(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -41,7 +46,10 @@ def pytest_runtest_makereport(item, call):
         and call.excinfo is not None
         and item.path.name.startswith("test_supplemental_")
     ):
-        locations = failure_locations(call.excinfo.value)
+        locations = failure_locations(
+            call.excinfo.value,
+            report_engine_deadline=item.nodeid == ENGINE_DEADLINE_FIXTURE,
+        )
         if locations:
             report.sections.append(("Supplemental refusal locations (no values)", locations))
 
