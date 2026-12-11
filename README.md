@@ -37,6 +37,8 @@ At a glance, `sdsctl` can:
   browser audio, recordings, and an optional media-source integration
 - Edit supported Favorites fields through exact review, backup, confirmation,
   execution, rollback, and readback boundaries
+- Import Favorites copies, edit supported settings in server-side profiles,
+  and download saved revisions with the optional browser editor
 - Review and explicitly adopt supported RadioReference-assisted changes
 - Capture and replay sessions for hardware-independent development
 - Install and manage modular web, Home Assistant, and TUI themes
@@ -164,7 +166,7 @@ Advanced, version-controlled references remain in the repository:
 - [Home Assistant App](docs/home-assistant-app.md)
 - [Advanced Home Assistant App access](docs/home-assistant-advanced-access.md)
 - [Favorites Workspace](docs/favorites-workspace-editor.md)
-- [Favorites web workspace foundation](docs/favorites-web-workspace.md)
+- [Favorites web editor](docs/favorites-web-workspace.md)
 - [Capability and field-parity audit](docs/capability-field-parity-audit.md)
 
 ## Security and safety
@@ -228,14 +230,18 @@ role-aware session actions; it does not expand a role or replace manual login.
 Native-LAN display audio remains explicit, authenticated, user-initiated, and
 default-off, and it is not a Home Assistant App option. Automatic kiosk audio
 requires separate display-only server, kiosk-profile, and browser preferences;
-an upgrade cannot enable it. Version 0.34.0 included bounded
-Favorites-workspace, Python 3.15, and firmware 1.27 qualification groundwork.
-The current source supports Python 3.11 through 3.15 after the complete
-exact-main qualification gates passed; this does not retroactively change the
-published v0.34.0 artifacts. The project still does not add a web Favorites
-editor or physical write, claim firmware 1.27 hardware qualification, provide
-unattended kiosk authentication, perform automatic service
-migration/deployment, or broaden scanner controls.
+an upgrade cannot enable it. Version 0.34.0 included the Favorites workspace
+foundation and groundwork for Python 3.15 and firmware 1.27 qualification.
+
+The current source supports Python 3.11 through 3.15 and includes an optional
+[Favorites web editor](docs/favorites-web-workspace.md). Signed-in native HTTPS
+operators can import Favorites copies, save edits as new server-side profile
+revisions, and download saved revisions as ZIP files. Home Assistant Ingress
+supports read-only profile previews.
+
+Firmware 1.27 hardware qualification, unattended kiosk authentication,
+automatic service migration and deployment, and broader scanner controls
+remain follow-up work.
 See the
 [latest GitHub Release](https://github.com/stevenboyd78/sdsctl/releases/latest),
 [CHANGELOG.md](CHANGELOG.md), [ROADMAP.md](ROADMAP.md), and

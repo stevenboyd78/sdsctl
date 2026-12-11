@@ -1,13 +1,31 @@
 # Favorites and RadioReference
 
-The Favorites Workspace editor is an optional local Textual workflow for
-reviewing and changing supported scanner Favorites fields. Its write boundary
-is deliberately stricter than ordinary scanner control.
+Use the browser editor to keep and revise named Favorites profiles on the
+server. Use the local Textual editor when you need a reviewed write to a
+copied directory or an explicitly selected scanner USB volume.
+
+## Work with server-side profiles in a browser
+
+With Favorites editing enabled in the native HTTPS dashboard, sign in as an
+operator and choose **Menu → Favorites editor**. Choose a saved profile or
+import a Favorites copy. Each profile has an **SDS100**, **SDS200**, or
+**Shared** compatibility setting, so you can keep different lists for each
+scanner and reopen them from another device.
+
+For a USB import, connect the scanner to the computer running the browser,
+choose Mass Storage, and select its `BCDx36HP/favorites_lists` folder. A
+configured SDS200 FTP source is also available for read-only imports. Edits
+save as new server-side profile revisions. Use **Download saved revision**
+to keep an exact ZIP copy. Home Assistant Ingress provides read-only
+previews when enabled.
+
+See the [Favorites web editor guide](https://github.com/stevenboyd78/sdsctl/blob/main/docs/favorites-web-workspace.md)
+for server setup and supported operations.
 
 ## Start with a copied tree
 
-Copy the scanner's Favorites directory to a working location and open only that
-copy:
+Copy the scanner's Favorites directory to a working location and open that
+copy in the local editor:
 
 ```bash
 sdsctl favorites edit \
