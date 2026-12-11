@@ -54,6 +54,7 @@ _EXPORT_PATH = "/api/v1/favorites/profile-exports"
 _IMPORT_PATH = "/api/v1/favorites/profile-imports"
 _FTP_SOURCES_PATH = "/api/v1/favorites/ftp-import-sources"
 _FTP_IMPORT_PATH = "/api/v1/favorites/ftp-profile-imports"
+_FTP_COMPARE_PATH = "/api/v1/favorites/ftp-profile-comparisons"
 
 
 def _fast_password_key(password: bytes, salt: bytes) -> bytes:
@@ -188,6 +189,183 @@ def _import_ftp(client: TestClient, *, name: str = "Home copy", label: str = "ho
     return client.post(
         _FTP_IMPORT_PATH, headers=_CREATION_HEADERS, json={"source_label": label, "name": name},
     )
+
+
+def _compare_ftp(client: TestClient, profile_id: str, *, revision: int = 1):
+    return client.post(_FTP_COMPARE_PATH, headers=_CREATION_HEADERS, json={
+        "source_label": "house-sds200", "profile_id": profile_id, "profile_revision": revision,
+    })
+
+
+def test_ftp_compare_reports_exact_historical_and_changed_files(tmp_path: Path) -> None:
+    scanner = _ProfileFtpSession().files
+    scanner["f_000002.hpd"] = scanner["f_000001.hpd"]
+    sessions: list[_ProfileFtpSession] = []
+
+    def create_session(_configuration: FavoritesFtpReadConfiguration, _password: str):
+        session = _ProfileFtpSession()
+        session.files = dict(scanner)
+        sessions.append(session)
+        return session
+
+    with (
+        FavoritesProfileStore(tmp_path / "profiles") as store,
+        TestClient(_ftp_app(store, create_session), base_url=ORIGIN) as client,
+    ):
+        original = store.create_profile(
+            "Home copy", FavoritesProfileCompatibility.SDS200,
+            FavoritesStorageSnapshot(scanner["f_list.cfg"], tuple(
+                FavoritesStorageDocument(filename, content)
+                for filename, content in scanner.items() if filename.endswith(".hpd")
+            )),
+        )
+        profile_id = original.summary.profile_id
+        updated = store.save_revision(
+            profile_id, expected_revision=1,
+            snapshot=FavoritesStorageSnapshot(
+                scanner["f_list.cfg"] + b"FutureListSetting\tnew\r\n",
+                (
+                    FavoritesStorageDocument(
+                        "f_000001.hpd", scanner["f_000001.hpd"] + b"FutureSetting\topaque\r\n",
+                    ),
+                    FavoritesStorageDocument("f_000003.hpd", scanner["f_000001.hpd"]),
+                ),
+            ),
+            compatibility=FavoritesProfileCompatibility.SHARED,
+        )
+        _login(client)
+        export = {"profile_id": profile_id, "profile_revision": 2}
+        before = client.post(_EXPORT_PATH, headers=_CREATION_HEADERS, json=export)
+        assert before.status_code == 200
+        historical = _compare_ftp(client, profile_id)
+        assert historical.status_code == 200
+        assert historical.headers["cache-control"] == "no-store"
+        assert historical.json() == {
+            "source_label": "house-sds200", "profile_id": profile_id, "profile_revision": 1,
+            "exact_match": True, "catalog_changed": False, "added_files": 0,
+            "changed_files": 0, "scanner_only_files": 0,
+        }
+        changed = _compare_ftp(client, profile_id, revision=2)
+        assert changed.status_code == 200
+        assert changed.json() == {
+            "source_label": "house-sds200", "profile_id": profile_id, "profile_revision": 2,
+            "exact_match": False, "catalog_changed": True, "added_files": 1,
+            "changed_files": 1, "scanner_only_files": 1,
+        }
+        assert len(sessions) == 2
+        assert all(session.observations == 2 and session.closed.is_set() for session in sessions)
+        assert store.get_profile(profile_id, revision=1) == original
+        assert store.get_profile(profile_id, revision=2) == updated
+        after = client.post(_EXPORT_PATH, headers=_CREATION_HEADERS, json=export)
+        assert after.content == before.content
+
+
+def test_ftp_compare_rejects_ineligible_requests_before_contacting_source(tmp_path: Path) -> None:
+    def reject_read(_configuration: FavoritesFtpReadConfiguration, _password: str):
+        pytest.fail("Ineligible comparison contacted FTP")
+
+    with (
+        FavoritesProfileStore(tmp_path / "profiles") as store,
+        TestClient(_ftp_app(store, reject_read), base_url=ORIGIN) as client,
+    ):
+        source_files = _ProfileFtpSession().files
+        snapshot = FavoritesStorageSnapshot(
+            source_files["f_list.cfg"],
+            (FavoritesStorageDocument("f_000001.hpd", source_files["f_000001.hpd"]),),
+        )
+        profile = store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        profile_id = profile.summary.profile_id
+        assert _compare_ftp(client, profile_id).status_code == 401
+        _login(client, display=True)
+        assert _compare_ftp(client, profile_id).status_code == 403
+        _login(client)
+        assert _compare_ftp(client, profile_id).status_code == 422
+        assert _compare_ftp(client, profile_id, revision=2).status_code == 404
+        body = {"source_label": "house-sds200", "profile_id": profile_id, "profile_revision": 1}
+        assert client.post(
+            _FTP_COMPARE_PATH, headers=_CREATION_HEADERS, json={**body, "source_label": "unknown"},
+        ).status_code == 404
+        assert client.post(
+            _FTP_COMPARE_PATH, headers=_CREATION_HEADERS, json={**body, "host": "scanner.test"},
+        ).status_code == 422
+        assert client.post(
+            _FTP_COMPARE_PATH, headers={**_CREATION_HEADERS, "Origin": "https://other.test"},
+            json=body,
+        ).status_code == 403
+        assert client.post(
+            f"{_FTP_COMPARE_PATH}?revision=1", headers=_CREATION_HEADERS, json=body,
+        ).status_code == 422
+        incomplete = store.create_profile(
+            "Incomplete", FavoritesProfileCompatibility.SDS200,
+            FavoritesStorageSnapshot(source_files["f_list.cfg"], ()),
+        )
+        assert _compare_ftp(client, incomplete.summary.profile_id).status_code == 422
+
+
+@pytest.mark.parametrize("revoke", [False, True], ids=["incomplete", "revoked"])
+def test_ftp_compare_suppresses_unusable_source_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revoke: bool,
+) -> None:
+    session = _ProfileFtpSession()
+    snapshot = FavoritesStorageSnapshot(
+        session.files["f_list.cfg"],
+        (FavoritesStorageDocument("f_000001.hpd", session.files["f_000001.hpd"]),),
+    )
+    if revoke:
+        check = WebDashboardAuthentication.operator_session_active
+
+        def active(authentication: WebDashboardAuthentication, digest: bytes) -> bool:
+            return check(authentication, digest) and not session.closed.is_set()
+
+        monkeypatch.setattr(WebDashboardAuthentication, "operator_session_active", active)
+    else:
+        del session.files["f_000001.hpd"]
+
+    with (
+        FavoritesProfileStore(tmp_path / "profiles") as store,
+        TestClient(_ftp_app(store, lambda _configuration, _password: session), base_url=ORIGIN)
+        as client,
+    ):
+        original = store.create_profile("Home copy", FavoritesProfileCompatibility.SDS200, snapshot)
+        _login(client)
+        response = _compare_ftp(client, original.summary.profile_id)
+        assert response.status_code == (403 if revoke else 422)
+        assert session.closed.is_set()
+        assert store.get_profile(original.summary.profile_id) == original
+
+
+def test_ftp_compare_and_import_share_one_reader(tmp_path: Path) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    session = _ProfileFtpSession()
+
+    def create_session(_configuration: FavoritesFtpReadConfiguration, _password: str):
+        entered.set()
+        assert release.wait(5)
+        return session
+
+    snapshot = FavoritesStorageSnapshot(
+        session.files["f_list.cfg"],
+        (FavoritesStorageDocument("f_000001.hpd", session.files["f_000001.hpd"]),),
+    )
+    with (
+        FavoritesProfileStore(tmp_path / "profiles") as store,
+        TestClient(_ftp_app(store, create_session), base_url=ORIGIN) as client,
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
+        original = store.create_profile("Home copy", FavoritesProfileCompatibility.SDS200, snapshot)
+        _login(client)
+        pending = pool.submit(_compare_ftp, client, original.summary.profile_id)
+        try:
+            assert entered.wait(2)
+            assert _import_ftp(client, name="Competing copy").status_code == 503
+        finally:
+            release.set()
+        response = pending.result(timeout=2)
+        assert response.status_code == 200
+        assert response.json()["exact_match"] is True
+        assert session.closed.is_set()
+        assert store.list_profiles() == (original.summary,)
 
 
 def test_native_operator_imports_only_the_configured_ftp_source(tmp_path: Path) -> None:

@@ -141,6 +141,9 @@ const picker = new FakeSelect();
 const compatibilityFilter = new FakeSelect();
 compatibilityFilter.value = "all";
 const refresh = new FakeElement();
+const historyForm = new FakeElement();
+const historyRevision = new FakeInput();
+const historyCurrent = new FakeElement();
 const search = new FakeInput();
 const hierarchy = new FakeElement();
 const results = new FakeElement();
@@ -148,6 +151,11 @@ const nodes = {{
   "favorites-profile-select": picker,
   "favorites-compatibility-filter": compatibilityFilter,
   "favorites-profiles-refresh": refresh,
+  "favorites-revision-history": new FakeElement(),
+  "favorites-history-form": historyForm,
+  "favorites-history-revision": historyRevision,
+  "favorites-history-current": historyCurrent,
+  "favorites-history-range": new FakeElement(),
   "favorites-profile-count": new FakeElement(),
   "favorites-source-state": new FakeElement(),
   "favorites-selection-state": new FakeElement(),
@@ -202,14 +210,17 @@ global.fetch = async (url, options) => {{
       }}),
     }};
   }}
-  if (url === "api/v1/favorites/profile-previews") {{
+  if (url === "api/v1/favorites/profile-previews" || url.endsWith("/profile-previews/history")) {{
     const selected = JSON.parse(options.body);
-    if (selected.profile_revision === 2) {{
+    const historical = url.endsWith("/history");
+    if (!historical && selected.profile_revision === 2) {{
       await obsoletePreview;
       if ({obsolete_status} !== 201) return {{ok: false, status: {obsolete_status}}};
     }}
     return {{ok: true, status: 201, json: async () => ({{
       protocol: "sdsctl.favorites-profile-preview", version: 1,
+      ...(historical ? {{profile: profile(selected.profile_id, "Portable", "sds100",
+        selected.profile_revision)}} : {{}}),
       preview: {{
         workspace_id: `workspace_preview_identifier_00000${{selected.profile_revision}}`,
         source_label: selected.profile_id,
@@ -465,6 +476,29 @@ async function verify() {{
       || nodes["favorites-selected-revision"].textContent !== "Revision 5"
       || requests.filter((request) => request.url.endsWith("/profiles")).length !== listRequests) {{
     throw new Error("clearing the filter did not recover from the current summaries");
+  }}
+  historyRevision.value = "3";
+  historyForm.listeners.submit({{preventDefault() {{}}}});
+  await nextTurn();
+  if (document.documentElement.dataset.revisionView !== "history"
+      || nodes["favorites-metric-revision"].textContent !== "3 of 5") {{
+    throw new Error("could not open historical revision 3");
+  }}
+  summaries = [profile("profile_identifier_000001", "Portable", "sds100", 6)];
+  refresh.listeners.click();
+  await nextTurn();
+  const refreshedPreview = requests.filter((request) => request.options.method === "POST").at(-1);
+  if (refreshedPreview.url !== "api/v1/favorites/profile-previews/history"
+      || JSON.parse(refreshedPreview.options.body).profile_revision !== 3
+      || document.documentElement.dataset.revisionView !== "history"
+      || nodes["favorites-metric-revision"].textContent !== "3 of 6") {{
+    throw new Error("refresh replaced the selected earlier revision");
+  }}
+  historyCurrent.listeners.click();
+  await nextTurn();
+  if (document.documentElement.dataset.revisionView === "history"
+      || nodes["favorites-metric-revision"].textContent !== "6 of 6") {{
+    throw new Error("Back to current did not reopen the latest revision");
   }}
 }}
 verify().catch((error) => {{

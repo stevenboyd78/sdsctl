@@ -8,6 +8,7 @@
   const IMPORT_ENDPOINT = "api/v1/favorites/profile-imports";
   const FTP_SOURCES_ENDPOINT = "api/v1/favorites/ftp-import-sources";
   const FTP_IMPORT_ENDPOINT = "api/v1/favorites/ftp-profile-imports";
+  const FTP_COMPARE_ENDPOINT = "api/v1/favorites/ftp-profile-comparisons";
   const MAX_IMPORT_BYTES = 16 * 1024 * 1024;
   const MAX_IMPORT_FILES = 257;
   const PROFILE_PROTOCOL = "sdsctl.favorites-profiles";
@@ -133,6 +134,7 @@
   let visibleProfiles = [];
   let profilesLoading = false;
   let selectedProfileId = null;
+  let historySelection = null;
   let selectionGeneration = 0;
   let pendingSelection = null;
   let previewInProgress = false;
@@ -144,6 +146,7 @@
     "import-tools", "import-form", "import-files", "import-name", "import-model",
     "import-help", "import-status",
     "ftp-import-tools", "ftp-import-form", "ftp-import-source", "ftp-import-name", "ftp-import-status",
+    "ftp-compare-tools", "ftp-compare-source", "ftp-compare-revision", "ftp-compare-status",
     "entry-form", "edit-entry", "entry-name", "cancel-entry", "entry-operation",
     "entry-operation-field", "entry-name-field", "entry-apply", "review-state", "review-summary",
     "channel-value", "channel-value-field", "channel-value-label", "channel-value-help",
@@ -159,6 +162,7 @@
   let importBusy = false;
   let ftpSource = null;
   let ftpSourceLoading = false;
+  let ftpComparison = null;
   let draft = null;
   let entryNode = null;
   let savedChannelSettings = null;
@@ -643,6 +647,7 @@
     selectionGeneration += 1;
     pendingSelection = null;
     selectedProfileId = null;
+    historySelection = null;
     text(selectedName, "No saved profile selected");
     text(selectedRevision, "Revision —");
     Object.values(metrics).forEach((element) => text(element, "—"));
@@ -788,6 +793,9 @@
 
   function selectProfile(profile, savedRevision = null) {
     selectedProfileId = profile.profile_id;
+    historySelection = savedRevision === null ? null : {
+      profileId: profile.profile_id, revision: savedRevision,
+    };
     selectionGeneration += 1;
     pendingSelection = {profile, generation: selectionGeneration, savedRevision};
     renderSelection(profile, savedRevision);
@@ -828,7 +836,9 @@
     const profile = visibleProfiles[index];
     if (refreshPreview || profile.profile_id !== selectedProfileId) {
       text(sourceState, "Select a saved server-side profile to open its exact read-only preview.");
-      selectProfile(profile);
+      const savedRevision = historySelection?.profileId === profile.profile_id
+        && historySelection.revision < profile.revision ? historySelection.revision : null;
+      selectProfile(profile, savedRevision);
     }
   }
 
@@ -941,6 +951,25 @@
     }));
   }
 
+  function canCompareFtpRevision() {
+    return ftpSource !== null && activeProfile !== null
+      && ["sds200", "shared"].includes(activeProfile.compatibility)
+      && draft === null && !draftBusy && !profilesLoading;
+  }
+
+  function syncFtpComparison() {
+    const available = canCompareFtpRevision();
+    if (ftpComparison !== null && (!available || ftpComparison.profile !== activeProfile
+        || ftpComparison.source !== ftpSource)) {
+      ftpComparison.controller.abort();
+      ftpComparison = null;
+      text(edit["ftp-compare-status"], "");
+    }
+    edit["ftp-compare-tools"].hidden = !available;
+    edit["ftp-compare-revision"].disabled = !available || importBusy || Boolean(ftpComparison?.pending);
+    text(edit["ftp-compare-source"], available ? `Configured source: ${ftpSource}` : "");
+  }
+
   function syncDraftControls() {
     if (edit === null) return;
     const hasDraft = draft !== null;
@@ -960,9 +989,11 @@
     for (const element of edit["import-form"].elements) {
       element.disabled = locked || importBusy || profilesLoading;
     }
+    syncFtpComparison();
     edit["ftp-import-tools"].hidden = hasDraft || ftpSource === null;
     for (const element of edit["ftp-import-form"].elements) {
-      element.disabled = locked || importBusy || profilesLoading || ftpSourceLoading || ftpSource === null;
+      element.disabled = locked || importBusy || profilesLoading || ftpSourceLoading
+        || ftpSource === null || Boolean(ftpComparison?.pending);
     }
     edit["undo-draft"].hidden = !draft?.undo_count;
     edit["undo-draft"].disabled = draftBusy || draftUncertain;
@@ -1207,7 +1238,8 @@
 
   async function importFtpProfile(event) {
     event.preventDefault();
-    if (ftpSource === null || ftpSourceLoading || importBusy || profilesLoading || draft !== null || draftBusy) return;
+    if (ftpSource === null || ftpSourceLoading || importBusy || profilesLoading
+        || draft !== null || draftBusy || ftpComparison?.pending) return;
     const label = edit["ftp-import-source"].value;
     const name = edit["ftp-import-name"].value.trim();
     const message = edit["ftp-import-status"];
@@ -1261,6 +1293,69 @@
     } finally {
       importBusy = false;
       syncDraftControls();
+    }
+  }
+
+  async function compareFtpRevision() {
+    if (!canCompareFtpRevision() || importBusy || ftpComparison?.pending) return;
+    const comparison = {
+      profile: activeProfile, source: ftpSource, controller: new AbortController(), pending: true,
+    };
+    ftpComparison = comparison;
+    const {profile, source, controller} = comparison;
+    const message = edit["ftp-compare-status"];
+    syncDraftControls();
+    text(message, `Reading Favorites from ${source}…`);
+    try {
+      const response = await fetch(FTP_COMPARE_ENDPOINT, {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "error",
+        signal: controller.signal,
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "X-SDSCTL-Favorites-Preview": "1",
+        },
+        body: JSON.stringify({
+          source_label: source, profile_id: profile.profile_id, profile_revision: profile.revision,
+        }),
+      });
+      if (ftpComparison !== comparison) return;
+      if (!response.ok) {
+        const failures = {
+          401: "Sign in as an operator to compare Favorites.",
+          403: "Sign in as an operator to compare Favorites.",
+          404: "The saved revision or configured SDS200 is unavailable.",
+          422: "The comparison needs a complete saved revision and scanner copy.",
+          502: "Could not read Favorites from the configured SDS200.",
+          503: "The Favorites reader is temporarily unavailable.",
+          504: "Reading Favorites from the SDS200 timed out.",
+        };
+        text(message, failures[response.status] || "Could not complete the comparison. Try again.");
+        return;
+      }
+      const result = await response.json();
+      if (ftpComparison !== comparison) return;
+      if (!result || typeof result !== "object" || result.source_label !== source
+          || result.profile_id !== profile.profile_id || result.profile_revision !== profile.revision
+          || typeof result.exact_match !== "boolean" || typeof result.catalog_changed !== "boolean"
+          || ![result.added_files, result.changed_files, result.scanner_only_files]
+            .every(nonnegativeInteger)) {
+        throw new Error("Invalid Favorites comparison");
+      }
+      const revision = `Revision ${profile.revision}`;
+      text(message, result.exact_match
+        ? `${revision} exactly matches ${source}.`
+        : `${revision} differs from ${source}. Catalog: ${result.catalog_changed ? "changed" : "matches"}. `
+          + `Saved-only files: ${result.added_files}. Changed files: ${result.changed_files}. `
+          + `Scanner-only files: ${result.scanner_only_files}.`);
+    } catch {
+      if (ftpComparison === comparison) text(message, "Could not complete the comparison. Try again.");
+    } finally {
+      comparison.pending = false;
+      if (ftpComparison === comparison) syncDraftControls();
     }
   }
 
@@ -1328,6 +1423,7 @@
     }
     edit["import-form"].addEventListener("submit", importProfile);
     edit["ftp-import-form"].addEventListener("submit", importFtpProfile);
+    edit["ftp-compare-revision"].addEventListener("click", () => void compareFtpRevision());
     edit["export-revision"].addEventListener("click", () => void downloadRevision());
     const listen = (id, action, focusAfter) =>
       edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
@@ -1462,6 +1558,7 @@
   });
   historyCurrent?.addEventListener("click", () => {
     if (draft !== null || draftBusy || profilesLoading || importBusy) return;
+    historySelection = null;
     void loadProfiles();
   });
   hierarchySearch?.addEventListener("input", filterHierarchy);

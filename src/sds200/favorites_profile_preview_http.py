@@ -68,6 +68,7 @@ _EXPORT_PATH = "/api/v1/favorites/profile-exports"
 _IMPORT_PATH = "/api/v1/favorites/profile-imports"
 _FTP_SOURCES_PATH = "/api/v1/favorites/ftp-import-sources"
 _FTP_IMPORT_PATH = "/api/v1/favorites/ftp-profile-imports"
+_FTP_COMPARE_PATH = "/api/v1/favorites/ftp-profile-comparisons"
 
 _CSRF_HEADER = "x-sdsctl-favorites-preview"
 _MAX_BODY_BYTES = 1024
@@ -244,6 +245,28 @@ def _archive_saved_revision(saved: FavoritesProfileRevision) -> tuple[str, bytes
     return filename, output.getvalue()
 
 
+def _compare_snapshot_files(
+    scanner: FavoritesStorageSnapshot,
+    saved: FavoritesStorageSnapshot,
+) -> dict[str, object]:
+    scanner_files = {document.filename: document.content for document in scanner.documents}
+    saved_files = {document.filename: document.content for document in saved.documents}
+    catalog_changed = scanner.catalog_bytes != saved.catalog_bytes
+    added = len(saved_files.keys() - scanner_files.keys())
+    changed = sum(
+        scanner_files[name] != saved_files[name]
+        for name in scanner_files.keys() & saved_files.keys()
+    )
+    scanner_only = len(scanner_files.keys() - saved_files.keys())
+    return {
+        "exact_match": not (catalog_changed or added or changed or scanner_only),
+        "catalog_changed": catalog_changed,
+        "added_files": added,
+        "changed_files": changed,
+        "scanner_only_files": scanner_only,
+    }
+
+
 class FavoritesProfilePreviewHTTP:
     """Own bounded read-only preview routes and their process-local lifetime."""
 
@@ -301,6 +324,7 @@ class FavoritesProfilePreviewHTTP:
             self._attach_transfers(app)
         if self._ftp_source is not None and self._operator_session_active is not None:
             self._attach_ftp_import(app, self._ftp_source, self._operator_session_active)
+            self._attach_ftp_comparison(app, self._ftp_source, self._operator_session_active)
 
         @app.post(FAVORITES_PROFILE_PREVIEW_PATH, include_in_schema=False)
         async def open_preview(request: Request) -> JSONResponse:
@@ -577,6 +601,70 @@ class FavoritesProfilePreviewHTTP:
             finally:
                 abandoned.set()
             return _response(present_favorites_profile_summary(summary), status_code=201)
+
+    def _attach_ftp_comparison(
+        self,
+        app: FastAPI,
+        source: FavoritesFtpProfileSource,
+        operator_session_active: Callable[[bytes], bool],
+    ) -> None:
+        @app.post(_FTP_COMPARE_PATH, include_in_schema=False)
+        async def compare_ftp_profile(request: Request) -> JSONResponse:
+            _require_no_query(request)
+            if not favorites_profile_editing_available(request):
+                raise _error(
+                    403, "Favorites comparisons require an individual LAN operator session.",
+                )
+            _require_same_origin_creation(request)
+            payload = await _read_object(
+                request, {"source_label", "profile_id", "profile_revision"},
+            )
+            if payload["source_label"] != source.label:
+                raise _error(404, "The Favorites FTP source is unavailable.")
+            profile_id, revision = payload["profile_id"], payload["profile_revision"]
+            if not isinstance(profile_id, str) or type(revision) is not int or revision <= 0:
+                raise _error(422, "Favorites profile request is invalid.")
+            owner = _owner_secret(request)
+
+            def require_active_operator() -> None:
+                if self._shutdown.is_set() or not operator_session_active(owner):
+                    raise _error(403, "Favorites FTP comparison authorization expired.")
+
+            def load_saved_snapshot() -> FavoritesStorageSnapshot:
+                saved = self._store.get_profile(profile_id, revision=revision)
+                if saved.summary.compatibility is FavoritesProfileCompatibility.SDS100:
+                    raise _error(422, "Choose an SDS200 or Shared Favorites revision.")
+                validate_favorites_import_snapshot(saved.snapshot)
+                return saved.snapshot
+
+            require_active_operator()
+            try:
+                saved_snapshot = await self._run(load_saved_snapshot)
+            except FavoritesProfileNotFoundError:
+                raise _error(404, "Saved Favorites revision is unavailable.") from None
+            except FavoritesProfileStoreError:
+                raise _error(503, "Favorites profile store is unavailable.") from None
+            except ValueError:
+                raise _error(422, "The saved revision does not contain a complete copy.") from None
+
+            require_active_operator()
+            try:
+                scanner_snapshot = await self._read_ftp(source)
+            except FavoritesFtpStorageError:
+                raise _error(502, "The Favorites FTP source could not be read.") from None
+            except ValueError:
+                raise _error(
+                    422, "The Favorites FTP source does not contain a complete copy.",
+                ) from None
+            if await request.is_disconnected():
+                raise _error(499, "Favorites FTP comparison was canceled.")
+            require_active_operator()
+            return _response({
+                "source_label": source.label,
+                "profile_id": profile_id,
+                "profile_revision": revision,
+                **_compare_snapshot_files(scanner_snapshot, saved_snapshot),
+            })
 
     async def _run_draft(self, operation: Callable[[], dict[str, object]]) -> JSONResponse:
         def execute() -> dict[str, object]:
