@@ -14151,8 +14151,10 @@ def test_usb_public_executor_noop_creates_no_host_operation(
     )
 
 
+@pytest.mark.parametrize("review_first", [False, True], ids=["unbound", "reviewed"])
 def test_usb_public_executor_completes_verified_changed_plan(
     tmp_path: Path,
+    review_first: bool,
 ) -> None:
     (
         mountinfo,
@@ -14175,6 +14177,15 @@ def test_usb_public_executor_completes_verified_changed_plan(
         baseline,
         intended,
     )
+    unmanaged = favorites_directory / "scanner-note.txt"
+    unmanaged.write_bytes(b"Keep this unmanaged file.\n")
+    expected_preflight = (
+        preflight_favorites_usb_write(
+            plan, mount_directory, mountinfo, sys_dev_block_directory=dev_block
+        )
+        if review_first
+        else None
+    )
 
     result = write_usb.execute_favorites_usb_write(
         plan,
@@ -14182,6 +14193,7 @@ def test_usb_public_executor_completes_verified_changed_plan(
         mountinfo,
         sys_dev_block_directory=dev_block,
         host_state_directory=host_root,
+        expected_preflight=expected_preflight,
     )
 
     assert result.status is (
@@ -14203,6 +14215,87 @@ def test_usb_public_executor_completes_verified_changed_plan(
         )
         == intended
     )
+    assert unmanaged.read_bytes() == b"Keep this unmanaged file.\n"
+
+
+@pytest.mark.parametrize("change", ["device", "unmanaged", "plan"])
+def test_usb_public_executor_refuses_changed_review_before_host_operation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+) -> None:
+    mountinfo, dev_block, mount_directory, favorites_directory = _usb_write_fixture(tmp_path)
+    host_root = tmp_path / "host-state" / "favorites-usb-writes"
+    baseline = _snapshot()
+    plan = plan_favorites_write(baseline, _snapshot(_CHANGED_CATALOG))
+    unmanaged = favorites_directory / "scanner-note.txt"
+    unmanaged.write_bytes(b"Reviewed unmanaged bytes.\n")
+    reviewed = preflight_favorites_usb_write(
+        plan, mount_directory, mountinfo, sys_dev_block_directory=dev_block
+    )
+
+    if change == "device":
+        # Present a second qualified synthetic USB device at the same path.
+        # The mounted directory fixture and all its bytes stay the same.
+        mount = reviewed.qualification.mount
+        _write_mountinfo(
+            mountinfo,
+            mount_id=mount.mount_id + 1,
+            mount_directory=mount_directory,
+            device_major=mount.device_major,
+            device_minor=mount.device_minor,
+        )
+        block_link = dev_block / f"{mount.device_major}:{mount.device_minor}"
+        usb_ancestor = block_link.resolve().parents[2].with_name("9-2")
+        partition = usb_ancestor / "block" / "sdy" / "sdy1"
+        partition.mkdir(parents=True)
+        _symlink_or_skip(usb_ancestor / "subsystem", dev_block.parents[1] / "bus" / "usb")
+        block_link.unlink()
+        _symlink_or_skip(block_link, partition)
+    elif change == "unmanaged":
+        unmanaged.write_bytes(b"Changed unmanaged bytes.\n")
+    else:
+        plan = plan_favorites_write(baseline, baseline)
+
+    fresh = preflight_favorites_usb_write(
+        plan, mount_directory, mountinfo, sys_dev_block_directory=dev_block
+    )
+    assert fresh.requested_path == reviewed.requested_path
+    assert fresh.observed_snapshot == reviewed.observed_snapshot
+    if change == "device":
+        assert fresh.qualification.mount != reviewed.qualification.mount
+        assert fresh.qualification.block_device != reviewed.qualification.block_device
+        assert fresh.tree_evidence == reviewed.tree_evidence
+        assert fresh.unmanaged_sha256 == reviewed.unmanaged_sha256
+    elif change == "unmanaged":
+        assert fresh.qualification == reviewed.qualification
+        assert fresh.tree_evidence.sha256 != reviewed.tree_evidence.sha256
+        assert fresh.unmanaged_sha256 != reviewed.unmanaged_sha256
+    else:
+        assert fresh.is_noop
+        assert fresh.qualification == reviewed.qualification
+        assert fresh.tree_evidence == reviewed.tree_evidence
+        assert fresh.unmanaged_sha256 == reviewed.unmanaged_sha256
+
+    def unexpected_workflow(*args: object) -> None:
+        pytest.fail("A changed review reached the durable USB write workflow")
+
+    monkeypatch.setattr(write_usb, "_execute_usb_write_workflow", unexpected_workflow)
+    with pytest.raises(
+        FavoritesUsbWritePreflightError, match="does not match the reviewed"
+    ) as raised:
+        write_usb.execute_favorites_usb_write(
+            plan,
+            mount_directory,
+            mountinfo,
+            sys_dev_block_directory=dev_block,
+            host_state_directory=host_root,
+            expected_preflight=reviewed,
+        )
+
+    assert raised.value.reason is FavoritesUsbWritePreflightReason.TARGET_STALE
+    assert not host_root.parent.exists()
+    assert favorites_tree_evidence(favorites_directory) == fresh.tree_evidence
 
 
 def test_usb_public_executor_surfaces_durable_failure_report(
