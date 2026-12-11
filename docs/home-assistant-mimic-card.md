@@ -87,6 +87,9 @@ line counts stay fixed; long text is clipped within its own region rather than
 pushing neighboring fields down. A wider/full-width card is preferable when
 many small option fields need to be readable.
 
+The heading and connection-status accents follow the active Home Assistant
+theme. The scanner panel uses its display profile and the reported LED color.
+
 ## Live data, colors and connection health
 
 The card reuses the WebUI's exact canonical geometry, strict frame decoder,
