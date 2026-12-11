@@ -19,6 +19,7 @@ from sds200 import (
     select_favorites_record_target,
 )
 from sds200.favorites_editing import (
+    favorites_channel_alert_color,
     favorites_channel_alert_tone,
     favorites_channel_alert_volume,
     favorites_channel_attenuation,
@@ -27,6 +28,7 @@ from sds200.favorites_editing import (
     favorites_channel_modulation,
     favorites_channel_priority,
     favorites_channel_volume_offset,
+    replace_favorites_channel_alert_color,
     replace_favorites_channel_alert_tone,
     replace_favorites_channel_alert_volume,
     replace_favorites_channel_attenuation,
@@ -946,6 +948,54 @@ def test_alert_volume_ignores_unproven_conventional_rows(old: bytes, new: bytes)
     assert favorites_channel_alert_volume(target.record) is None
     with pytest.raises(FavoritesRecordEditError, match="supported alert volume"):
         replace_favorites_channel_alert_volume(original, target, "15")
+    assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize("pattern", (b"On", b"Slow Blink", b"Fast Blink"))
+@pytest.mark.parametrize("after", ("Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"))
+def test_alert_color_updates_only_its_field(pattern: bytes, after: str) -> None:
+    before = "Blue" if after == "Cyan" else "Cyan"
+    stock_light = b"\tOff\tAuto\tOff\tOn\t"
+    prefix = b"\t8\t7\t"
+    tail = b"\t" + pattern + b"\t"
+    hpd = _HPD.replace(stock_light, prefix + before.encode("ascii") + tail, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert favorites_channel_alert_color(target.record) == before
+
+    intended, old_color, new_color = replace_favorites_channel_alert_color(original, target, after)
+
+    assert (old_color, new_color) == (before, after)
+    assert intended.catalog_bytes == original.catalog_bytes
+    assert intended.documents[0].content == _HPD.replace(
+        stock_light, prefix + after.encode("ascii") + tail, 1,
+    )
+    assert original.documents[0].content == hpd
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_alert_color(intended, target, after)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    (
+        (b"\tCyan\t", b"\tOff\t"),
+        (b"\tCyan\t", b"\tcYAn\t"),
+        (b"\tCyan\t", b"\t\t"),
+        (b"\tFast Blink\t", b"\tFuture\t"),
+        (b"\tFast Blink\t", b"\t"),
+        (b"\tFast Blink\t", b"\tFast Blink\tFuture\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\tC-FreqId=1\t\t"),
+        (b"C-Freq\t\t\t", b"C-Freq\t\tC-GroupId=1\t"),
+    ),
+)
+def test_alert_color_preserves_unqualified_rows(old: bytes, new: bytes) -> None:
+    hpd = _HPD.replace(b"\tOff\tAuto\tOff\tOn\t", b"\tOff\tAuto\tCyan\tFast Blink\t", 1)
+    hpd = hpd.replace(old, new, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert favorites_channel_alert_color(target.record) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported alert color"):
+        replace_favorites_channel_alert_color(original, target, "Red")
     assert original.documents[0].content == hpd
 
 

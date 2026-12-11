@@ -209,8 +209,11 @@ previews through its shared admission context.
    fields, a supported frequency and a documented saved modulation. Volume
    offset editing applies to that same row shape with a documented saved
    offset. Alert tone and alert volume edits apply to that row shape when
-   both saved alert settings use documented values. These edits create a
-   saved profile revision after review.
+   both saved alert settings use documented values. If that row already has
+   a named alert color and a documented pattern, **Change alert color** offers
+   the other named colors and keeps the saved pattern. Rows with the color
+   set to **Off** keep their existing value. These edits create a saved
+   profile revision after review.
    Open **Saved channel settings** in the draft entry form to see the saved
    Service type ID, alert color, and alert pattern on supported conventional
    channels and talkgroups. The read-only view shows the values as stored.

@@ -80,6 +80,10 @@ def present_favorites_web_node(node: FavoritesWebNode) -> dict[str, object]:
             if node.channel_alert_volume is not None else {}
         ),
         **(
+            {"channel_alert_color": node.channel_alert_color}
+            if node.channel_alert_color is not None else {}
+        ),
+        **(
             {"channel_saved_settings": dict(node.channel_saved_settings)}
             if node.channel_saved_settings else {}
         ),
