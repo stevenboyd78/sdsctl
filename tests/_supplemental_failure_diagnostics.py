@@ -16,14 +16,16 @@ CHILD_NOTE = re.compile(
 )
 
 
-def failure_locations(error):
+def failure_locations(error, *, report_engine_deadline=False):
     """Bounded exception chain, restricted to this checkout's private scripts.
 
-    Do not call str/repr on errors, inspect locals, read source lines, or print
-    absolute paths. Production exceptions remain sanitized and unchanged.
+    Do not call str/repr on errors, read source lines, or print absolute paths.
+    The opt-in deadline fixture reports a fixed label from the Engine
+    guard's numeric remaining-time local. Production exceptions are unchanged.
     Cycles and long chains cannot turn failure reporting into unbounded work.
     """
     seen, rows = set(), []
+    deadline_note = None
     for index in range(8):
         if not isinstance(error, BaseException) or id(error) in seen:
             break
@@ -35,6 +37,18 @@ def failure_locations(error):
             path = Path(trace.tb_frame.f_code.co_filename)
             if path.parent == SCRIPTS and NAME.fullmatch(path.name):
                 rows.append(f"cause {index + 1}: scripts/{path.name}:{trace.tb_lineno}")
+                if (
+                    report_engine_deadline
+                    and deadline_note is None
+                    and path.name == "supplemental_recording_engine.py"
+                    and trace.tb_frame.f_code.co_name == "_deadline"
+                ):
+                    remaining = trace.tb_frame.f_locals.get("remaining")
+                    if type(remaining) in (int, float):
+                        if remaining <= 0:
+                            deadline_note = "Engine deadline guard: expired"
+                        elif remaining > 780:
+                            deadline_note = "Engine deadline guard: exceeds remaining-time limit"
             trace = trace.tb_next
         # A prior test-only observer may have saved source locations before a
         # second production sanitation boundary discarded that inner traceback.
@@ -61,6 +75,8 @@ def failure_locations(error):
                     break
         rows.extend(retained[:64])
         error = error.__cause__ if error.__cause__ is not None else error.__context__
+    if deadline_note is not None:
+        rows.append(deadline_note)
     return "\n".join(rows)
 
 

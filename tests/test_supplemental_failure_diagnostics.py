@@ -66,6 +66,31 @@ def test_cycle_ends_without_repeating_the_original_exception():
     assert len(diagnostics.failure_locations(first).splitlines()) == 1
 
 
+@pytest.mark.parametrize(
+    ("remaining", "label"),
+    [
+        (0, "Engine deadline guard: expired"),
+        (781, "Engine deadline guard: exceeds remaining-time limit"),
+        (1, None),
+        ("PRIVATE-REMAINING", None),
+    ],
+)
+def test_engine_deadline_report_is_opt_in_and_emits_only_fixed_labels(remaining, label):
+    code = "def _deadline(remaining):\n    raise ValueError('PRIVATE-EXCEPTION')\n"
+    namespace = {}
+    exec(
+        compile(code, str(diagnostics.SCRIPTS / "supplemental_recording_engine.py"), "exec"),
+        namespace,
+    )
+    with pytest.raises(ValueError) as error:
+        namespace["_deadline"](remaining)
+
+    location = "cause 1: scripts/supplemental_recording_engine.py:2"
+    assert diagnostics.failure_locations(error.value) == location
+    expected = f"{location}\n{label}" if label else location
+    assert diagnostics.failure_locations(error.value, report_engine_deadline=True) == expected
+
+
 def test_long_chain_has_fixed_limit_and_follows_explicit_cause():
     errors = [
         captured(diagnostics.SCRIPTS / "supplemental_recording_fixture.py") for _ in range(20)
@@ -127,9 +152,10 @@ def test_report_hook_is_restricted_to_failing_supplemental_tests(fault):
     )
     report = SimpleNamespace(failed=fault != "success", sections=[])
     item = SimpleNamespace(
+        nodeid="tests/test_supplemental_fixture.py::test_fixture",
         path=diagnostics.SCRIPTS.parent
         / "tests"
-        / ("test_other.py" if fault == "other_test" else "test_supplemental_fixture.py")
+        / ("test_other.py" if fault == "other_test" else "test_supplemental_fixture.py"),
     )
     call = SimpleNamespace(excinfo=None if fault == "no_error" else SimpleNamespace(value=error))
     hook = conftest.pytest_runtest_makereport(item, call)
