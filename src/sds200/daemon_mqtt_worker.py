@@ -18,6 +18,7 @@ from .daemon_api import (
     DaemonApiRequest,
     DaemonApiResponse,
 )
+from .daemon_event_stream import DaemonEventStream
 from .daemon_events import (
     DaemonEvent,
     DaemonEventKind,
@@ -26,11 +27,13 @@ from .daemon_events import (
 )
 from .daemon_mqtt import DaemonMqttConfiguration
 from .daemon_mqtt_home_assistant import (
+    HOME_ASSISTANT_CONFIGURED_AUDIO_OUTPUTS_TOPIC_SUFFIX,
     DaemonMqttHomeAssistantDiscovery,
     build_home_assistant_control_request,
     build_home_assistant_device_discovery,
     home_assistant_control_topics,
 )
+from .radio import _PsiActivityObservation
 
 logger = logging.getLogger(__name__)
 
@@ -197,6 +200,21 @@ class _MqttPublication:
     event: bool = False
 
 
+@dataclass(slots=True)
+class _ScannerInfoState:
+    stream: DaemonEventStream
+    activity: _PsiActivityObservation
+    fields: dict[str, object] | None = None
+    published_payload: bytes | None = None
+
+    def refresh_activity(self) -> bool:
+        latest = self.stream._wait_for_psi_activity_change(self.activity.revision, timeout=0)
+        if latest is None:
+            return False
+        self.activity = latest
+        return True
+
+
 def _utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -280,6 +298,7 @@ class DaemonMqttWorker:
         broker_factory: DaemonMqttBrokerFactory,
         *,
         control_api: _DaemonControlApiLike | None = None,
+        configured_audio_outputs: Callable[[], int | None] | None = None,
         environ: Mapping[str, str] | None = None,
         event_poll_interval: float = DAEMON_MQTT_DEFAULT_EVENT_POLL_INTERVAL,
         stop_timeout: float = DAEMON_MQTT_DEFAULT_STOP_TIMEOUT,
@@ -317,12 +336,15 @@ class DaemonMqttWorker:
                 "Daemon MQTT commands and Home Assistant controls "
                 "require a daemon control API."
             )
+        if configured_audio_outputs is not None and not callable(configured_audio_outputs):
+            raise TypeError("Configured audio outputs require a count reader.")
 
         initial_at = _require_aware_datetime(now())
         self.config = config
         self.event_stream = event_stream
         self.broker_factory = broker_factory
         self.control_api = control_api
+        self._configured_audio_outputs = configured_audio_outputs
         self._environ = None if environ is None else dict(environ)
         self.event_poll_interval = validated_event_poll_interval
         self.stop_timeout = validated_stop_timeout
@@ -491,9 +513,12 @@ class DaemonMqttWorker:
                             observed_at=observed_at,
                         )
 
+                    configured_output_count = self._refresh_configured_audio_outputs(
+                        connection, previous_count=None, initialize=True,
+                    )
                     self._publish_availability(connection, online=True)
                     availability_online = True
-                    self._consume_connected(connection)
+                    self._consume_connected(connection, configured_output_count)
                     with self._condition:
                         stopping = self._stopping
                     if stopping:
@@ -554,13 +579,23 @@ class DaemonMqttWorker:
                 self._set_state_locked("stopped")
                 self._condition.notify_all()
 
+    def _subscribe_for_mqtt(
+        self,
+    ) -> tuple[DaemonEventSubscription, _ScannerInfoState | None]:
+        stream = self.event_stream
+        if not isinstance(stream, DaemonEventStream):
+            return stream.subscribe(), None
+        subscription, activity = stream._subscribe_with_psi_activity()
+        return subscription, None if activity is None else _ScannerInfoState(stream, activity)
+
     def _consume_connected(
         self,
         connection: DaemonMqttBrokerConnection,
+        configured_output_count: int | None,
     ) -> None:
         self._home_assistant_scanner_connected = False
         self._home_assistant_radio_state = None
-        subscription = self.event_stream.subscribe()
+        subscription, scanner_info = self._subscribe_for_mqtt()
         with self._condition:
             if self._stopping:
                 subscription.close()
@@ -577,6 +612,9 @@ class DaemonMqttWorker:
                     return
 
             connection.check()
+            configured_output_count = self._refresh_configured_audio_outputs(
+                connection, previous_count=configured_output_count,
+            )
             if commands_subscribed or home_assistant_subscribed:
                 message = connection.receive(timeout=0.0)
                 if message is not None:
@@ -591,17 +629,25 @@ class DaemonMqttWorker:
                     timeout=self.event_poll_interval
                 )
             except queue.Empty:
-                continue
+                event = None
             except DaemonEventSubscriptionClosed:
                 with self._condition:
                     if self._stopping:
                         return
                 raise
 
+            with self._condition:
+                if self._stopping:
+                    return
+            if event is None:
+                if scanner_info is not None and scanner_info.refresh_activity():
+                    self._publish_scanner_info(connection, scanner_info)
+                continue
+
             if event.kind == DaemonEventKind.SNAPSHOT:
                 expected_sequence = event.sequence + 1
                 self._update_home_assistant_control_context(event)
-                self._publish_event(connection, event)
+                self._publish_event(connection, event, scanner_info=scanner_info)
                 discovery = build_home_assistant_device_discovery(
                     self.config,
                     event.payload,
@@ -641,7 +687,7 @@ class DaemonMqttWorker:
                     self._resynchronizations += 1
                     if self._active_subscription is subscription:
                         self._active_subscription = None
-                subscription = self.event_stream.subscribe()
+                subscription, scanner_info = self._subscribe_for_mqtt()
                 with self._condition:
                     if self._stopping:
                         subscription.close()
@@ -652,7 +698,10 @@ class DaemonMqttWorker:
 
             expected_sequence = event.sequence + 1
             self._update_home_assistant_control_context(event)
-            self._publish_event(connection, event)
+            activity_changed = scanner_info is not None and scanner_info.refresh_activity()
+            self._publish_event(connection, event, scanner_info=scanner_info)
+            if activity_changed and scanner_info is not None:
+                self._publish_scanner_info(connection, scanner_info)
 
     def _handle_inbound_message(
         self,
@@ -942,10 +991,16 @@ class DaemonMqttWorker:
             self._publications += 1
             self._last_published_at = observed_at
 
+    @property
+    def _scanner_info_topic(self) -> str:
+        return f"{self.config.topic_prefix}/state/scanner/info"
+
     def _publish_event(
         self,
         connection: DaemonMqttBrokerConnection,
         event: DaemonEvent,
+        *,
+        scanner_info: _ScannerInfoState | None,
     ) -> None:
         if event.kind == DaemonEventKind.PSI_STATE:
             with self._condition:
@@ -953,20 +1008,76 @@ class DaemonMqttWorker:
             return
 
         for publication in self._publications_for_event(event):
-            connection.publish(
-                publication.topic,
-                publication.payload,
-                qos=self.config.qos,
-                retain=publication.retain,
+            if scanner_info is not None and publication.topic == self._scanner_info_topic:
+                # Keep metadata from ordered snapshots and the PSI value from
+                # the private revision, even for an older lifecycle snapshot.
+                scanner_info.fields = json.loads(publication.payload)
+                self._publish_scanner_info(connection, scanner_info)
+            else:
+                self._publish_publication(connection, publication)
+
+    def _publish_scanner_info(
+        self, connection: DaemonMqttBrokerConnection, state: _ScannerInfoState,
+    ) -> None:
+        if state.fields is None:
+            return
+        fields = dict(state.fields)
+        if "psi_active" in fields:
+            fields["psi_active"] = state.activity.active
+        payload = _json_payload(fields)
+        if payload == state.published_payload:
+            return
+        self._publish_publication(
+            connection, _MqttPublication(self._scanner_info_topic, payload, self.config.retain),
+        )
+        state.published_payload = payload
+
+    def _refresh_configured_audio_outputs(
+        self,
+        connection: DaemonMqttBrokerConnection,
+        *,
+        previous_count: int | None,
+        initialize: bool = False,
+    ) -> int | None:
+        if not self.config.home_assistant.enabled:
+            return None
+
+        reader = self._configured_audio_outputs
+        count = reader() if reader is not None else None
+        if type(count) is not int or count < 0:
+            count = None
+        if initialize or count != previous_count:
+            topic = (
+                f"{self.config.topic_prefix}/"
+                f"{HOME_ASSISTANT_CONFIGURED_AUDIO_OUTPUTS_TOPIC_SUFFIX}"
             )
-            observed_at = _require_aware_datetime(self._now())
-            with self._condition:
-                self._publications += 1
-                if publication.retain:
-                    self._retained_publications += 1
-                if publication.event:
-                    self._event_publications += 1
-                self._last_published_at = observed_at
+            if initialize and not self.config.retain:
+                # Clear any count retained by a previous configuration.
+                self._publish_publication(connection, _MqttPublication(topic, b"", True))
+            self._publish_publication(
+                connection, _MqttPublication(
+                    topic, _json_payload({"count": count}), self.config.retain,
+                ),
+            )
+        return count
+
+    def _publish_publication(
+        self, connection: DaemonMqttBrokerConnection, publication: _MqttPublication,
+    ) -> None:
+        connection.publish(
+            publication.topic,
+            publication.payload,
+            qos=self.config.qos,
+            retain=publication.retain,
+        )
+        observed_at = _require_aware_datetime(self._now())
+        with self._condition:
+            self._publications += 1
+            if publication.retain:
+                self._retained_publications += 1
+            if publication.event:
+                self._event_publications += 1
+            self._last_published_at = observed_at
 
     def _publications_for_event(
         self,
@@ -1119,7 +1230,7 @@ class DaemonMqttWorker:
         if scanner_info:
             output.append(
                 _MqttPublication(
-                    f"{prefix}/state/scanner/info",
+                    self._scanner_info_topic,
                     _json_payload(scanner_info),
                     retain,
                 )

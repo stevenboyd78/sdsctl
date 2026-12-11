@@ -282,7 +282,7 @@ def test_real_worker_trigger_and_native_udp_lifecycle(
 
     def main(_args):
         with scanner:
-            scanner._psi_active = True
+            scanner._confirm_psi_activity(scanner._reset_psi_activity(500))
             template = runtime_for(scanner)
             runtime = cli.DaemonRuntime(scanner, template.audio, template.router)
             runtime._scanner_model, runtime._scanner_firmware = "SDS200", FIRMWARE

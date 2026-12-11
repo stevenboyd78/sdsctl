@@ -6,8 +6,9 @@ import queue
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -19,12 +20,21 @@ from sds200 import (
     DaemonApiResponse,
     DaemonEventKind,
     DaemonEventPublisher,
+    DaemonEventStream,
     DaemonMqttConfiguration,
     DaemonMqttHomeAssistantConfiguration,
     DaemonMqttWorker,
     ReconnectPolicy,
 )
+from sds200.audio import AudioStream
+from sds200.audio_sinks import AudioFanoutSession, PcmSinkRouter
 from sds200.daemon_mqtt_worker import DaemonMqttBrokerMessage
+from sds200.daemon_runtime import DaemonRuntime
+from sds200.radio import SDSScanner
+from sds200.state import RadioState, snapshot_from_scanner_info
+from sds200.xml_protocol import ScannerInfoParser
+
+from .fakes import FakeAudioTransport, FakeTransport
 
 SNAPSHOT: dict[str, object] = {
     "state": "running",
@@ -235,6 +245,7 @@ def make_worker(
     *,
     config: DaemonMqttConfiguration | None = None,
     control_api: FakeControlApi | None = None,
+    configured_audio_outputs: Callable[[], int | None] | None = None,
     environ: Mapping[str, str] | None = None,
     max_command_bytes: int | None = None,
     command_cache_capacity: int | None = None,
@@ -252,6 +263,7 @@ def make_worker(
         stream,
         factory,
         control_api=control_api,
+        configured_audio_outputs=configured_audio_outputs,
         environ=environ,
         event_poll_interval=0.01,
         stop_timeout=1.0,
@@ -652,6 +664,9 @@ def test_availability_remains_retained_when_state_retention_is_disabled() -> Non
     worker = make_worker(
         stream,
         lambda config, password: connection,
+        configured_audio_outputs=lambda: pytest.fail(
+            "Configured audio outputs belong to the Home Assistant opt-in."
+        ),
         config=DaemonMqttConfiguration(
             host="mqtt.example.test",
             retain=False,
@@ -681,6 +696,98 @@ def test_availability_remains_retained_when_state_retention_is_disabled() -> Non
         True,
     )
     assert worker.snapshot().retained_publications == 2
+
+
+def test_worker_refreshes_configured_audio_outputs_before_online_and_after_commit() -> None:
+    stream = FakeEventStream()
+    first = FakeBrokerConnection()
+    second = FakeBrokerConnection()
+    connections = iter((first, second))
+    disconnect = threading.Event()
+    count: int | None = None
+    topic = "sdsctl/state/configured_audio_outputs"
+    online = Published("sdsctl/availability", b"online", 1, True)
+
+    def check_first() -> None:
+        if disconnect.is_set():
+            raise OSError("synthetic disconnect")
+
+    first.check = check_first  # type: ignore[method-assign]
+    worker = make_worker(
+        stream,
+        lambda config, password: next(connections),
+        configured_audio_outputs=lambda: count,
+        config=DaemonMqttConfiguration(
+            host="mqtt.example.test",
+            home_assistant=DaemonMqttHomeAssistantConfiguration(enabled=True),
+            reconnect_policy=ReconnectPolicy(
+                initial_delay=0.01, multiplier=1.0, max_delay=0.01, max_attempts=2,
+            ),
+        ),
+    )
+    worker.start()
+    try:
+        wait_until(lambda: len(first.publications) >= 2)
+        assert first.publications[:2] == [
+            Published(topic, b'{"count":null}', 1, True),
+            online,
+        ]
+        count = 2
+        active = Published(topic, b'{"count":2}', 1, True)
+        wait_until(lambda: active in first.publications)
+        stream.publish(
+            DaemonEventKind.DESTINATION_HEALTH,
+            {"snapshot": {"subscriber_id": "synthetic-transient", "health": "healthy"}},
+        )
+        wait_until(lambda: any(item.topic == "sdsctl/events" for item in first.publications))
+        assert [item for item in first.publications if item.topic == topic] == [
+            Published(topic, b'{"count":null}', 1, True),
+            active,
+        ]
+        count = 0
+        disconnect.set()
+        wait_until(lambda: len(second.publications) >= 2)
+        assert second.publications[:2] == [
+            Published(topic, b'{"count":0}', 1, True),
+            online,
+        ]
+        count = None
+        wait_until(lambda: Published(topic, b'{"count":null}', 1, True) in second.publications)
+    finally:
+        worker.stop()
+
+
+def test_configured_audio_outputs_clear_previous_retention_in_nonretaining_mode() -> None:
+    connection = FakeBrokerConnection()
+    topic = "sdsctl/state/configured_audio_outputs"
+    worker = make_worker(
+        FakeEventStream(),
+        lambda config, password: connection,
+        configured_audio_outputs=lambda: 1,
+        config=DaemonMqttConfiguration(
+            host="mqtt.example.test",
+            retain=False,
+            home_assistant=DaemonMqttHomeAssistantConfiguration(enabled=True),
+        ),
+    )
+    worker.start()
+    try:
+        wait_until(lambda: len(connection.publications) >= 3)
+        assert connection.publications[:3] == [
+            Published(topic, b"", 1, True),
+            Published(topic, b'{"count":1}', 1, False),
+            Published("sdsctl/availability", b"online", 1, True),
+        ]
+    finally:
+        worker.stop()
+
+    assert connection.publications[-1] == Published(
+        "sdsctl/availability",
+        b"offline",
+        1,
+        True,
+    )
+    assert worker.snapshot().retained_publications == 3
 
 
 def test_worker_publishes_semantic_changes_but_skips_packet_rate_psi() -> None:
@@ -727,6 +834,472 @@ def test_worker_publishes_semantic_changes_but_skips_packet_rate_psi() -> None:
     assert worker.snapshot().event_publications == 1
 
     worker.stop()
+
+
+def test_weather_mode_uses_last_reported_radio_state_and_connection_topics() -> None:
+    fixtures = Path(__file__).parent / "fixtures" / "scanner_info"
+    parser = ScannerInfoParser()
+    weather = asdict(snapshot_from_scanner_info(parser.parse(
+        "PSI", (fixtures / "synthetic-weather.xml").read_text(encoding="utf-8")
+    )))
+    unknown = asdict(snapshot_from_scanner_info(parser.parse(
+        "PSI", (fixtures / "synthetic-unknown.xml").read_text(encoding="utf-8")
+    )))
+    stream = FakeEventStream()
+    stream.snapshot_payload["radio_state"] = weather
+    connection = FakeBrokerConnection()
+    worker = make_worker(stream, lambda config, password: connection)
+    radio_topic = "sdsctl/state/radio"
+    connection_topic = "sdsctl/state/scanner/connection"
+
+    def retained(topic: str) -> list[Published]:
+        return [item for item in connection.publications if item.topic == topic and item.retain]
+
+    worker.start()
+    try:
+        wait_until(lambda: bool(retained(radio_topic)))
+        first_radio = retained(radio_topic)[0]
+        assert decode_json(first_radio)["screen_kind"] == "weather"
+        assert decode_json(first_radio)["weather_mode"] == "Monitor Weather"
+
+        for expected_count, connected in enumerate((False, True), start=2):
+            stream.publish(DaemonEventKind.SCANNER_CONNECTION, {"connected": connected})
+            wait_until(lambda count=expected_count: len(retained(connection_topic)) == count)
+            assert decode_json(retained(connection_topic)[-1])["scanner_connected"] is connected
+            assert retained(radio_topic) == [first_radio]
+
+        stream.publish(DaemonEventKind.RADIO_STATE, {
+            "fields": ["screen_kind", "weather_mode"],
+            "previous": weather,
+            "current": unknown,
+        })
+        wait_until(lambda: len(retained(radio_topic)) == 2)
+        reset = decode_json(retained(radio_topic)[-1])
+        assert reset["screen_kind"] == "unknown"
+        assert reset["weather_mode"] is None
+    finally:
+        worker.stop()
+
+
+def test_close_call_screen_follows_ordered_scanner_reports_and_connection() -> None:
+    fixtures = Path(__file__).parent / "fixtures" / "scanner_info"
+    searching = (fixtures / "synthetic-close-call-searching.xml").read_text(encoding="utf-8")
+    frequency = (fixtures / "synthetic-close-call-hold.xml").read_text(encoding="utf-8")
+    hits = (fixtures / "synthetic-close-call-hits.xml").read_text(encoding="utf-8")
+    scans = (fixtures / "synthetic-scan.xml").read_text(encoding="utf-8")
+    parser = ScannerInfoParser()
+    state = RadioState()
+    state.update(parser.parse("GSI", searching))
+    stream = FakeEventStream()
+    stream.snapshot_payload["radio_state"] = asdict(state.snapshot)
+    connection = FakeBrokerConnection()
+    worker = make_worker(stream, lambda config, password: connection)
+    radio_topic = "sdsctl/state/radio"
+    connection_topic = "sdsctl/state/scanner/connection"
+
+    def retained(topic: str) -> list[Published]:
+        return [item for item in connection.publications if item.topic == topic and item.retain]
+
+    worker.start()
+    try:
+        wait_until(lambda: bool(retained(radio_topic)))
+        first_radio = retained(radio_topic)[0]
+        assert decode_json(first_radio)["mode"] == "Close Call Only"
+        assert decode_json(first_radio)["screen"] == "cc_searching"
+
+        for expected_count, connected in enumerate((False, True), start=2):
+            stream.publish(DaemonEventKind.SCANNER_CONNECTION, {"connected": connected})
+            wait_until(lambda count=expected_count: len(retained(connection_topic)) == count)
+            assert decode_json(retained(connection_topic)[-1])["scanner_connected"] is connected
+            assert retained(radio_topic) == [first_radio]
+
+        reports = (
+            (frequency, "Close Call Only", "close_call"),
+            (frequency.replace('Mode="Close Call Only"', 'Mode="Menu"'), "Menu", "close_call"),
+            (hits, "Close Call", "cchits_with_scan"),
+            (searching.replace(' V_Screen="cc_searching"', ""), "Close Call Only", None),
+            (scans, "Trunk Scan", "trunk_scan"),
+        )
+        for expected_count, (xml, mode, screen) in enumerate(reports, start=2):
+            change = state.update(parser.parse("PSI", xml))
+            assert change is not None
+            stream.publish(DaemonEventKind.RADIO_STATE, {
+                "fields": sorted(change.fields),
+                "previous": asdict(change.previous),
+                "current": asdict(change.current),
+            })
+            wait_until(lambda count=expected_count: len(retained(radio_topic)) == count)
+            payload = decode_json(retained(radio_topic)[-1])
+            assert payload == asdict(change.current)
+            assert payload["mode"] == mode
+            assert payload["screen"] == screen
+    finally:
+        worker.stop()
+
+
+def test_scanner_mute_retains_literal_updates_and_clears_missing_values() -> None:
+    fixtures = Path(__file__).parent / "fixtures" / "scanner_info"
+    scan_xml = (fixtures / "synthetic-scan.xml").read_text(encoding="utf-8")
+    parser = ScannerInfoParser()
+    initial = asdict(snapshot_from_scanner_info(parser.parse("GSI", scan_xml)))
+    stream = FakeEventStream()
+    stream.snapshot_payload["radio_state"] = initial
+    connection = FakeBrokerConnection()
+    worker = make_worker(stream, lambda config, password: connection)
+    radio_topic = "sdsctl/state/radio"
+    connection_topic = "sdsctl/state/scanner/connection"
+
+    def retained(topic: str) -> list[Published]:
+        return [item for item in connection.publications if item.topic == topic and item.retain]
+
+    worker.start()
+    try:
+        wait_until(lambda: bool(retained(radio_topic)))
+        first = retained(radio_topic)[0]
+        assert decode_json(first)["mute"] == "Unmute"
+        for expected_count, connected in enumerate((False, True), start=2):
+            stream.publish(DaemonEventKind.SCANNER_CONNECTION, {"connected": connected})
+            wait_until(lambda count=expected_count: len(retained(connection_topic)) == count)
+            assert decode_json(retained(connection_topic)[-1])["scanner_connected"] is connected
+            assert retained(radio_topic) == [first]
+
+        previous = initial
+        for expected_count, token in enumerate(("Mute", "future", None), start=2):
+            attribute = f' Mute="{token}"' if token is not None else ""
+            xml = scan_xml.replace(' Mute="Unmute"', attribute)
+            current = asdict(snapshot_from_scanner_info(parser.parse("PSI", xml)))
+            stream.publish(DaemonEventKind.RADIO_STATE, {
+                "fields": ["mute"], "previous": previous, "current": current,
+            })
+            wait_until(lambda count=expected_count: len(retained(radio_topic)) == count)
+            assert decode_json(retained(radio_topic)[-1])["mute"] == token
+            previous = current
+    finally:
+        worker.stop()
+
+
+def test_scanner_volume_retains_confirmed_zero_and_clears_missing_values() -> None:
+    fixtures = Path(__file__).parent / "fixtures" / "scanner_info"
+    scan_xml = (fixtures / "synthetic-scan.xml").read_text(encoding="utf-8")
+    parser = ScannerInfoParser()
+    radio = RadioState()
+    radio.update(parser.parse("GSI", scan_xml))
+    stream = FakeEventStream()
+    stream.snapshot_payload["radio_state"] = asdict(radio.snapshot)
+    connection = FakeBrokerConnection()
+    worker = make_worker(stream, lambda config, password: connection)
+    radio_topic = "sdsctl/state/radio"
+    connection_topic = "sdsctl/state/scanner/connection"
+
+    def retained(topic: str) -> list[Published]:
+        return [item for item in connection.publications if item.topic == topic and item.retain]
+
+    worker.start()
+    try:
+        wait_until(lambda: bool(retained(radio_topic)))
+        assert decode_json(retained(radio_topic)[0])["volume"] == 8
+        confirmed = radio.update_level("volume", 0)
+        assert confirmed is not None
+        stream.publish(DaemonEventKind.RADIO_STATE, {
+            "fields": sorted(confirmed.fields),
+            "previous": asdict(confirmed.previous), "current": asdict(confirmed.current),
+        })
+        wait_until(lambda: len(retained(radio_topic)) == 2)
+        assert decode_json(retained(radio_topic)[-1])["volume"] == 0
+
+        for expected_count, connected in enumerate((False, True), start=2):
+            stream.publish(DaemonEventKind.SCANNER_CONNECTION, {"connected": connected})
+            wait_until(lambda count=expected_count: len(retained(connection_topic)) == count)
+            assert decode_json(retained(connection_topic)[-1])["scanner_connected"] is connected
+            assert len(retained(radio_topic)) == 2
+
+        missing = radio.update(parser.parse("PSI", scan_xml.replace(' VOL="8"', "")))
+        assert missing is not None
+        stream.publish(DaemonEventKind.RADIO_STATE, {
+            "fields": sorted(missing.fields),
+            "previous": asdict(missing.previous), "current": asdict(missing.current),
+        })
+        wait_until(lambda: len(retained(radio_topic)) == 3)
+        assert decode_json(retained(radio_topic)[-1])["volume"] is None
+    finally:
+        worker.stop()
+
+
+class PsiWorkerTransport(FakeTransport):
+    supplies_psi = False
+
+    def confirm_psi(self) -> None:
+        self.feed_line("PSI,<XML>,")
+        self.feed_line('<ScannerInfo><ConvFrequency Name="Fixture channel"/></ScannerInfo>')
+
+    def write_command(self, command: str) -> None:
+        super().write_command(command)
+        if command == "MDL":
+            self.feed_line("MDL,SDS200")
+        elif command == "VER":
+            self.feed_line("VER,Version 1.26.01")
+        elif command == "PSI,500":
+            if self.supplies_psi:
+                self.confirm_psi()
+        else:
+            assert command == "PSI,0", command
+
+
+def make_psi_worker_runtime(
+    clock: Callable[[], float],
+) -> tuple[DaemonRuntime, SDSScanner, PsiWorkerTransport]:
+    transport = PsiWorkerTransport()
+    scanner = SDSScanner.from_transport(transport, expected_model="SDS200")
+    router = PcmSinkRouter()
+    audio = AudioFanoutSession(AudioStream(FakeAudioTransport()), (router,))
+    runtime = DaemonRuntime(
+        scanner, audio, router,
+        allow_degraded_psi_startup=True, psi_timeout=0.05, clock=clock,
+    )
+    return runtime, scanner, transport
+
+
+SCANNER_INFO_TOPIC = "sdsctl/state/scanner/info"
+
+
+def scanner_info_publications(broker: FakeBrokerConnection) -> list[Published]:
+    return [item for item in broker.publications if item.topic == SCANNER_INFO_TOPIC]
+
+
+def psi_values(broker: FakeBrokerConnection) -> list[bool]:
+    return [decode_json(item)["psi_active"] for item in scanner_info_publications(broker)]
+
+
+def psi_discovery_publications(broker: FakeBrokerConnection) -> list[Published]:
+    return [
+        item for item in broker.publications
+        if item.topic.startswith("homeassistant/device/") and item.topic.endswith("/config")
+    ]
+
+
+@pytest.mark.parametrize("retain", [True, False])
+def test_mqtt_scanner_info_tracks_psi_without_forwarding_duplicate_frames(retain: bool) -> None:
+    clock = [0.0]
+    runtime, scanner, transport = make_psi_worker_runtime(lambda: clock[0])
+    runtime.start()
+    stream = DaemonEventStream(runtime)
+    broker = FakeBrokerConnection()
+    worker = DaemonMqttWorker(
+        DaemonMqttConfiguration(
+            host="mqtt.example.test", retain=retain,
+            home_assistant=DaemonMqttHomeAssistantConfiguration(enabled=True),
+        ),
+        stream, lambda *_: broker, environ={}, event_poll_interval=0.01,
+    )
+    try:
+        historical = runtime.snapshot().as_dict()
+        audit = stream.subscribe()
+        audit_cursor = audit.get(timeout=0).sequence
+        worker.start()
+        wait_until(lambda: psi_values(broker) == [False])
+        wait_until(lambda: len(psi_discovery_publications(broker)) == 1)
+        publication = psi_discovery_publications(broker)[0]
+        sensor = decode_json(publication)["components"]["psi_active"]
+        assert not publication.retain
+        assert not sensor["enabled_by_default"]
+        assert sensor["state_topic"] == SCANNER_INFO_TOPIC
+        assert [item["topic"] for item in sensor["availability"]] == [
+            "sdsctl/availability",
+            "sdsctl/state/scanner/connection",
+            SCANNER_INFO_TOPIC,
+        ]
+        initial = decode_json(scanner_info_publications(broker)[0])
+        assert set(initial) == {
+            "scanner_endpoint", "scanner_model", "scanner_firmware",
+            "psi_interval_ms", "psi_active",
+        }
+
+        transport.supplies_psi = True
+        clock[0] = 11.0
+        runtime.poll()
+        wait_until(lambda: psi_values(broker) == [False, True])
+        for _ in range(4):
+            transport.confirm_psi()
+        wait_until(lambda: worker.snapshot().psi_events_skipped == 5)
+        assert psi_values(broker) == [False, True]
+
+        stream._publish(DaemonEventKind.DAEMON_TRANSITION, {"snapshot": historical})
+        wait_until(lambda: worker.snapshot().event_publications == 2)
+        assert psi_values(broker) == [False, True]
+
+        metadata_only = {**historical, "scanner_firmware": "fixture updated firmware"}
+        stream._publish(DaemonEventKind.DAEMON_TRANSITION, {"snapshot": metadata_only})
+        wait_until(lambda: len(scanner_info_publications(broker)) == 3)
+        assert decode_json(scanner_info_publications(broker)[2]) == {
+            **initial, "scanner_firmware": "fixture updated firmware", "psi_active": True,
+        }
+        assert psi_values(broker) == [False, True, True]
+
+        old_cursor = stream.sequence
+        clock[0] = 100.0
+        transport.supplies_psi = False
+        runtime.poll()
+        assert scanner.connected and not scanner.psi_active
+        assert stream.sequence == old_cursor
+        wait_until(lambda: psi_values(broker) == [False, True, True, False])
+
+        clock[0] = 170.0
+        transport.supplies_psi = True
+        runtime.poll()
+        wait_until(lambda: psi_values(broker) == [False, True, True, False, True])
+        transport.set_connected(False)
+        wait_until(lambda: psi_values(broker) == [False, True, True, False, True, False])
+        assert all(
+            item.retain is retain and item.qos == worker.config.qos
+            for item in scanner_info_publications(broker)
+        )
+        public_events = [audit.get(timeout=0) for _ in range(stream.sequence - audit_cursor)]
+        broker_events = [item for item in broker.publications if item.topic == "sdsctl/events"]
+        assert [decode_json(item)["kind"] for item in broker_events] == [
+            "radio.state", "daemon.transition", "daemon.transition", "scanner.connection",
+        ]
+        assert [item.payload for item in broker_events] == [
+            event.to_json_line().rstrip(b"\n") for event in public_events
+            if event.kind != DaemonEventKind.PSI_STATE
+        ]
+        assert psi_discovery_publications(broker) == [publication]
+        assert worker.snapshot().failures == 0
+    finally:
+        worker.stop()
+        stream.close()
+        runtime.stop()
+    assert broker.publications[-1] == Published("sdsctl/availability", b"offline", 1, True)
+    assert broker.closed and not worker.running
+
+
+def test_mqtt_psi_publish_failure_reconnects_with_a_fresh_snapshot() -> None:
+    runtime, scanner, transport = make_psi_worker_runtime(lambda: 0.0)
+    transport.supplies_psi = True
+    runtime.start()
+    stream = DaemonEventStream(runtime)
+
+    class RejectInactivePublication(FakeBrokerConnection):
+        def publish(self, topic: str, payload: bytes, *, qos: int, retain: bool) -> None:
+            if topic == SCANNER_INFO_TOPIC and not json.loads(payload)["psi_active"]:
+                raise OSError("synthetic publish failure")
+            super().publish(topic, payload, qos=qos, retain=retain)
+
+    initial = RejectInactivePublication()
+    reconnected = FakeBrokerConnection()
+    brokers = iter((initial, reconnected))
+    worker = DaemonMqttWorker(
+        DaemonMqttConfiguration(
+            host="mqtt.example.test",
+            home_assistant=DaemonMqttHomeAssistantConfiguration(enabled=True),
+            reconnect_policy=ReconnectPolicy(
+                initial_delay=0.01, multiplier=1.0, max_delay=0.01, max_attempts=2,
+            ),
+        ),
+        stream, lambda *_: next(brokers), environ={}, event_poll_interval=0.01,
+    )
+    try:
+        worker.start()
+        wait_until(lambda: psi_values(initial) == [True])
+        wait_until(lambda: len(psi_discovery_publications(initial)) == 1)
+        scanner.stop_scanner_info_push()
+        wait_until(lambda: psi_values(reconnected) == [False])
+        wait_until(lambda: len(psi_discovery_publications(reconnected)) == 1)
+        assert psi_discovery_publications(initial) == psi_discovery_publications(reconnected)
+        discovery = decode_json(psi_discovery_publications(reconnected)[0])
+        assert discovery["components"]["psi_active"]["state_topic"] == SCANNER_INFO_TOPIC
+        assert initial.closed and psi_values(initial) == [True]
+        assert worker.snapshot().successful_connections == 2
+        assert worker.snapshot().failures == 1
+        availability = next(
+            item for item in reconnected.publications if item.topic == "sdsctl/availability"
+        )
+        assert availability == Published("sdsctl/availability", b"online", 1, True)
+    finally:
+        worker.stop()
+        stream.close()
+        runtime.stop()
+    assert reconnected.closed and not worker.running
+
+
+def test_mqtt_psi_resynchronizes_a_sequence_gap_before_publishing_state() -> None:
+    runtime, scanner, transport = make_psi_worker_runtime(lambda: 0.0)
+    runtime.start()
+    stream = DaemonEventStream(runtime, queue_capacity=2)
+    pause, paused, release = (threading.Event() for _ in range(3))
+
+    class PausedBroker(FakeBrokerConnection):
+        def check(self) -> None:
+            if pause.is_set():
+                paused.set()
+                assert release.wait(timeout=2)
+
+    broker = PausedBroker()
+    worker = DaemonMqttWorker(
+        DaemonMqttConfiguration(host="mqtt.example.test"), stream,
+        lambda *_: broker, environ={}, event_poll_interval=0.01,
+    )
+    try:
+        worker.start()
+        wait_until(lambda: psi_values(broker) == [False])
+        pause.set()
+        try:
+            assert paused.wait(timeout=2)
+            # Confirm without changing the daemon lifecycle, then overflow the
+            # existing queue with PSI updates before the worker reads again.
+            transport.supplies_psi = True
+            scanner.start_scanner_info_push(timeout=1)
+            for _ in range(4):
+                transport.confirm_psi()
+        finally:
+            release.set()
+
+        wait_until(lambda: worker.snapshot().resynchronizations == 1)
+        wait_until(lambda: psi_values(broker) == [False, True])
+        assert sum(item.topic == "sdsctl/state/daemon" for item in broker.publications) == 2
+        assert [
+            item.topic for item in broker.publications
+            if item.topic == "sdsctl/events"
+        ] == []
+    finally:
+        worker.stop()
+        stream.close()
+        runtime.stop()
+
+
+def test_mqtt_psi_shutdown_wakes_the_existing_event_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime, _scanner, transport = make_psi_worker_runtime(lambda: 0.0)
+    transport.supplies_psi = True
+    runtime.start()
+    parked = threading.Event()
+
+    class ObservedEventStream(DaemonEventStream):
+        def _subscribe_with_psi_activity(self):
+            subscription, activity = super()._subscribe_with_psi_activity()
+            wait = subscription._condition.wait
+
+            def mark_wait(timeout: float | None = None) -> bool:
+                parked.set()
+                return wait(timeout)
+
+            monkeypatch.setattr(subscription._condition, "wait", mark_wait)
+            return subscription, activity
+
+    stream = ObservedEventStream(runtime)
+    broker = FakeBrokerConnection()
+    worker = DaemonMqttWorker(
+        DaemonMqttConfiguration(host="mqtt.example.test"), stream,
+        lambda *_: broker, environ={}, event_poll_interval=2.0, stop_timeout=0.5,
+    )
+    try:
+        worker.start()
+        assert parked.wait(timeout=2)
+        assert psi_values(broker) == [True]
+    finally:
+        worker.stop()
+        stream.close()
+        runtime.stop()
+    assert broker.closed and not broker.interrupted and not worker.running
+    assert broker.publications[-1] == Published("sdsctl/availability", b"offline", 1, True)
 
 
 def test_scanner_connection_updates_do_not_replace_scanner_info_state() -> None:

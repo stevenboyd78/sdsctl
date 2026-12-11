@@ -55,6 +55,7 @@ from .exceptions import (
     UnsupportedScannerFeatureError,
 )
 from .models import ScannerInfo
+from .radio import SDSScanner, _PsiActivityObservation
 from .state import RadioStateSnapshot
 from .waterfall_session import WaterfallSessionState
 
@@ -487,13 +488,26 @@ class DaemonRuntime:
             return self._state is DaemonRuntimeState.RUNNING
 
     def snapshot(self) -> DaemonRuntimeSnapshot:
+        snapshot, _ = self._capture_snapshot()
+        return snapshot
+
+    def _capture_snapshot(
+        self, *, include_psi_activity: bool = False,
+    ) -> tuple[DaemonRuntimeSnapshot, _PsiActivityObservation | None]:
+        """Capture the public snapshot and, when supported, its private PSI observation."""
         with self._state_lock:
-            cached = self._snapshot_locked()
-        return replace(
+            activity = (
+                self.scanner._psi_activity_snapshot()
+                if include_psi_activity and isinstance(self.scanner, SDSScanner)
+                else None
+            )
+            cached = self._snapshot_locked(psi_activity=activity)
+        snapshot = replace(
             cached,
             audio=self.audio.snapshot(),
             router=self.router.snapshot(),
         )
+        return snapshot, activity
 
     @property
     def front_panel_control_available(self) -> bool:
@@ -1437,7 +1451,9 @@ class DaemonRuntime:
                     self._emitting_transitions = False
                 raise
 
-    def _snapshot_locked(self) -> DaemonRuntimeSnapshot:
+    def _snapshot_locked(
+        self, *, psi_activity: _PsiActivityObservation | None = None,
+    ) -> DaemonRuntimeSnapshot:
         return DaemonRuntimeSnapshot(
             state=self._state,
             scanner_endpoint=self.scanner.endpoint,
@@ -1445,7 +1461,7 @@ class DaemonRuntime:
             scanner_firmware=self._scanner_firmware,
             scanner_connected=self.scanner.connected,
             psi_interval_ms=self.psi_interval_ms,
-            psi_active=self.scanner.psi_active,
+            psi_active=self.scanner.psi_active if psi_activity is None else psi_activity.active,
             radio_state=self.scanner.state.snapshot,
             audio=self.audio.lifecycle_snapshot(),
             router=self.router.lifecycle_snapshot(),

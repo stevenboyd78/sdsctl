@@ -4,6 +4,7 @@ import json
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
@@ -21,10 +22,11 @@ from sds200.daemon_runtime import (
     DaemonRuntimeTransition,
 )
 from sds200.exceptions import CommandRejectedError, CommandTimeoutError
+from sds200.radio import SDSScanner
 from sds200.state import RadioStateSnapshot
 from sds200.waterfall_session import WaterfallSessionState
 
-from .fakes import FakeAudioTransport
+from .fakes import FakeAudioTransport, FakeTransport
 
 
 class FakeRadioState:
@@ -301,6 +303,80 @@ def make_runtime(
     audio = AudioFanoutSession(AudioStream(transport), (router,))
     runtime = DaemonRuntime(scanner, audio, router)
     return runtime, scanner, transport, router, order
+
+
+def test_private_runtime_psi_snapshot_keeps_one_observation_during_state_change() -> None:
+    requested = threading.Event()
+    resume = threading.Event()
+
+    class DelayedEndpointTransport(FakeTransport):
+        block_endpoint = False
+
+        @property
+        def endpoint(self) -> str:
+            if self.block_endpoint and not requested.is_set():
+                requested.set()
+                assert resume.wait(timeout=2)
+            return super().endpoint
+
+    transport = DelayedEndpointTransport()
+    scanner = SDSScanner.from_transport(transport)
+    router = PcmSinkRouter()
+    audio = AudioFanoutSession(AudioStream(FakeAudioTransport()), (router,))
+    runtime = DaemonRuntime(scanner, audio, router, psi_interval_ms=600)
+
+    with scanner, ThreadPoolExecutor(max_workers=1) as pool:
+        scanner._reset_psi_activity(500)
+        before = scanner._psi_activity_snapshot()
+        transport.block_endpoint = True
+        pending = pool.submit(runtime._capture_snapshot, include_psi_activity=True)
+        try:
+            assert requested.wait(timeout=2)
+            transport.feed_line("PSI,<XML>,")
+            transport.feed_line("<ScannerInfo><ConvFrequency/></ScannerInfo>")
+            assert scanner.psi_active
+        finally:
+            resume.set()
+        snapshot, activity = pending.result(timeout=2)
+        assert activity == before
+        assert snapshot.psi_active is False
+        assert snapshot.psi_interval_ms == 600
+        assert snapshot.psi_active is activity.active
+        fresh, current = runtime._capture_snapshot(include_psi_activity=True)
+        assert current is not None and current.revision == before.revision + 1
+        assert fresh.psi_active is current.active is True
+        assert fresh.as_dict() == runtime.snapshot().as_dict()
+        assert {"revision", "generation", "activity"}.isdisjoint(fresh.as_dict())
+
+
+def test_private_runtime_psi_snapshot_avoids_scanner_and_daemon_control_locks() -> None:
+    scanner = SDSScanner.from_transport(FakeTransport())
+    router = PcmSinkRouter()
+    audio = AudioFanoutSession(AudioStream(FakeAudioTransport()), (router,))
+    runtime = DaemonRuntime(scanner, audio, router)
+
+    with (
+        scanner,
+        ThreadPoolExecutor(max_workers=1) as pool,
+        scanner._command_lock,
+        runtime._control_lock,
+    ):
+        captured = pool.submit(runtime._capture_snapshot, include_psi_activity=True)
+        snapshot, activity = captured.result(timeout=2)
+        assert activity is not None
+        assert snapshot.psi_active is activity.active is False
+
+
+def test_private_runtime_psi_snapshot_leaves_legacy_scanner_without_a_revision() -> None:
+    runtime, scanner, *_ = make_runtime()
+    runtime.start()
+    try:
+        snapshot, activity = runtime._capture_snapshot(include_psi_activity=True)
+        assert snapshot.psi_active is scanner.psi_active is True
+        assert snapshot.as_dict() == runtime.snapshot().as_dict()
+        assert activity is None
+    finally:
+        runtime.stop()
 
 
 def test_runtime_psi_timeout_remains_strict_by_default() -> None:

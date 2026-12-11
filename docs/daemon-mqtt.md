@@ -126,6 +126,7 @@ Every topic is rooted at `topic_prefix`.
 | `<prefix>/state/scanner/connection` | follows `retain` | endpoint and connected boolean |
 | `<prefix>/state/radio` | follows `retain` | current semantic `RadioStateSnapshot` mapping |
 | `<prefix>/state/audio` | follows `retain` | current daemon audio state |
+| `<prefix>/state/configured_audio_outputs` | follows `retain` | Home Assistant Discovery only, one `count` integer or `null` |
 | `<prefix>/state/recording` | follows `retain` | current daemon recording state |
 | `<prefix>/state/destinations/<id>` | follows `retain` | one decoded-PCM destination health snapshot |
 | `<prefix>/events` | never | original non-snapshot semantic daemon event JSON envelope |
@@ -177,9 +178,13 @@ Later daemon transitions refresh the canonical runtime-derived topics from the
 transition's authoritative snapshot. Scanner connection, radio state, audio,
 recording, and destination-health events update their corresponding state topics.
 
-The worker does **not** forward `scanner.psi`. PSI arrives at packet/update rate
-and is deliberately skipped before either state or event publication. Semantic
-`radio.state` changes remain eligible for MQTT.
+The worker skips raw `scanner.psi` updates at packet rate. Semantic
+`radio.state` changes remain eligible for MQTT. Confirmed PSI activation and
+invalidation refresh the existing `state/scanner/info` payload at the worker's
+event cadence, including when recovery or cleanup produces no public event.
+The update uses the same QoS and retain setting as the subscription snapshot.
+Identical scanner-info payloads are suppressed until a new subscription
+snapshot is published.
 
 Every other non-snapshot semantic daemon event is also copied to
 `<prefix>/events` as the original JSON event envelope without its trailing
@@ -246,14 +251,18 @@ MQTT state contract rather than a second state system. Enable it with:
 enabled = true
 ```
 
-Without Home Assistant controls, the device document contains twenty-two fixed
-state/diagnostic components:
+Without Home Assistant controls, the device document contains twenty-two
+default read-only components and eight disabled-by-default diagnostics:
 
 | Component | Platform | Source |
 | --- | --- | --- |
 | Daemon state | sensor | `<prefix>/state/daemon` |
 | Scanner connected | binary sensor | `<prefix>/state/scanner/connection` |
+| PSI Activity | diagnostic binary sensor, disabled by default | `<prefix>/state/scanner/info` |
 | Screen Kind | sensor | `<prefix>/state/radio` |
+| Weather Mode (Last Reported) | diagnostic sensor, disabled by default | `<prefix>/state/radio` |
+| Close Call Screen (Last Reported) | diagnostic sensor, disabled by default | `<prefix>/state/radio` |
+| Channel Type (Last Reported) | diagnostic sensor, disabled by default | `<prefix>/state/radio` |
 | System | sensor | `<prefix>/state/radio` |
 | Department | sensor | `<prefix>/state/radio` |
 | Site | sensor | `<prefix>/state/radio` |
@@ -271,6 +280,10 @@ state/diagnostic components:
 | Signal | sensor | `<prefix>/state/radio` |
 | RSSI | sensor | `<prefix>/state/radio` |
 | Audio running | binary sensor | `<prefix>/state/audio` |
+| Scanner Mute (Last Reported) | diagnostic binary sensor, disabled by default | `<prefix>/state/radio` |
+| Scanner Volume (Last Reported) | diagnostic sensor, disabled by default | `<prefix>/state/radio` |
+| Scanner Squelch (Last Reported) | diagnostic sensor, disabled by default | `<prefix>/state/radio` |
+| Configured Audio Outputs | diagnostic sensor, disabled by default | `<prefix>/state/configured_audio_outputs` |
 | Recording active | binary sensor | `<prefix>/state/recording` |
 | Recording status | sensor | `<prefix>/state/recording` |
 
@@ -288,6 +301,71 @@ preserve scanner text and are distinct from detected search or Close Call `SAD`
 values. Talkgroup and unit prefixes and leading zeroes remain literal. P25 and
 battery values remain raw: Discovery assigns no undocumented P25 meaning,
 battery unit, percentage, range, or charging state.
+
+Enable **PSI Activity** on the device's entity list to see whether the scanner's
+push updates are active. The existing scanner-info state reports on after
+confirmed PSI and off when an online, connected scanner has no confirmed active
+PSI stream. This includes disabled updates or a failed recovery. The entity is
+unavailable if the daemon or scanner is offline or scanner info lacks a
+Boolean `psi_active` value. With retention off, a subscriber needs the next
+scanner connection and info reports.
+
+Enable **Weather Mode (Last Reported)** on the device's Home Assistant entities
+page to show the scanner's literal Weather mode. The diagnostic is available
+while the daemon and scanner report a connection and the last radio state
+supplies a non-empty Weather mode on a Weather screen. A retained value can
+reappear after reconnect and remains the last report until new radio state
+arrives. Weather alert detection requires separate evidence.
+
+Enable **Close Call Screen (Last Reported)** on the device's entity list to see
+the scanner's literal `cc_searching` or `close_call` screen ID while the daemon
+and scanner are connected and the radio reports Close Call Only mode. Other
+screens, unfamiliar IDs, and missing reports make the entity unavailable.
+The last retained report may reappear after reconnect. A Close Call hit or hold
+requires separate scanner evidence.
+
+Enable **Channel Type (Last Reported)** on the device's entity list to see the
+type reported in GSI/PSI radio state. It can show Conventional frequency,
+Talkgroup, Search frequency, Close Call channel, Tone-Out channel, or Weather
+channel. The diagnostic requires daemon and scanner connection and a recognized
+report. The retained report may reappear after reconnect until new radio state
+arrives.
+
+Enable **Scanner Mute (Last Reported)** on the device's entity list to see the
+scanner's most recent GSI/PSI mute flag. `Mute` is on and `Unmute` is off. The
+diagnostic is unavailable while the daemon or scanner is disconnected or the
+flag is missing or unfamiliar. A retained value may reappear after reconnect
+until the scanner supplies a new report. Daemon audio and browser playback
+have their own status.
+
+Enable **Scanner Volume (Last Reported)** on the device's entity list to see
+the scanner's numeric volume level. The daemon supplies this value through
+radio state from GSI/PSI or a confirmed readback. Zero is a valid level. The
+diagnostic requires an online daemon, a connected scanner, and an integer
+within the scanner's model range. For an unknown model, Discovery uses the
+largest supported range of 0–29. A retained level may reappear on reconnect
+until the scanner supplies a fresh report.
+
+Enable **Scanner Squelch (Last Reported)** on the device's entity list to see
+the scanner's integer squelch level from GSI/PSI or a confirmed scalar readback.
+Zero is valid. The entity is unavailable while the daemon or scanner is offline
+or the level is absent or outside the scanner's model range. Discovery uses
+the common 0–15 range when the scanner model is absent or unrecognized. A
+retained report may reappear after reconnect until the next scanner report.
+
+Enable **Configured Audio Outputs** on the device's entity list to count
+committed daemon destinations. Configured playback, continuous recording, and
+remote audio outputs contribute to the count. Zero means the daemon committed
+an empty destination configuration. Browser playback and manual recordings
+leave the count unchanged. The diagnostic is unavailable before successful
+destination startup, after destination shutdown, or while the daemon is offline.
+A reload that fails before commit preserves the previous count. The count describes
+configuration membership. Successful PCM delivery is a separate observation.
+
+The worker sends the current count before announcing `online` on each broker
+connection. With retention disabled, it first clears the previously retained
+count and publishes subsequent count values without retaining them.
+
 The discovery document remains non-retained and is republished after an
 authoritative snapshot, broker reconnect, event-stream resynchronization, or an
 exact configured Home Assistant birth message.
@@ -303,7 +381,7 @@ controls_enabled = true
 ```
 
 to add seven standard Home Assistant control components to the same discovered
-device, for a total of twenty-nine components.
+device, for a total of thirty-seven components.
 
 | Component | Platform | Semantic daemon operation |
 | --- | --- | --- |

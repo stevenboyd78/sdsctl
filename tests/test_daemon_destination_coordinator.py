@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -248,6 +250,7 @@ def test_coordinator_start_activates_initial_configuration_once() -> None:
         initial_configuration=configuration(destination),
     )
 
+    assert coordinator.configured_output_count() is None
     first = coordinator.start()
     second = coordinator.start()
 
@@ -256,10 +259,12 @@ def test_coordinator_start_activates_initial_configuration_once() -> None:
     assert factory.builds == ["speakers"]
     assert runtime.attached == [sink]
     assert sink.start_calls == 1
+    assert coordinator.configured_output_count() == 1
 
     coordinator.stop()
     assert coordinator.closed
     assert not sink.running
+    assert coordinator.configured_output_count() is None
 
 
 def test_coordinator_start_can_retry_after_activation_failure() -> None:
@@ -285,6 +290,7 @@ def test_coordinator_start_can_retry_after_activation_failure() -> None:
     with pytest.raises(RuntimeError, match="secret sink startup"):
         coordinator.start()
 
+    assert coordinator.configured_output_count() is None
     healthy_sink = FakeSink("daemon:speakers", order)
     factory.entries["speakers"] = resources(
         destination,
@@ -299,6 +305,41 @@ def test_coordinator_start_can_retry_after_activation_failure() -> None:
     assert healthy_sink.running
 
     coordinator.close()
+
+
+def test_configured_output_count_remains_readable_during_staged_activation() -> None:
+    order: list[str] = []
+    runtime = FakeRuntime(order)
+    factory = FakeFactory()
+    entered = Event()
+    release = Event()
+
+    class StagedSink(FakeSink):
+        def start(self) -> None:
+            entered.set()
+            assert release.wait(5)
+            super().start()
+
+    output = playback("staged")
+    factory.entries[output.name] = resources(output, StagedSink(output.name, order))
+    coordinator = DaemonDestinationCoordinator(
+        runtime,  # type: ignore[arg-type]
+        factory=factory,
+    )
+    coordinator.start()
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            activation = executor.submit(coordinator.replace, configuration(output))
+            try:
+                assert entered.wait(2)
+                count = executor.submit(coordinator.configured_output_count)
+                assert count.result(timeout=2) == 0
+            finally:
+                release.set()
+            assert activation.result(timeout=2).clean
+        assert coordinator.configured_output_count() == 1
+    finally:
+        coordinator.close()
 
 
 def test_coordinator_activates_sorted_resources_and_initial_metadata() -> None:
@@ -433,8 +474,9 @@ def test_activation_failure_rolls_back_additions_and_replacement() -> None:
     coordinator = DaemonDestinationCoordinator(
         runtime,  # type: ignore[arg-type]
         factory=factory,
+        initial_configuration=configuration(current),
     )
-    coordinator.replace(configuration(current))
+    coordinator.start()
     order.clear()
 
     alpha = playback("alpha")
@@ -455,6 +497,7 @@ def test_activation_failure_rolls_back_additions_and_replacement() -> None:
         coordinator.replace(configuration(alpha, replacement))
 
     assert coordinator.configuration == configuration(current)
+    assert coordinator.configured_output_count() == 1
     assert runtime.attached == [old_sink]
     assert old_sink.running
     assert not alpha_sink.running
@@ -538,6 +581,8 @@ def test_removal_detaches_and_stops_resource() -> None:
         runtime,  # type: ignore[arg-type]
         factory=factory,
     )
+    coordinator.start()
+    assert coordinator.configured_output_count() == 0
     coordinator.replace(configuration(destination))
     order.clear()
 
@@ -546,6 +591,7 @@ def test_removal_detaches_and_stops_resource() -> None:
     assert result.preview.names_for("removed") == ("speakers",)
     assert result.clean
     assert coordinator.resources == ()
+    assert coordinator.configured_output_count() == 0
     assert runtime.attached == []
     assert not sink.running
     assert order == [

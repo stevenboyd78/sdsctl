@@ -8,6 +8,20 @@ to follow [Semantic Versioning](https://semver.org/) as the public API matures.
 
 ### Added
 
+- Discover **PSI Activity** as an optional read-only Home Assistant diagnostic
+  using the existing MQTT scanner-info state.
+- Discover an optional Home Assistant diagnostic for the latest scanner-reported
+  channel type.
+- Discover an optional Home Assistant diagnostic for the scanner's
+  last-reported Close Call Only screen.
+- Discover an optional Home Assistant diagnostic for the scanner's
+  last-reported volume level.
+- Discover an optional Home Assistant diagnostic for the scanner's
+  last-reported mute flag.
+- Discover an optional Home Assistant diagnostic for the count of committed
+  daemon audio outputs.
+- Add an optional Home Assistant diagnostic sensor for the scanner's last
+  reported Weather mode, using the existing radio-state topic.
 - Configure the standalone TUI PSI interval and the standalone or daemon-backed
   TUI freshness threshold in the application TOML file. Explicit TUI flags
   take precedence for a single launch.

@@ -236,14 +236,18 @@ be played or downloaded through Ingress.
 
 The App enables the daemon's Home Assistant MQTT Discovery adapter plus the
 dedicated Milestone 20.12.3 Home Assistant control adapter. One SDS200 device
-contains twenty-nine fixed components, with twenty-two read-only state and
-diagnostic entities and seven scanner controls.
+contains thirty-seven fixed components, with twenty-two default read-only
+entities, eight disabled-by-default diagnostics, and seven scanner controls.
 
 | Component | Home Assistant platform |
 | --- | --- |
 | Daemon State | sensor |
 | Scanner Connection | binary sensor |
+| PSI Activity | diagnostic binary sensor, disabled by default |
 | Screen Kind | sensor |
+| Weather Mode (Last Reported) | diagnostic sensor, disabled by default |
+| Close Call Screen (Last Reported) | diagnostic sensor, disabled by default |
+| Channel Type (Last Reported) | diagnostic sensor, disabled by default |
 | System | sensor |
 | Department | sensor |
 | Site | sensor |
@@ -261,6 +265,10 @@ diagnostic entities and seven scanner controls.
 | Signal | sensor |
 | RSSI | sensor |
 | Audio | binary sensor |
+| Scanner Mute (Last Reported) | diagnostic binary sensor, disabled by default |
+| Scanner Volume (Last Reported) | diagnostic sensor, disabled by default |
+| Scanner Squelch (Last Reported) | diagnostic sensor, disabled by default |
+| Configured Audio Outputs | diagnostic sensor, disabled by default |
 | Recording | binary sensor |
 | Recording Status | sensor |
 | System Hold | switch |
@@ -270,6 +278,10 @@ diagnostic entities and seven scanner controls.
 | Previous Channel | button |
 | Next Channel | button |
 | Reconnect Scanner | button |
+
+Enable **PSI Activity** from the device's entity list to see whether scanner
+push updates are active. The diagnostic is unavailable when the daemon or
+scanner is disconnected or the daemon has no Boolean PSI activity value.
 
 Device metadata includes Uniden as manufacturer plus scanner model and firmware
 when the daemon's authoritative snapshot contains them.
@@ -288,6 +300,48 @@ Talkgroup and unit prefixes and leading zeroes are preserved. P25 status is the
 scanner-reported raw value, and battery is the raw finite scanner value; neither
 sensor infers a unit, percentage, range, charging state, or undocumented P25
 meaning.
+
+**Weather Mode (Last Reported)** shows the scanner's literal mode when the daemon
+and scanner report a connection and the last radio state supplies it on a Weather
+screen. Enable it on the device's entity list. A retained value can reappear on
+reconnect and stays the last report until new radio state arrives. See
+[Daemon MQTT publication](daemon-mqtt.md#home-assistant-mqtt-discovery).
+
+Enable **Close Call Screen (Last Reported)** on the device's entity list to see
+the scanner's literal `cc_searching` or `close_call` screen ID while the daemon
+and scanner are connected and the radio reports Close Call Only mode. Other
+screens, unfamiliar IDs, and missing reports make the entity unavailable.
+The last retained report may reappear after reconnect. A Close Call hit or hold
+requires separate scanner evidence.
+
+**Channel Type (Last Reported)** shows the scanner's reported channel type,
+such as Talkgroup or Conventional frequency. Enable it on the device's entity
+list. It is unavailable when the daemon or scanner is offline or the report
+is missing or unfamiliar. See [Daemon MQTT publication](daemon-mqtt.md#home-assistant-mqtt-discovery)
+for all supported types.
+
+**Scanner Mute (Last Reported)** shows the latest scanner-reported `Mute` or
+`Unmute` flag while the daemon and scanner report a connection. Enable it on
+the device's entity list. A missing or unfamiliar flag makes it unavailable.
+The retained state may reappear on reconnect until the next scanner report.
+
+**Scanner Volume (Last Reported)** shows the scanner's numeric volume setting,
+including zero. It requires an online daemon, a connected scanner, and a level
+within range. Enable the diagnostic on the device's entity list. The setting
+updates from the scanner's report or a confirmed readback.
+
+**Scanner Squelch (Last Reported)** shows the scanner's reported squelch
+level, including zero, when the daemon and scanner are online and the report
+is within range. Enable it on the device's entity list. A retained level may
+reappear after reconnect. See [Daemon MQTT publication](daemon-mqtt.md#home-assistant-mqtt-discovery)
+for model ranges and availability.
+
+Enable **Configured Audio Outputs** on the device's entity list to show the
+number of committed daemon audio destinations. Zero indicates an active empty
+configuration. Temporary browser audio and manual recordings leave the count
+unchanged. A reload that fails before commit preserves the previous count.
+The entity becomes unavailable when the destination coordinator or daemon is
+unavailable.
 
 The App keeps the generic daemon MQTT request-envelope command transport
 disabled. Home Assistant controls instead use seven exact dedicated QoS 0,

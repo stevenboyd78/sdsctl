@@ -178,6 +178,13 @@ class _PendingResponse:
     queue: queue.Queue[object]
 
 
+@dataclass(frozen=True, slots=True)
+class _PsiActivityObservation:
+    active: bool
+    revision: int
+    generation: int
+
+
 class SDSScanner:
     def __init__(
         self,
@@ -268,7 +275,9 @@ class SDSScanner:
         self._closed = threading.Event()
         self._closed.set()
         self._psi_interval_ms: int | None = None
-        self._psi_active = False
+        self._psi_activity_changed = threading.Condition(threading.Lock())
+        self._psi_link_connected = False
+        self._psi_activity = _PsiActivityObservation(False, 0, 0)
         self._psi_renewal_supported = (
             direct_serial_psi_supported
             or self.endpoint.startswith("udp://")
@@ -559,11 +568,61 @@ class SDSScanner:
 
     @property
     def psi_active(self) -> bool:
-        return self._psi_active
+        return self._psi_activity_snapshot().active
 
     @property
     def psi_interval_ms(self) -> int | None:
-        return self._psi_interval_ms
+        with self._psi_activity_changed:
+            return self._psi_interval_ms
+
+    def _psi_activity_snapshot(self) -> _PsiActivityObservation:
+        """Read activity and ordering without the scanner command lock."""
+        with self._psi_activity_changed:
+            return self._psi_activity
+
+    def _wait_for_psi_activity_change(
+        self, after_revision: int, *, timeout: float,
+    ) -> _PsiActivityObservation | None:
+        """Wait for the latest activity after a captured revision, without command locks."""
+        wait_seconds = (
+            0.0 if timeout == 0 and not isinstance(timeout, bool)
+            else _require_positive_timeout(timeout, label="PSI activity wait timeout")
+        )
+        with self._psi_activity_changed:
+            advanced = self._psi_activity_changed.wait_for(
+                lambda: self._psi_activity.revision > after_revision, timeout=wait_seconds,
+            )
+            return self._psi_activity if advanced else None
+
+    def _update_psi_activity_locked(self, active: bool, generation: int) -> None:
+        previous = self._psi_activity
+        changed = previous.active != active
+        self._psi_activity = _PsiActivityObservation(
+            active, previous.revision + int(changed), generation,
+        )
+        if changed:
+            self._psi_activity_changed.notify_all()
+
+    def _invalidate_psi_activity_locked(self) -> int:
+        self._update_psi_activity_locked(False, self._psi_activity.generation + 1)
+        return self._psi_activity.generation
+
+    def _reset_psi_activity(self, interval_ms: int | None) -> int:
+        with self._psi_activity_changed:
+            self._psi_interval_ms = interval_ms
+            return self._invalidate_psi_activity_locked()
+
+    def _confirm_psi_activity(self, generation: int) -> None:
+        with self._psi_activity_changed:
+            previous = self._psi_activity
+            if (
+                previous.generation != generation
+                or not self._psi_link_connected
+                or self._psi_interval_ms is None
+            ):
+                return
+            if not previous.active:
+                self._update_psi_activity_locked(True, generation)
 
     @property
     def supports_bounded_reconnect(self) -> bool:
@@ -574,11 +633,18 @@ class SDSScanner:
         if not self.connected:
             self.xml_assembler.reset()
         self._closed.clear()
+        generation = self._psi_activity_snapshot().generation
         try:
             self.transport.start(self._receive_line, self._connection_changed)
         except Exception:
             self._closed.set()
             raise
+        # An already open injected transport may attach the handlers without
+        # a connection callback. Do not overwrite a newer callback's state.
+        connected = self.connected
+        with self._psi_activity_changed:
+            if self._psi_activity.generation == generation:
+                self._psi_link_connected = connected
 
     def reconnect(self, *, timeout: float = 2.0) -> None:
         """Apply one deadline to restart response waits and PSI restoration."""
@@ -594,15 +660,14 @@ class SDSScanner:
             )
 
         try:
-            interval_ms = self._psi_interval_ms
+            interval_ms = self.psi_interval_ms
             logger.info(
                 "scanner reconnect starting endpoint=%s psi_interval_ms=%s",
                 self.endpoint,
                 interval_ms,
             )
             self._stop_psi_renewal()
-            self._psi_active = False
-            self._psi_interval_ms = None
+            self._reset_psi_activity(None)
             self.transport.stop()
             self._closed.set()
             try:
@@ -633,8 +698,7 @@ class SDSScanner:
                     )
                 self._waterfall_session.recover(timeout=remaining)
             except Exception:
-                self._psi_interval_ms = interval_ms
-                self._psi_active = False
+                self._reset_psi_activity(interval_ms)
                 raise
             logger.info(
                 "scanner reconnect completed endpoint=%s psi_interval_ms=%s",
@@ -649,11 +713,10 @@ class SDSScanner:
         with suppress(SDS200Error, OSError, RuntimeError, ValueError):
             self._waterfall_session.close()
         self._waterfall_publisher.close()
-        if self._psi_interval_ms is not None:
+        if self.psi_interval_ms is not None:
             with suppress(SDS200Error, OSError, ValueError):
                 self.stop_scanner_info_push()
-        self._psi_active = False
-        self._psi_interval_ms = None
+        self._reset_psi_activity(None)
         self.transport.stop()
         self.xml_assembler.reset()
         self._closed.set()
@@ -1464,7 +1527,7 @@ class SDSScanner:
             return False
 
         try:
-            interval_ms = self._psi_interval_ms
+            interval_ms = self.psi_interval_ms
             if (
                 interval_ms is None
                 or not self.connected
@@ -1597,38 +1660,31 @@ class SDSScanner:
 
             unsubscribe = self.events.subscribe("psi", capture_first_update)
             command = StartScannerInfoPush(interval_ms)
-            self._psi_active = False
-            self._psi_interval_ms = interval_ms
+            self._reset_psi_activity(interval_ms)
             try:
-                initial = self.execute(
+                first = self.execute(
                     command,
                     timeout=max(0.0, deadline - monotonic()),
                 )
-                if initial is not None:
-                    self._psi_active = True
-                    self._start_psi_renewal()
-                    logger.info("PSI stream started endpoint=%s", self.endpoint)
-                    return initial
-
-                # An acknowledgement is not the first streamed scanner-info
-                # frame. Keep command serialization until that first PSI frame
-                # arrives; it may already be queued when execute() returns.
-                try:
-                    first = first_updates.get(
-                        timeout=max(0.0, deadline - monotonic()),
-                    )
-                    self._psi_active = True
-                    self._start_psi_renewal()
-                    logger.info("PSI stream started endpoint=%s", self.endpoint)
-                    return first
-                except queue.Empty as exc:
-                    raise CommandTimeoutError(
-                        "Timed out waiting for the first PSI scanner information update."
-                    ) from exc
+                if first is None:
+                    # An acknowledgement is not the first scanner-info frame.
+                    # Keep serialization until the first PSI frame arrives.
+                    try:
+                        first = first_updates.get(
+                            timeout=max(0.0, deadline - monotonic()),
+                        )
+                    except queue.Empty as exc:
+                        raise CommandTimeoutError(
+                            "Timed out waiting for the first PSI scanner information update."
+                        ) from exc
+                # The receive path owns confirmation. Returning a queued
+                # response cannot reactivate a generation it did not confirm.
+                self._start_psi_renewal()
+                logger.info("PSI stream started endpoint=%s", self.endpoint)
+                return first
             except Exception:
                 self._stop_psi_renewal()
-                self._psi_active = False
-                self._psi_interval_ms = None
+                self._reset_psi_activity(None)
                 if self.connected:
                     with suppress(SDS200Error, OSError, ValueError):
                         self.send("PSI,0")
@@ -1641,12 +1697,11 @@ class SDSScanner:
     def stop_scanner_info_push(self) -> None:
         with self._command_lock:
             self._stop_psi_renewal()
-            if self._psi_interval_ms is None:
-                self._psi_active = False
+            interval_ms = self.psi_interval_ms
+            self._reset_psi_activity(None)
+            if interval_ms is None:
                 return
             logger.info("PSI stream stopping endpoint=%s", self.endpoint)
-            self._psi_active = False
-            self._psi_interval_ms = None
             if self.connected:
                 self.send("PSI,0")
 
@@ -1750,6 +1805,9 @@ class SDSScanner:
         assembled = feed_result.response
         if assembled is not None:
             command, xml = assembled
+            # Do not let XML parsing that overlaps a known invalidation
+            # confirm activity for a later PSI generation.
+            generation = self._psi_activity_snapshot().generation if command == "PSI" else None
             try:
                 xml_response: GltResponse | AnalysisResponse | MsiResponse | ScannerInfo
                 if command == "GLT":
@@ -1769,8 +1827,8 @@ class SDSScanner:
                 return
 
             info = xml_response
-            if command == "PSI" and self._psi_interval_ms is not None:
-                self._psi_active = True
+            if generation is not None:
+                self._confirm_psi_activity(generation)
             with self._health_lock:
                 self._last_state_at = info.received_at
             self._publish_state_change(self.state.update(info))
@@ -1852,13 +1910,15 @@ class SDSScanner:
                 pending.queue.put_nowait(response)
 
     def _transport_diagnostic(self, diagnostic: TransportDiagnostic) -> None:
-        if (
-            diagnostic.kind == "preferred_recovery_succeeded"
-            and self._psi_interval_ms is not None
-        ):
-            self._psi_active = False
+        interval_ms = None
+        if diagnostic.kind == "preferred_recovery_succeeded":
+            with self._psi_activity_changed:
+                interval_ms = self._psi_interval_ms
+                if interval_ms is not None:
+                    self._invalidate_psi_activity_locked()
+        if interval_ms is not None:
             try:
-                self.send(f"PSI,{self._psi_interval_ms}")
+                self.send(f"PSI,{interval_ms}")
             except SDS200Error:
                 logger.warning(
                     "Could not restart PSI after preferred transport recovery",
@@ -1875,8 +1935,10 @@ class SDSScanner:
 
     def _connection_changed(self, connected: bool) -> None:
         observed_at = datetime.now(UTC)
+        with self._psi_activity_changed:
+            self._psi_link_connected = connected
+            self._invalidate_psi_activity_locked()
         if not connected:
-            self._psi_active = False
             self._waterfall_session.mark_interrupted()
             self.xml_assembler.reset()
         with self._health_lock:
@@ -1895,11 +1957,11 @@ class SDSScanner:
             observed_at=observed_at,
             data={"connected": connected},
         )
-        if not connected or self._psi_interval_ms is None:
+        interval_ms = self.psi_interval_ms
+        if not connected or interval_ms is None:
             return
-        self._psi_active = False
         try:
-            self.send(f"PSI,{self._psi_interval_ms}")
+            self.send(f"PSI,{interval_ms}")
         except SDS200Error:
             logger.warning("Could not restart PSI after reconnect", exc_info=True)
 

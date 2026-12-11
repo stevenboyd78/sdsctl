@@ -1,6 +1,8 @@
 import threading
 import time
-from typing import Protocol, Self
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from typing import Literal, Protocol, Self
 
 import pytest
 
@@ -975,8 +977,7 @@ def test_preferred_recovery_restarts_active_psi_stream() -> None:
     radio = SDS200.from_transport(transport, expected_model="SDS200")
 
     with radio:
-        radio._psi_interval_ms = 500
-        radio._psi_active = True
+        radio._confirm_psi_activity(radio._reset_psi_activity(500))
         radio._transport_diagnostic(
             TransportDiagnostic(
                 kind="preferred_recovery_succeeded",
@@ -984,7 +985,7 @@ def test_preferred_recovery_restarts_active_psi_stream() -> None:
                 message="Recovered preferred transport",
             )
         )
-        radio._psi_interval_ms = None
+        radio._reset_psi_activity(None)
 
     assert transport.writes == ["PSI,500"]
 
@@ -1431,8 +1432,7 @@ def test_manual_reconnect_preserves_active_psi_interval() -> None:
 </ScannerInfo>"""
 
     radio.connect()
-    radio._psi_interval_ms = 500
-    radio._psi_active = True
+    radio._confirm_psi_activity(radio._reset_psi_activity(500))
 
     def respond() -> None:
         while transport.writes != ["PSI,500"]:
@@ -1449,7 +1449,7 @@ def test_manual_reconnect_preserves_active_psi_interval() -> None:
     assert not thread.is_alive()
     assert radio.connected
     assert radio.psi_interval_ms == 500
-    radio._psi_interval_ms = None
+    radio._reset_psi_activity(None)
     radio.close()
 
 
@@ -1464,8 +1464,7 @@ def test_failed_reconnect_preserves_active_psi_interval(
 </ScannerInfo>"""
 
     radio.connect()
-    radio._psi_interval_ms = 500
-    radio._psi_active = True
+    radio._confirm_psi_activity(radio._reset_psi_activity(500))
     start_scanner_info_push = radio.start_scanner_info_push
 
     def start_with_short_timeout(
@@ -1550,8 +1549,7 @@ def test_reconnect_deadline_includes_active_psi_renewal() -> None:
         expected_model="SDS200",
     )
     radio.connect()
-    radio._psi_interval_ms = 500
-    radio._psi_active = True
+    radio._confirm_psi_activity(radio._reset_psi_activity(500))
     radio._psi_renewal_interval = 0.001
     radio._psi_renewal_defer = 0.001
     radio._psi_renewal_timeout = 0.2
@@ -1740,8 +1738,7 @@ def test_psi_renewal_defers_while_response_command_is_pending() -> None:
     transport = FakeTransport("udp://scanner")
     radio = SDS200.from_transport(transport, expected_model="SDS200")
     radio.connect()
-    radio._psi_interval_ms = 500
-    radio._psi_active = True
+    radio._confirm_psi_activity(radio._reset_psi_activity(500))
     radio._psi_renewal_timeout = 0.5
     xml = (
         '<?xml version="1.0" encoding="utf-8"?>\n'
@@ -1791,7 +1788,7 @@ def test_psi_renewal_defers_while_response_command_is_pending() -> None:
     assert not responder.is_alive()
     assert transport.writes == ["GSI", "PSI,500"]
 
-    radio._psi_interval_ms = None
+    radio._reset_psi_activity(None)
     radio.close()
 
 
@@ -1801,8 +1798,7 @@ def test_psi_renewal_discards_frame_seen_before_ack(
     transport = FakeTransport("udp://scanner")
     radio = SDS200.from_transport(transport, expected_model="SDS200")
     radio.connect()
-    radio._psi_interval_ms = 500
-    radio._psi_active = True
+    radio._confirm_psi_activity(radio._reset_psi_activity(500))
     radio._psi_renewal_timeout = 0.5
     xml = (
         '<?xml version="1.0" encoding="utf-8"?>\n'
@@ -1867,7 +1863,7 @@ def test_psi_renewal_discards_frame_seen_before_ack(
     assert renewal_results == [True]
     assert transport.writes == ["PSI,500"]
 
-    radio._psi_interval_ms = None
+    radio._reset_psi_activity(None)
     radio.close()
 
 
@@ -1877,8 +1873,7 @@ def test_psi_renewal_keeps_transaction_lock_until_frame_after_ack(
     transport = FakeTransport("udp://scanner")
     radio = SDS200.from_transport(transport, expected_model="SDS200")
     radio.connect()
-    radio._psi_interval_ms = 500
-    radio._psi_active = True
+    radio._confirm_psi_activity(radio._reset_psi_activity(500))
     radio._psi_renewal_timeout = 0.5
     xml = (
         '<?xml version="1.0" encoding="utf-8"?>\n'
@@ -1969,8 +1964,265 @@ def test_psi_renewal_keeps_transaction_lock_until_frame_after_ack(
     assert renewal_results == [True]
     assert not command_errors
 
-    radio._psi_interval_ms = None
+    radio._reset_psi_activity(None)
     radio.close()
+
+
+class PsiReplyTransport(FakeTransport):
+    def __init__(self, reply: Literal["xml", "ack+xml", "ack"]) -> None:
+        super().__init__()
+        self.reply = reply
+        self.after_ack: Callable[[], None] | None = None
+
+    def send_frame(self) -> None:
+        self.feed_line("PSI,<XML>,")
+        self.feed_line('<ScannerInfo Mode="Scan Mode" V_Screen="conventional_scan">'
+                       '<ConvFrequency Name="Fixture channel"/></ScannerInfo>')
+
+    def write_command(self, command: str) -> None:
+        super().write_command(command)
+        if command != "PSI,500":
+            return
+        if self.reply != "xml":
+            self.feed_line("PSI,OK")
+            if self.after_ack is not None:
+                self.after_ack()
+        if self.reply != "ack":
+            self.send_frame()
+
+
+def test_psi_activity_wait_wakes_observers_on_confirmation_and_disconnect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport = PsiReplyTransport("xml")
+    scanner = SDS200.from_transport(transport, expected_model="SDS200")
+    waiting = threading.Semaphore(0)
+    condition_wait = scanner._psi_activity_changed.wait
+
+    def mark_wait(timeout: float | None = None) -> bool:
+        waiting.release()
+        return condition_wait(timeout)
+
+    monkeypatch.setattr(scanner._psi_activity_changed, "wait", mark_wait)
+    with scanner, ThreadPoolExecutor(max_workers=2) as pool:
+        scanner._reset_psi_activity(500)
+        initial = scanner._psi_activity_snapshot()
+        observers = [
+            pool.submit(scanner._wait_for_psi_activity_change, initial.revision, timeout=2)
+            for _ in range(2)
+        ]
+        assert all(waiting.acquire(timeout=2) for _ in observers)
+        transport.send_frame()
+        active = scanner._psi_activity_snapshot()
+        assert active.active and active.revision == initial.revision + 1
+        assert all(observer.result(timeout=2) is active for observer in observers)
+
+        inactive_wait = pool.submit(
+            scanner._wait_for_psi_activity_change, active.revision, timeout=2,
+        )
+        assert waiting.acquire(timeout=2)
+        transport.set_connected(False)
+        inactive = inactive_wait.result(timeout=2)
+        assert inactive is not None and not inactive.active
+        assert inactive.revision == active.revision + 1 and inactive.generation > active.generation
+
+
+def test_psi_activity_wait_coalesces_edges_and_skips_ack_and_duplicate_updates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport = PsiReplyTransport("ack+xml")
+    scanner = SDS200.from_transport(transport, expected_model="SDS200")
+    notifications: list[tuple[bool, int]] = []
+    notify_all = scanner._psi_activity_changed.notify_all
+
+    def record_notification() -> None:
+        observation = scanner._psi_activity
+        notifications.append((observation.active, observation.revision))
+        notify_all()
+
+    monkeypatch.setattr(scanner._psi_activity_changed, "notify_all", record_notification)
+    with scanner:
+        initial = scanner._psi_activity_snapshot()
+        scanner.start_scanner_info_push(timeout=1)
+        transport.send_frame()
+        scanner.stop_scanner_info_push()
+        scanner.stop_scanner_info_push()
+        transport.send_frame()
+
+        transport.reply = "ack"
+        with pytest.raises(CommandTimeoutError, match="first PSI"):
+            scanner.start_scanner_info_push(timeout=0.05)
+        latest = scanner._psi_activity_snapshot()
+        assert scanner._wait_for_psi_activity_change(initial.revision, timeout=0.01) is latest
+        assert not latest.active and latest.revision == initial.revision + 2
+        assert scanner._wait_for_psi_activity_change(latest.revision, timeout=0.01) is None
+        assert notifications == [(True, initial.revision + 1), (False, initial.revision + 2)]
+
+
+@pytest.mark.parametrize("reply", ["xml", "ack+xml"])
+def test_psi_activity_observes_only_confirmed_changes(reply: Literal["xml", "ack+xml"]) -> None:
+    transport = PsiReplyTransport(reply)
+    scanner = SDS200.from_transport(transport, expected_model="SDS200")
+
+    def check_ack_has_not_confirmed_activity() -> None:
+        pending = scanner._psi_activity_snapshot()
+        assert not pending.active and pending.revision == initial.revision
+
+    transport.after_ack = check_ack_has_not_confirmed_activity
+    with scanner:
+        initial = scanner._psi_activity_snapshot()
+        assert not initial.active
+        assert scanner.start_scanner_info_push(timeout=1).command == "PSI"
+        active = scanner._psi_activity_snapshot()
+        assert scanner.psi_active and active.active
+        assert active.revision == initial.revision + 1
+        assert active.generation > initial.generation
+        transport.send_frame()
+        transport.send_frame()
+        assert scanner._psi_activity_snapshot() == active
+
+        scanner.stop_scanner_info_push()
+        stopped = scanner._psi_activity_snapshot()
+        assert not scanner.psi_active and not stopped.active
+        assert stopped.revision == active.revision + 1
+        assert stopped.generation > active.generation
+        transport.send_frame()  # A frame without a configured PSI session.
+        assert scanner._psi_activity_snapshot() == stopped
+
+
+def test_psi_activity_stays_inactive_after_ack_only_recovery_timeout() -> None:
+    transport = PsiReplyTransport("xml")
+    scanner = SDS200.from_transport(transport, expected_model="SDS200")
+    with scanner:
+        scanner.start_scanner_info_push(timeout=1)
+        previous = scanner._psi_activity_snapshot()
+        scanner.stop_scanner_info_push()
+        stopped = scanner._psi_activity_snapshot()
+        transport.reply = "ack"
+        with pytest.raises(CommandTimeoutError, match="first PSI"):
+            scanner.start_scanner_info_push(timeout=0.05)
+        failed = scanner._psi_activity_snapshot()
+        assert scanner.connected and scanner.psi_interval_ms is None
+        assert not scanner.psi_active and not failed.active
+        assert failed.revision == stopped.revision == previous.revision + 1
+        assert failed.generation > stopped.generation
+        transport.send_frame()
+        assert scanner._psi_activity_snapshot() == failed
+        assert transport.writes == ["PSI,500", "PSI,0", "PSI,500", "PSI,0"]
+
+
+def test_psi_activity_confirms_with_preconnected_transport_without_initial_callback() -> None:
+    transport = PsiReplyTransport("xml")
+    transport.set_connected(True)
+    scanner = SDS200.from_transport(transport, expected_model="SDS200")
+    connections: list[bool] = []
+    scanner.on_connection(connections.append)
+
+    with scanner:
+        assert scanner.connected and connections == []
+        scanner.start_scanner_info_push(timeout=1)
+        assert scanner._psi_activity_snapshot().active
+    assert not scanner.psi_active and connections == [False]
+
+
+def test_psi_start_returns_confirmed_frame_if_transport_disconnects_during_delivery() -> None:
+    transport = PsiReplyTransport("xml")
+    scanner = SDS200.from_transport(transport, expected_model="SDS200")
+
+    def disconnect_on_frame(_info: ScannerInfo) -> None:
+        transport.set_connected(False)
+
+    scanner.on_psi(disconnect_on_frame)
+    with scanner:
+        initial = scanner._psi_activity_snapshot()
+        first = scanner.start_scanner_info_push(timeout=1)
+        invalidated = scanner._psi_activity_snapshot()
+        assert first.command == "PSI" and first.channel == "Fixture channel"
+        assert not scanner.connected and not invalidated.active
+        assert invalidated.revision == initial.revision + 2
+        assert invalidated.generation > initial.generation
+
+
+def test_psi_activity_cannot_be_reconfirmed_by_a_parse_from_before_reconnect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport = PsiReplyTransport("xml")
+    scanner = SDS200.from_transport(transport, expected_model="SDS200")
+    parse_started, release_parse = threading.Event(), threading.Event()
+    parse = scanner.xml_parser.parse
+    received: list[ScannerInfo] = []
+    scanner.on_psi(lambda info: received.append(info) if isinstance(info, ScannerInfo) else None)
+
+    def hold_parse(command: str, xml: str) -> ScannerInfo:
+        parse_started.set()
+        assert release_parse.wait(2)
+        return parse(command, xml)
+
+    with scanner, ThreadPoolExecutor(max_workers=1) as pool:
+        scanner.start_scanner_info_push(timeout=1)
+        active = scanner._psi_activity_snapshot()
+        transport.reply = "ack"
+        monkeypatch.setattr(scanner.xml_parser, "parse", hold_parse)
+        late_parse = pool.submit(transport.send_frame)
+        try:
+            assert parse_started.wait(2)
+            transport.set_connected(False)
+            disconnected = scanner._psi_activity_snapshot()
+            assert not disconnected.active
+            assert disconnected.revision == active.revision + 1
+            assert disconnected.generation > active.generation
+            transport.set_connected(True)
+            reconnected = scanner._psi_activity_snapshot()
+            assert not reconnected.active and reconnected.revision == disconnected.revision
+            assert reconnected.generation > disconnected.generation
+        finally:
+            release_parse.set()
+
+        late_parse.result(timeout=2)
+        assert scanner._psi_activity_snapshot() == reconnected
+        assert len(received) == 2 and received[-1].channel == "Fixture channel"
+        transport.send_frame()
+        current = scanner._psi_activity_snapshot()
+        assert current.active and current.revision == reconnected.revision + 1
+        assert current.generation == reconnected.generation
+
+
+def test_psi_start_return_cannot_reconfirm_a_frame_from_a_prior_parse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport = PsiReplyTransport("xml")
+    scanner = SDS200.from_transport(transport, expected_model="SDS200")
+    parse_started, release_parse, acknowledged = (threading.Event() for _ in range(3))
+    parse = scanner.xml_parser.parse
+
+    def hold_parse(command: str, xml: str) -> ScannerInfo:
+        parse_started.set()
+        assert release_parse.wait(2)
+        return parse(command, xml)
+
+    with scanner, ThreadPoolExecutor(max_workers=2) as pool:
+        scanner.start_scanner_info_push(timeout=1)
+        active = scanner._psi_activity_snapshot()
+        monkeypatch.setattr(scanner.xml_parser, "parse", hold_parse)
+        old_parse = pool.submit(transport.send_frame)
+        try:
+            assert parse_started.wait(2)
+            scanner.stop_scanner_info_push()
+            transport.reply = "ack"
+            transport.after_ack = acknowledged.set
+            restart = pool.submit(scanner.start_scanner_info_push, timeout=2)
+            assert acknowledged.wait(2)
+            waiting = scanner._psi_activity_snapshot()
+            assert not waiting.active and waiting.generation > active.generation
+        finally:
+            release_parse.set()
+
+        old_parse.result(timeout=2)
+        assert restart.result(timeout=2).channel == "Fixture channel"
+        assert scanner._psi_activity_snapshot() == waiting
+        transport.send_frame()
+        assert scanner._psi_activity_snapshot().revision == waiting.revision + 1
+        assert scanner.psi_active
 
 
 def test_psi_start_keeps_transaction_lock_until_frame_after_ack() -> None:
@@ -2192,8 +2444,7 @@ def test_close_stops_psi_renewal_after_transport_disconnect() -> None:
     transport = FakeTransport("udp://scanner")
     radio = SDS200.from_transport(transport, expected_model="SDS200")
     radio.connect()
-    radio._psi_interval_ms = 500
-    radio._psi_active = True
+    radio._confirm_psi_activity(radio._reset_psi_activity(500))
     radio._psi_renewal_interval = 10.0
     radio._start_psi_renewal()
 

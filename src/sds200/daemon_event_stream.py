@@ -23,6 +23,7 @@ from .daemon_runtime import (
     DaemonRuntimeTransition,
 )
 from .models import ScannerInfo
+from .radio import SDSScanner, _PsiActivityObservation
 from .state import RadioStateSnapshot, StateChange
 
 logger = logging.getLogger(__name__)
@@ -161,6 +162,21 @@ class DaemonEventStream:
     def subscribe(self) -> DaemonEventSubscription:
         return self._publisher.subscribe()
 
+    def _subscribe_with_psi_activity(
+        self,
+    ) -> tuple[DaemonEventSubscription, _PsiActivityObservation | None]:
+        """Pair the queued initial snapshot with its PSI observation."""
+        return self._publisher._subscribe_with_snapshot(self._snapshot_with_psi_activity)
+
+    def _wait_for_psi_activity_change(
+        self, after_revision: int, *, timeout: float,
+    ) -> _PsiActivityObservation | None:
+        """Wait for a private scanner change independently of public event delivery."""
+        scanner = self.runtime.scanner
+        if not isinstance(scanner, SDSScanner):
+            return None
+        return scanner._wait_for_psi_activity_change(after_revision, timeout=timeout)
+
     def close(self) -> None:
         with self._lock:
             if self._closed:
@@ -181,7 +197,15 @@ class DaemonEventStream:
             self._publisher.close()
 
     def _snapshot(self) -> Mapping[str, object]:
-        snapshot = self.runtime.snapshot().as_dict()
+        return self._with_recording(self.runtime.snapshot().as_dict())
+
+    def _snapshot_with_psi_activity(
+        self,
+    ) -> tuple[Mapping[str, object], _PsiActivityObservation | None]:
+        snapshot, activity = self.runtime._capture_snapshot(include_psi_activity=True)
+        return self._with_recording(snapshot.as_dict()), activity
+
+    def _with_recording(self, snapshot: Mapping[str, object]) -> Mapping[str, object]:
         manager = self.recording_manager
         if manager is None:
             return snapshot
