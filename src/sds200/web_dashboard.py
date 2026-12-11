@@ -96,6 +96,38 @@ WEB_DASHBOARD_HOME_ASSISTANT_INGRESS_FORBIDDEN_DETAIL = (
 )
 
 _WEB_ASSET_PACKAGE = "sds200.web_assets"
+_WEB_THEME_ARTWORK = {
+    "noir-detective-office.webp": "image/webp",
+    "noir-detective-office.svg": "image/svg+xml",
+    "art-deco-radio-cabinet.webp": "image/webp",
+    "art-deco-radio-cabinet.svg": "image/svg+xml",
+    "cold-war-radar-console.webp": "image/webp",
+    "cold-war-radar-console.svg": "image/svg+xml",
+    "comic-radio-city.webp": "image/webp",
+    "comic-radio-city.svg": "image/svg+xml",
+    "desert-empire-observatory.webp": "image/webp",
+    "desert-empire-observatory.svg": "image/svg+xml",
+    "dieselpunk-dispatch-board.webp": "image/webp",
+    "dieselpunk-dispatch-board.svg": "image/svg+xml",
+    "fantasy-cartographer-atlas.webp": "image/webp",
+    "fantasy-cartographer-atlas.svg": "image/svg+xml",
+    "gothic-cathedral-nave.webp": "image/webp",
+    "gothic-cathedral-nave.svg": "image/svg+xml",
+    "steampunk-telegraph-desk.webp": "image/webp",
+    "steampunk-telegraph-desk.svg": "image/svg+xml",
+    "retro-arcade-cabinet.webp": "image/webp",
+    "retro-arcade-cabinet.svg": "image/svg+xml",
+    "y2k-media-receiver.webp": "image/webp",
+    "y2k-media-receiver.svg": "image/svg+xml",
+    "mecha-service-cockpit.webp": "image/webp",
+    "mecha-service-cockpit.svg": "image/svg+xml",
+    "motorsport-pit-wall-booth.webp": "image/webp",
+    "motorsport-pit-wall-booth.svg": "image/svg+xml",
+    "national-parks-ranger-station.webp": "image/webp",
+    "national-parks-ranger-station.svg": "image/svg+xml",
+    "solarpunk-greenhouse-relay.webp": "image/webp",
+    "solarpunk-greenhouse-relay.svg": "image/svg+xml",
+}
 _WEB_STYLESHEET_CASCADE_LAYERS = (
     "sdsctl-viewport-contract, sdsctl-shared, sdsctl-managed-theme"
 )
@@ -672,7 +704,7 @@ def create_web_dashboard_app(
     if lan_authentication is not None:
         display_theme_paths = frozenset(
             "/" + asset.manifest.stylesheet_url for asset in web_theme_runtime.assets
-        )
+        ) | {f"/assets/themes/{artwork}" for artwork in _WEB_THEME_ARTWORK}
         if supplemental_consumer:
             display_theme_paths |= {"/assets/mimic-supplemental.js"}
         if browser_device_sessions is not None:
@@ -855,6 +887,25 @@ def create_web_dashboard_app(
         return Response(
             content=_theme_bootstrap_script(web_theme_runtime),
             media_type="application/javascript",
+            headers=dict(_WEB_RESPONSE_HEADERS),
+        )
+
+    @app.get("/assets/theme-artwork.js", include_in_schema=False, response_class=Response)
+    def theme_artwork_script() -> Response:
+        return _asset_response("theme-artwork.js", media_type="application/javascript")
+
+    @app.get("/assets/themes/{artwork}", include_in_schema=False, response_class=Response)
+    def theme_artwork(artwork: str) -> Response:
+        media_type = _WEB_THEME_ARTWORK.get(artwork)
+        if media_type is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Theme asset not found.",
+                headers=dict(_WEB_RESPONSE_HEADERS),
+            )
+        return Response(
+            content=files("sds200.themes.web").joinpath(artwork).read_bytes(),
+            media_type=media_type,
             headers=dict(_WEB_RESPONSE_HEADERS),
         )
 
@@ -2236,7 +2287,7 @@ def _dashboard_shell(
             f'          <option value="{theme.identifier}">'
             f"{escape(theme.label)}</option>"
         )
-        for theme in runtime.registry.themes
+        for theme in sorted(runtime.registry.themes, key=lambda item: item.label.casefold())
     )
     system_palette_options = "\n".join(
         (

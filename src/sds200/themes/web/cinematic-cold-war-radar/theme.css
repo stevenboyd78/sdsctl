@@ -96,7 +96,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :root[data-theme="cinematic-cold-war-radar"][data-theme-effects="full"][data-theme-activity="active"]
+  :root[data-theme="cinematic-cold-war-radar"][data-connection-state="online"][data-theme-telemetry="live"][data-theme-effects="full"][data-theme-activity="active"]
     .radio-field-groups::before {
     animation: cold-war-radar-telemetry-sweep 4.8s linear infinite;
   }
@@ -105,6 +105,235 @@
 @keyframes cold-war-radar-telemetry-sweep {
   from { rotate: 0turn; }
   to { rotate: 1turn; }
+}
+
+/* Keep the scope and receiver rack visible beside the working console. */
+@media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+  :root[data-theme="cinematic-cold-war-radar"] {
+    --radar-scope-gutter: min(25vw, 30rem);
+    --radar-rack-gutter: min(15vw, 18rem);
+    --radar-console-art: url("../cold-war-radar-console.webp");
+    --radar-metal: #202719;
+    --radar-bezel: #807f55;
+    --radar-amber: #f3cd81;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"][data-theme-artwork="vector"] {
+    --radar-console-art: url("../cold-war-radar-console.svg");
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] body {
+    background: var(--radar-console-art) center / cover fixed no-repeat #0d140b;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .site-header {
+    border: 1px solid var(--radar-bezel);
+    background:
+      repeating-linear-gradient(0deg, transparent 0 2px, rgb(225 215 171 / 0.035) 2px 3px),
+      linear-gradient(180deg, #353c2b, #161c14) #161c14;
+    box-shadow: inset 0 0 0 3px #1a1f16, var(--shadow);
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .site-header::after {
+    bottom: 0.23rem;
+    background: repeating-linear-gradient(90deg, #efbf70 0 1.5rem, transparent 1.5rem 1.9rem);
+    box-shadow: 0 0 0.5rem rgb(239 191 112 / 0.58);
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .workspace-shell {
+    margin-inline: var(--radar-scope-gutter) var(--radar-rack-gutter);
+    padding: clamp(0.25rem, 0.65vw, 0.7rem);
+    border: 0.2rem double var(--radar-bezel);
+    background: linear-gradient(0deg, #171e15, #2c3322) var(--radar-metal);
+    box-shadow: inset 0 0 0 2px #141a12, 0 0.8rem 2.1rem #050805;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .workspace-tabs {
+    border: 1px solid #777753;
+    padding: 0.35rem;
+    background: #121a11;
+    box-shadow: inset 0 1px 3px #070a07;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .workspace-tabs [role="tab"] {
+    color: #efe9c9;
+    border-color: #838364;
+    background: linear-gradient(#3b4332, #252d21) #252d21;
+    box-shadow: inset 0 1px #84866b, inset 0 -0.18rem #0f1510;
+    letter-spacing: 0.035em;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .workspace-tabs [role="tab"][aria-selected="true"] {
+    color: #201c12;
+    border-color: #ffe4a6;
+    background: linear-gradient(#f3cd81, #bc9558) #e3ba72;
+    box-shadow: inset 0 1px #fff0bb, inset 0 -0.18rem #956b3d;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"]
+    .workspace-tabs [role="tab"]:hover:not([aria-selected="true"]) {
+    color: #fff0c6;
+    background: #44543b;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .workspace-deck {
+    background: #080f0a;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] #radio-activity-panel {
+    border: 0.18rem double #81855b;
+    background: linear-gradient(180deg, #172619, #0b150b 75%) #0b150b;
+    box-shadow: inset 0 0 0 1px #272d1d, inset 0 0 2rem #071008;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] #radio-activity-panel .panel-header {
+    padding: 0.28rem 0.6rem;
+    background: linear-gradient(90deg, #282f21, #121a13) #182017;
+    border: 1px solid #717753;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] #activity-title {
+    color: var(--radar-amber);
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .radio-view-controls {
+    padding: 0.2rem 0.35rem;
+    border-left: 1px solid #63714e;
+    border-color: #63714e;
+    background: #18231a;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .radio-view-controls button[aria-pressed="true"] {
+    color: #142016;
+    border-color: #aff4ab;
+    background: #a6e4a1;
+    box-shadow: inset 0 0 0 1px #d4fac2;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .scanner-display-context {
+    padding: 0.4rem;
+    border: 1px solid #84966a;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 3px, rgb(159 241 133 / 0.045) 3px 4px),
+      radial-gradient(ellipse at 46% 40%, #13361d, #07180d 80%) #0b2010;
+    box-shadow: inset 0 0 1.1rem #071208;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .scanner-display-context::after {
+    min-height: 0;
+    border: 1px solid rgb(120 172 103 / 0.24);
+    background:
+      linear-gradient(0deg, transparent 49.7%, rgb(120 172 103 / 0.27) 50%, transparent 50.3%),
+      linear-gradient(90deg, transparent 49.7%, rgb(120 172 103 / 0.27) 50%, transparent 50.3%),
+      repeating-linear-gradient(0deg, transparent 0 calc(20% - 1px), rgb(120 172 103 / 0.1) calc(20% - 1px) 20%),
+      repeating-linear-gradient(90deg, transparent 0 calc(12.5% - 1px), rgb(120 172 103 / 0.1) calc(12.5% - 1px) 12.5%);
+    content: "";
+    pointer-events: none;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .scanner-display-hierarchy {
+    border-color: #54815a;
+    background: #102b18;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .scanner-display-hierarchy [data-hold-scope] {
+    min-height: clamp(4.25rem, 12vh, 8rem);
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .scanner-display-hierarchy > div:not([data-hold-state="held"]) {
+    border-color: #54815a;
+    background: linear-gradient(90deg, #183721, #0e2816) #102b18;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .scanner-display-favorites dd,
+  :root[data-theme="cinematic-cold-war-radar"] .scanner-display-hierarchy dd {
+    font-family: "IBM Plex Mono", monospace;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .radio-field-groups {
+    background: #0c2011;
+    border: 1px solid #658662;
+    box-shadow: inset 0 0 1.4rem #071609;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .radio-field-group h3 {
+    padding: 0.3rem 0.42rem;
+    border-block-end: 1px solid #536c4c;
+    background: #243b22;
+    color: #d9e8bf;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .radio-field-list > div {
+    align-content: center;
+    padding: 0.23rem 0.38rem;
+    border: 1px solid #3a623d;
+    background: #14321a;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .radio-field-list dd {
+    color: #d2f7b7;
+    font-family: "IBM Plex Mono", monospace;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .radio-summary {
+    padding: 0.26rem 0.44rem;
+    border: 1px solid #87916a;
+    background: linear-gradient(90deg, #28301f, #151e16) #1c251a;
+  }
+
+  :root[data-theme="cinematic-cold-war-radar"] .radio-summary dd {
+    color: var(--radar-amber);
+    font-family: "IBM Plex Mono", monospace;
+  }
+}
+
+@layer sdsctl-viewport-contract {
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-cold-war-radar"] .workspace-tabs {
+      grid-template-columns: none !important;
+      grid-auto-columns: minmax(0, 1fr) !important;
+      grid-auto-flow: column !important;
+    }
+
+    :root[data-theme="cinematic-cold-war-radar"] .workspace-tabs [role="tab"] {
+      padding-inline: 0.3rem !important;
+    }
+
+    :root[data-theme="cinematic-cold-war-radar"] #radio-activity-panel {
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr) !important;
+      grid-template-rows: auto auto minmax(0, 1fr) auto !important;
+    }
+
+    :root[data-theme="cinematic-cold-war-radar"] #radio-activity-panel
+      > :is(.panel-header, .radio-view-controls, .radio-summary) {
+      grid-column: 1 / -1 !important;
+    }
+
+    :root[data-theme="cinematic-cold-war-radar"] #radio-activity-panel > .scanner-display-context {
+      grid-column: 1 !important;
+      grid-row: 3 !important;
+      grid-template-rows: auto auto minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-cold-war-radar"] #radio-activity-panel[data-active-radio-group="none"]
+      > .scanner-display-context {
+      grid-column: 1 / -1 !important;
+    }
+
+    :root[data-theme="cinematic-cold-war-radar"] #radio-activity-panel > .radio-field-groups {
+      grid-column: 2 !important;
+      grid-row: 3 !important;
+    }
+
+    :root[data-theme="cinematic-cold-war-radar"] #radio-activity-panel > .radio-summary {
+      grid-row: 4 !important;
+    }
+
+    :root[data-theme="cinematic-cold-war-radar"] .radio-field-group .radio-field-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      gap: 0.28rem !important;
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) { :root[data-theme="cinematic-cold-war-radar"] *, :root[data-theme="cinematic-cold-war-radar"] *::before, :root[data-theme="cinematic-cold-war-radar"] *::after { animation: none !important; transition: none !important; } }

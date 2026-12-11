@@ -355,7 +355,7 @@ def test_mission_control_short_production_hierarchy_uses_compact_instrument_bank
 
     assert field_list is not None and card is not None
     assert "grid-template-columns: repeat(4, minmax(0, 1fr)) !important;" in field_list[1]
-    assert "grid-template-rows: repeat(3, minmax(0, 1fr)) !important;" in field_list[1]
+    assert "grid-template-rows: repeat(3, minmax(max-content, 1fr)) !important;" in field_list[1]
     assert "align-content: stretch !important;" in field_list[1]
     assert "gap: 0.0625rem 0.35rem !important;" in field_list[1]
     assert "padding-block: 0.08rem !important;" in field_list[1]

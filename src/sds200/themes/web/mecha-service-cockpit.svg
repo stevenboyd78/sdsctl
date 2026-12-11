@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="bay" x2=".35" y2="1">
+      <stop stop-color="#465963"/>
+      <stop offset=".57" stop-color="#26363d"/>
+      <stop offset="1" stop-color="#20272b"/>
+    </linearGradient>
+    <linearGradient id="steel" x2="1" y2=".35">
+      <stop stop-color="#414b51"/>
+      <stop offset=".48" stop-color="#838f91"/>
+      <stop offset="1" stop-color="#364346"/>
+    </linearGradient>
+    <linearGradient id="ivory" x2="1" y2=".55">
+      <stop stop-color="#e1dfd4"/>
+      <stop offset=".28" stop-color="#bab8ac"/>
+      <stop offset=".59" stop-color="#efede4"/>
+      <stop offset="1" stop-color="#a39e8e"/>
+    </linearGradient>
+    <linearGradient id="piston" x2="1" y2=".06">
+      <stop stop-color="#26363d"/>
+      <stop offset=".16" stop-color="#748f9b"/>
+      <stop offset=".36" stop-color="#e9f2f1"/>
+      <stop offset=".51" stop-color="#88a4af"/>
+      <stop offset=".77" stop-color="#4f6976"/>
+      <stop offset="1" stop-color="#253239"/>
+    </linearGradient>
+    <linearGradient id="cylinder" x2="1" y2="0">
+      <stop stop-color="#59666a"/>
+      <stop offset=".19" stop-color="#929995"/>
+      <stop offset=".48" stop-color="#e0decc"/>
+      <stop offset=".7" stop-color="#a6a99d"/>
+      <stop offset="1" stop-color="#536168"/>
+    </linearGradient>
+    <linearGradient id="cyan" x2="0" y2="1">
+      <stop stop-color="#d6fffa"/>
+      <stop offset=".55" stop-color="#64c5d3"/>
+      <stop offset="1" stop-color="#397f91"/>
+    </linearGradient>
+    <linearGradient id="amber" x2="0" y2="1">
+      <stop stop-color="#ffedba"/>
+      <stop offset=".55" stop-color="#f0b860"/>
+      <stop offset="1" stop-color="#b4702c"/>
+    </linearGradient>
+    <pattern id="service" width="132" height="44" patternTransform="rotate(-35)" patternUnits="userSpaceOnUse">
+      <path d="M0 0h66v44H0z" fill="#b8793b"/>
+      <path d="M66 0h66v44H66z" fill="#353b3e"/>
+    </pattern>
+    <pattern id="vent" width="9" height="9" patternUnits="userSpaceOnUse">
+      <circle cx="4.5" cy="4.5" r="2" fill="#171f24"/>
+    </pattern>
+    <g id="bolt">
+      <circle r="9" fill="#30383d" stroke="#9ba3a4" stroke-width="2"/>
+      <path d="M-3.8-2L0-4l3.8 2v4L0 4l-3.8-2z" fill="#6e7779" stroke="#1d272c"/>
+    </g>
+    <g id="inspection-lamp">
+      <rect x="-13" y="-24" width="26" height="48" rx="4" fill="#374447" stroke="#9b9a8e" stroke-width="2"/>
+      <rect x="-8" y="-17" width="16" height="34" rx="3" fill="url(#amber)" stroke="#795939" stroke-width="1.5"/>
+      <path d="M-5-11h10m-10 7h10m-10 7h10m-10 7h10" stroke="#996130" stroke-opacity=".64"/>
+    </g>
+  </defs>
+
+  <rect width="1600" height="900" fill="url(#bay)"/>
+  <path d="M0 0h1600v54H0z" fill="#567079"/>
+  <path d="M236 14h193m747 0h212" stroke="#c2e2e5" stroke-width="7" stroke-opacity=".65"/>
+  <path d="M293 69H1307L1387 150V712L1307 795H293L213 712V150Z"
+        fill="url(#steel)" stroke="#222d33" stroke-width="12"/>
+  <path d="M307 107H1293L1349 163V699L1293 757H307L251 699V163Z"
+        fill="url(#bay)" stroke="#151e24" stroke-width="12"/>
+  <path d="M311 118h978l49 50v528l-49 50H311l-49-50V168z"
+        fill="none" stroke="#9ca9ad" stroke-opacity=".36" stroke-width="2"/>
+  <rect x="402" y="77" width="174" height="18" rx="6" fill="url(#vent)" stroke="#303b3d"/>
+  <rect x="1024" y="77" width="174" height="18" rx="6" fill="url(#vent)" stroke="#303b3d"/>
+  <rect x="402" y="766" width="174" height="18" rx="6" fill="url(#vent)" stroke="#303b3d"/>
+  <rect x="1024" y="766" width="174" height="18" rx="6" fill="url(#vent)" stroke="#303b3d"/>
+  <use href="#bolt" x="285" y="110"/><use href="#bolt" x="1315" y="110"/>
+  <use href="#bolt" x="266" y="735"/><use href="#bolt" x="1334" y="735"/>
+
+  <path d="M10 0h186l81 83-42 97-24 415-67 185L59 876H0V560L47 313V142z"
+        fill="url(#ivory)" stroke="#666e6e" stroke-width="5"/>
+  <path d="M132 15h48l72 69-34 82H173l18-92z" fill="#a9a598" stroke="#676b66" stroke-width="3"/>
+  <path d="M183 232l-9 324-53 175L90 761" fill="none" stroke="#bab8aa" stroke-width="14"/>
+  <path d="M139 438c17 126-9 270-79 346" fill="none" stroke="#2b3439" stroke-width="16"/>
+  <path d="M138 437c15 123-9 269-80 346" fill="none" stroke="#7f8a8c" stroke-width="10" stroke-dasharray="1 4"/>
+  <path d="M117 559l27 10m-39 87 20 7m-56 70 22 13" stroke="#414f51" stroke-width="10"/>
+  <use href="#bolt" x="70" y="88"/>
+  <!-- The mount pins, ram, gland, and barrel share one slanted axis. -->
+  <g transform="translate(146 171) rotate(9.75)" stroke-linejoin="round">
+    <path d="M-38 6v-36h76V6l-12 20h-52zM-37 529h74v42h-74z"
+          fill="url(#steel)" stroke="#49565c" stroke-width="4"/>
+    <path d="M-13 24h26v197h-26z" fill="url(#piston)" stroke="#293c46" stroke-width="3"/>
+    <path d="M-4 44v158" stroke="#eef7f5" stroke-opacity=".72" stroke-width="2.5"/>
+    <rect x="-31" y="216" width="62" height="290" rx="9" fill="url(#cylinder)" stroke="#45545a" stroke-width="4"/>
+    <rect x="-36" y="207" width="72" height="23" rx="5" fill="url(#steel)" stroke="#465459" stroke-width="4"/>
+    <rect x="-37" y="492" width="74" height="25" rx="5" fill="url(#steel)" stroke="#465459" stroke-width="4"/>
+    <path d="M-23 238h46m-46 241h46" fill="none" stroke="#647276" stroke-width="2"/>
+    <path d="M-18 246v219" fill="none" stroke="#f3f0df" stroke-opacity=".63" stroke-width="2.5"/>
+    <path d="M-15 506h30v21l10 13v10a25 25 0 0 1-50 0v-10l10-13z"
+          fill="url(#cylinder)" stroke="#465459" stroke-width="4"/>
+    <path d="M-14 35l-12-19V0a26 26 0 0 1 52 0v16L14 35z"
+          fill="url(#cylinder)" stroke="#465459" stroke-width="4"/>
+    <circle r="16" fill="#39464c" stroke="#aab2ac" stroke-width="2"/>
+    <circle cy="550" r="16" fill="#39464c" stroke="#aab2ac" stroke-width="2"/>
+    <use href="#bolt"/><use href="#bolt" y="550"/>
+  </g>
+  <use href="#inspection-lamp" x="185" y="289"/>
+  <use href="#inspection-lamp" x="177" y="469"/>
+
+  <path d="M1414 0h186v638l-58 124-64 95h-176l45-92 20-365 8-211z"
+        fill="url(#ivory)" stroke="#6c7474" stroke-width="5"/>
+  <path d="M1458 3l-33 155-36 60 49 14 61-58 32-171z" fill="#8d9490" stroke="#7a817c" stroke-width="2"/>
+  <path d="M1437 330l26-36h46l32 51v226l-38 49h-40l-27-39z" fill="#303e44" stroke="#6d8186" stroke-width="5"/>
+  <g transform="translate(1487 325)" stroke-linejoin="round">
+    <path d="M-23 0v-19h46V0l-7 18h-32zM-23 269h46v17h-46z"
+          fill="url(#steel)" stroke="#202b31" stroke-width="3"/>
+    <rect x="-9" y="13" width="18" height="82" fill="url(#piston)" stroke="#202b31" stroke-width="3"/>
+    <rect x="-24" y="88" width="48" height="153" rx="7" fill="url(#cylinder)" stroke="#26343b" stroke-width="4"/>
+    <rect x="-28" y="84" width="56" height="16" rx="3" fill="url(#steel)" stroke="#26343b" stroke-width="3"/>
+    <rect x="-28" y="228" width="56" height="16" rx="3" fill="url(#steel)" stroke="#26343b" stroke-width="3"/>
+    <path d="M-12 240h24v14l7 9v6a19 19 0 0 1-38 0v-6l7-9z"
+          fill="url(#cylinder)" stroke="#26343b" stroke-width="3"/>
+    <circle r="18" fill="url(#cylinder)" stroke="#26343b" stroke-width="3"/>
+    <use href="#bolt"/><use href="#bolt" y="269"/>
+    <path d="M-13 111v106" stroke="#f3f0df" stroke-opacity=".55" stroke-width="2"/>
+  </g>
+  <rect x="1448" y="244" width="79" height="34" rx="6" fill="#55646a" stroke="#8a9d9e" stroke-width="3"/>
+  <rect x="1454" y="250" width="67" height="22" rx="5" fill="url(#cyan)" stroke="#556d76" stroke-width="2"/>
+  <use href="#bolt" x="1548" y="188"/><use href="#bolt" x="1425" y="673"/>
+
+  <path d="M36 804H1564L1600 860V900H0V862Z" fill="url(#steel)" stroke="#3b4649" stroke-width="5"/>
+  <path d="M74 847h1452l38 53H38Z" fill="url(#service)" stroke="#616d6e" stroke-width="2"/>
+  <use href="#bolt" x="287" y="875"/><use href="#bolt" x="1313" y="875"/>
+</svg>

@@ -37,6 +37,13 @@ sit beside the filename and metadata together, and short-landscape Waterfall
 telemetry uses tighter vertical padding. These are spacing changes, not smaller
 fonts, hidden fields, or reduced control sizes.
 
+On wide displays, Wizarding Archive uses IM Fell English for the Hierarchy
+heading and field names. The values use the theme's regular serif face, and
+Georgia serves as the fallback if the bundled font cannot load.
+
+Noir Detective's wide scanner report pairs Courier-style field labels with
+bundled Patrick Hand for entered values. Georgia is the value fallback.
+
 Rapid Response and OCR-A are not bundled or offered. Matrix readouts disable
 ligatures and decorative text shadows. Mimic-SDS retains its scanner-oriented
 field fonts; this does not change the TUI terminal font, Home Assistant cards,

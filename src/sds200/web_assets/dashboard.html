@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="assets/lcars-v2.css">
   <link rel="stylesheet" href="assets/theme-typography.css">
   <script src="assets/theme-bootstrap.js"></script>
+  <script src="assets/theme-artwork.js"></script>
   <script src="assets/lcars-v2.js"></script>
   <script src="assets/theme-typography.js"></script>
   <script src="assets/matrix-rain.js" defer></script>
@@ -706,9 +707,12 @@
       <div class="theme-picker">
         <label for="theme-select">Theme</label>
         <div class="theme-picker-controls">
-          <select id="theme-select">
-            <!-- SDSCTL_THEME_OPTIONS -->
-          </select>
+          <div class="theme-select-field">
+            <select id="theme-select">
+              <!-- SDSCTL_THEME_OPTIONS -->
+            </select>
+            <span id="theme-select-value" aria-hidden="true"></span>
+          </div>
           <details id="theme-rotation-settings" class="theme-rotation-settings">
             <summary aria-label="Theme rotation settings">Rotation</summary>
             <div class="theme-rotation-controls">
@@ -799,6 +803,17 @@
             <option value="system">System fonts</option>
           </select>
         </div>
+      </div>
+
+      <div id="theme-artwork-picker" class="system-palette-picker" hidden>
+        <label for="theme-artwork-select">Artwork</label>
+        <select id="theme-artwork-select" aria-describedby="theme-artwork-description">
+          <option value="photo">Photo</option>
+          <option value="vector">Vector</option>
+        </select>
+        <p id="theme-artwork-description" class="native-menu-help">
+          Used in the wide layout. Vector artwork stays sharp at any display size.
+        </p>
       </div>
 
       <div id="theme-effects-controls" class="system-palette-picker">

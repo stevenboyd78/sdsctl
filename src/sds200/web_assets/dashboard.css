@@ -15,7 +15,7 @@
   box-sizing: border-box;
 }
 html {
-  min-width: 18rem;
+  min-width: min(18rem, 100%);
   background: var(--background);
 }
 body {

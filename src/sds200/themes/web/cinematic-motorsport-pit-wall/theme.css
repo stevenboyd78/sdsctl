@@ -10,7 +10,7 @@
 }
 :root[data-theme="cinematic-motorsport-pit-wall"] body { background: linear-gradient(45deg, rgb(255 255 255 / 0.018) 25%, transparent 25% 75%, rgb(255 255 255 / 0.018) 75%), linear-gradient(45deg, rgb(255 255 255 / 0.018) 25%, transparent 25% 75%, rgb(255 255 255 / 0.018) 75%), radial-gradient(circle at 80% 0%, rgb(227 67 62 / 0.13), transparent 30%), #0d0f11; background-size: 1rem 1rem, 1rem 1rem, auto, auto; background-position: 0 0, 0.5rem 0.5rem, 0 0, 0 0; }
 :root[data-theme="cinematic-motorsport-pit-wall"] .site-header { position: relative; border: 1px solid #697178; border-left: 0.5rem solid var(--accent); border-radius: 0; background: linear-gradient(105deg, #282d31, #111416 72%); box-shadow: var(--shadow); }
-:root[data-theme="cinematic-motorsport-pit-wall"] .site-header::after { position: absolute; right: 1rem; bottom: 0.45rem; width: min(28rem, 36vw); height: 0.3rem; background: repeating-linear-gradient(90deg, #f3f4f4 0 0.65rem, #171a1d 0.65rem 1.3rem); content: ""; border-bottom: 0.12rem solid var(--accent); }
+:root[data-theme="cinematic-motorsport-pit-wall"] .site-header::after { position: absolute; right: 1rem; bottom: 0.15rem; width: min(28rem, 36vw); height: 0.3rem; background: repeating-linear-gradient(90deg, #f3f4f4 0 0.65rem, #171a1d 0.65rem 1.3rem); content: ""; border-bottom: 0.12rem solid var(--accent); }
 :root[data-theme="cinematic-motorsport-pit-wall"] :is(.brand h1, .panel h2, .panel h3, .workspace-tabs [role="tab"]) { font-family: "Barlow Condensed", sans-serif; letter-spacing: 0.1em; text-transform: uppercase; }
 :root[data-theme="cinematic-motorsport-pit-wall"] .workspace-shell { border: 1px solid #697178; border-radius: 0; background: #111416; box-shadow: var(--shadow); }
 :root[data-theme="cinematic-motorsport-pit-wall"] .workspace-tabs { border-bottom: 2px solid #697178; background: #1d2124; }
@@ -23,12 +23,14 @@
 :root[data-theme="cinematic-motorsport-pit-wall"] .radio-view-controls { border: 1px solid #545c62; border-left: 0.35rem solid var(--warning); border-radius: 0; background: #1d2124; }
 :root[data-theme="cinematic-motorsport-pit-wall"] .radio-field-groups { border-color: #41484d; background: rgb(227 67 62 / 0.035); }
 :root[data-theme="cinematic-motorsport-pit-wall"] :is(button, .recording-action, select, input, textarea) { border-color: #697178; border-radius: 0; background: linear-gradient(#343a3e, #191c1f); color: var(--text); }
-:root[data-theme="cinematic-motorsport-pit-wall"] :is(button, .recording-action):hover:not(:disabled) { border-color: var(--accent-strong); background: #6c2928; }
+:root[data-theme="cinematic-motorsport-pit-wall"] :is(button, .recording-action):hover:not(:disabled):not([aria-selected="true"]):not([aria-pressed="true"]) { border-color: var(--accent-strong); background: #6c2928; }
+:root[data-theme="cinematic-motorsport-pit-wall"] .radio-view-controls button[aria-pressed="true"] { border-color: #ffc75b; color: #191410; background: #ffc75b; }
 :root[data-theme="cinematic-motorsport-pit-wall"] .status-badge { border-radius: 0; letter-spacing: 0.1em; text-transform: uppercase; }
 
 /* Live scanner telemetry uses reserved pit-wall frame edges. RSSI controls the
  * header timing stripe; signal drives a segmented RPM rail along the deck. */
 :root[data-theme="cinematic-motorsport-pit-wall"] .site-header::after {
+  display: none;
   transform-origin: right center;
 }
 
@@ -55,21 +57,30 @@
   opacity: 0;
 }
 
-:root[data-theme="cinematic-motorsport-pit-wall"][data-theme-effects="subtle"][data-theme-rssi-state="available"]
+:root[data-theme="cinematic-motorsport-pit-wall"]:is(
+  [data-connection-state="online"][data-theme-telemetry="live"],
+  [data-connection-state="preview"][data-theme-telemetry="preview"]
+)[data-theme-effects="subtle"][data-theme-rssi-state="available"]
   .site-header::after {
   transform: scaleX(calc(0.65 + var(--theme-rssi-normalized, 0.5) * 0.35));
   opacity: 0.76;
   transition: transform 720ms ease-out, opacity 240ms ease-out;
 }
 
-:root[data-theme="cinematic-motorsport-pit-wall"][data-theme-effects="subtle"][data-theme-signal-state="available"]
+:root[data-theme="cinematic-motorsport-pit-wall"]:is(
+  [data-connection-state="online"][data-theme-telemetry="live"],
+  [data-connection-state="preview"][data-theme-telemetry="preview"]
+)[data-theme-effects="subtle"][data-theme-signal-state="available"]
   .workspace-deck::after {
   transform: scaleX(calc(0.24 + var(--theme-signal-normalized, 0.5) * 0.46));
   opacity: 0.62;
   transition: transform 620ms ease-out, opacity 240ms ease-out;
 }
 
-:root[data-theme="cinematic-motorsport-pit-wall"][data-theme-effects="full"][data-theme-rssi-state="available"]
+:root[data-theme="cinematic-motorsport-pit-wall"]:is(
+  [data-connection-state="online"][data-theme-telemetry="live"],
+  [data-connection-state="preview"][data-theme-telemetry="preview"]
+)[data-theme-effects="full"][data-theme-rssi-state="available"]
   .site-header::after {
   transform: scaleX(calc(0.2 + var(--theme-rssi-normalized, 0.5) * 0.8));
   opacity: 1;
@@ -80,7 +91,10 @@
   transition: transform 480ms cubic-bezier(0.2, 0.75, 0.25, 1), opacity 220ms ease-out;
 }
 
-:root[data-theme="cinematic-motorsport-pit-wall"][data-theme-effects="full"][data-theme-signal-state="available"]
+:root[data-theme="cinematic-motorsport-pit-wall"]:is(
+  [data-connection-state="online"][data-theme-telemetry="live"],
+  [data-connection-state="preview"][data-theme-telemetry="preview"]
+)[data-theme-effects="full"][data-theme-signal-state="available"]
   .workspace-deck::after {
   transform: scaleX(calc(0.12 + var(--theme-signal-normalized, 0.5) * 0.88));
   opacity: 0.96;
@@ -90,7 +104,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :root[data-theme="cinematic-motorsport-pit-wall"][data-theme-effects="full"][data-theme-activity="active"]
+  :root[data-theme="cinematic-motorsport-pit-wall"][data-connection-state="online"][data-theme-telemetry="live"][data-theme-effects="full"][data-theme-activity="active"]
     :is(.site-header, .workspace-deck)::after {
     animation: motorsport-pit-telemetry-sweep 1.2s linear infinite;
   }
@@ -103,3 +117,282 @@
 
 @media (prefers-reduced-motion: reduce) { :root[data-theme="cinematic-motorsport-pit-wall"] *, :root[data-theme="cinematic-motorsport-pit-wall"] *::before, :root[data-theme="cinematic-motorsport-pit-wall"] *::after { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) { :root[data-theme="cinematic-motorsport-pit-wall"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; } :root[data-theme="cinematic-motorsport-pit-wall"] :is(.site-header, .workspace-shell, .workspace-tabs, .workspace-deck, [data-workspace-pane], .panel, .radio-view-controls, .radio-field-groups) { background: Canvas; box-shadow: none; } :root[data-theme="cinematic-motorsport-pit-wall"] :is(.site-header, .workspace-deck)::after { display: none; } }
+
+/* Place workspace cue keys beside a timing display with a separate inspection tray. */
+@media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+  :root[data-theme="cinematic-motorsport-pit-wall"] {
+    --pit-wall-view: url("../motorsport-pit-wall-booth.webp");
+    --pit-frame: #6c7884;
+    --pit-track: #1f2630;
+    --pit-ink: #15191f;
+    --pit-red: #d74f44;
+    --pit-amber: #f6c277;
+    --pit-carbon: repeating-linear-gradient(139deg, rgb(139 152 169 / 0.15) 0 2px, transparent 2px 5px);
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"][data-theme-artwork="vector"] {
+    --pit-wall-view: url("../motorsport-pit-wall-booth.svg");
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] body {
+    background: var(--pit-wall-view) center / cover fixed no-repeat #25232a;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .site-header {
+    border: 1px solid #77838f;
+    border-inline-start: 0.42rem solid var(--pit-red);
+    border-block-end: 0.15rem solid #433b38;
+    background: var(--pit-carbon), linear-gradient(105deg, #313a44, #1a222b 57%, #302b31) #252c35;
+    box-shadow: inset 0 0 0 0.2rem #272d37, 0 0.46rem 1.05rem rgb(0 0 0 / 0.54);
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .site-header::after {
+    display: block;
+    right: 0.44rem;
+    bottom: 0.15rem;
+    height: 0.19rem;
+    border: 0;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .workspace-shell {
+    margin-inline: clamp(4.3rem, 12vw, 19rem) clamp(4.3rem, 13.4vw, 21rem);
+    padding: clamp(0.29rem, 0.61vmin, 0.63rem);
+    border: 1px solid #7d8894;
+    border-radius: 0.2rem;
+    background: linear-gradient(105deg, #465363, #252e38 61%, #4b464b) #323c49;
+    box-shadow: inset 0 0 0 0.19rem #242c36, 0 0.75rem 1.8rem #101318;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .workspace-tabs {
+    padding: clamp(0.27rem, 0.64vmin, 0.66rem);
+    border: 1px solid var(--pit-frame);
+    background: var(--pit-carbon), #1d252e;
+    box-shadow: inset 0 0 0 0.16rem #171d24;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .workspace-tabs [role="tab"] {
+    border: 1px solid #788491;
+    border-inline-end: 0.25rem solid #688298;
+    color: #eef3f9;
+    background: linear-gradient(129deg, #384552, #202a34) #293540;
+    box-shadow: inset 0 0 0 0.16rem #263340, inset 0 -0.16rem #52616d;
+    letter-spacing: 0.04em;
+    text-align: center;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .workspace-tabs [role="tab"][aria-selected="true"] {
+    border-color: #f29b88;
+    border-inline-end-color: #f6c277;
+    color: #fff;
+    background: linear-gradient(112deg, #a43a35, #7d2b2b) #8b3331;
+    box-shadow: inset 0 0 0 0.16rem #723333, inset 0 -0.16rem #c66153;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .workspace-deck {
+    padding-block-end: 0.36rem;
+    border: 1px solid var(--pit-frame);
+    background: #141d26;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .workspace-deck::after {
+    right: 0.28rem;
+    bottom: 0.11rem;
+    height: 0.21rem;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] :is(#pane-scanner, #radio-activity-panel) {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] #radio-activity-panel > .panel-header {
+    align-items: center;
+    padding: 0.23rem clamp(0.5rem, 0.95vw, 0.93rem);
+    border: 1px solid #a7655e;
+    border-inline-start: 0.38rem solid var(--pit-red);
+    background: linear-gradient(110deg, #643131, #2b2731 61%) #3c2a32;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] #radio-activity-panel .panel-kicker {
+    color: #ffd1ba;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .radio-summary {
+    padding: clamp(0.23rem, 0.61vmin, 0.57rem);
+    border: 1px solid var(--pit-frame);
+    background: var(--pit-carbon), #313b47;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .radio-summary > div {
+    border: 1px solid #6b7783;
+    border-block-end: 0.18rem solid #70929e;
+    background: var(--pit-track);
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .radio-summary > div:has(#radio-signal, #radio-rssi) {
+    border-block-end-color: #dfac69;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .radio-summary dd {
+    color: #fff0d7;
+    font-family: "IBM Plex Mono", monospace;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .scanner-display-context {
+    gap: clamp(0.21rem, 0.63vmin, 0.57rem);
+    padding: clamp(0.25rem, 0.7vmin, 0.66rem);
+    border: 1px solid #77818c;
+    background: #33404d;
+    box-shadow: inset 0 0 0 0.14rem #222932;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .scanner-display-favorites {
+    border-color: #ac7774;
+    border-inline-start: 0.3rem solid var(--pit-red);
+    background: #342935;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .scanner-display-favorites > div {
+    padding-inline: clamp(0.38rem, 0.9vw, 0.86rem);
+    border: 0;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .scanner-display-hierarchy:not(.scanner-display-favorites) {
+    gap: clamp(0.22rem, 0.55vmin, 0.54rem);
+    border: 0;
+    background: transparent;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .scanner-display-context [data-hold-scope] {
+    padding-inline: clamp(0.45rem, 0.91vw, 0.9rem);
+    border: 1px solid #617687;
+    border-block-end: 0.18rem solid #698495;
+    background: linear-gradient(119deg, #2b3945, #1f2a34 72%) #25313d;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .scanner-display-context [data-hold-state="held"] {
+    border-block-end-color: #ffd34f;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .radio-view-controls {
+    padding: clamp(0.2rem, 0.52vmin, 0.5rem);
+    border: 1px solid #808c98;
+    border-inline-start: 0.25rem solid var(--pit-amber);
+    background: #394551;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .radio-view-controls button {
+    border-color: #83919e;
+    background: #28343e;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .radio-view-controls button[aria-pressed="true"] {
+    border-color: #e7bd81;
+    color: var(--pit-ink);
+    background: var(--pit-amber);
+    box-shadow: inset 0 -0.16rem #b77b41;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .radio-scan-fallback label {
+    color: #f3e0c1;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .radio-field-groups {
+    padding: clamp(0.23rem, 0.62vmin, 0.59rem);
+    border: 1px solid #647585;
+    background: #24303a;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .radio-field-group:not([hidden]) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    border: 0;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .radio-field-group h3 {
+    padding: 0.19rem 0.39rem;
+    border-block-end: 1px solid #8393a1;
+    color: #f6dec0;
+    background: #313d49;
+  }
+
+  :root[data-theme="cinematic-motorsport-pit-wall"] .radio-field-list > div {
+    align-content: center;
+    padding: clamp(0.15rem, 0.43vmin, 0.42rem) clamp(0.23rem, 0.65vmin, 0.65rem);
+    border: 1px solid #647586;
+    border-block-end: 0.16rem solid #536f82;
+    background: linear-gradient(148deg, #2a3644, #1b2530 68%) #1c2631;
+  }
+}
+
+@layer sdsctl-viewport-contract {
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-motorsport-pit-wall"] .workspace-shell {
+      grid-template-columns: minmax(0, 1fr) clamp(8.7rem, 12vw, 12.7rem) !important;
+      grid-template-rows: minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-motorsport-pit-wall"] .workspace-tabs {
+      grid-column: 2 !important;
+      grid-row: 1 !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+      grid-template-rows: none !important;
+      grid-auto-rows: minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-motorsport-pit-wall"] .workspace-deck {
+      grid-column: 1 !important;
+      grid-row: 1 !important;
+    }
+
+    :root[data-theme="cinematic-motorsport-pit-wall"] #radio-activity-panel {
+      grid-template-rows: auto auto auto auto minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-motorsport-pit-wall"] #radio-activity-panel > .panel-header {
+      grid-row: 1 !important;
+    }
+
+    :root[data-theme="cinematic-motorsport-pit-wall"] #radio-activity-panel > .radio-summary {
+      grid-row: 2 !important;
+      gap: clamp(0.2rem, 0.6vmin, 0.54rem) !important;
+    }
+
+    :root[data-theme="cinematic-motorsport-pit-wall"] #radio-activity-panel > .scanner-display-context {
+      grid-row: 3 !important;
+    }
+
+    :root[data-theme="cinematic-motorsport-pit-wall"] #radio-activity-panel > .radio-view-controls {
+      grid-row: 4 !important;
+    }
+
+    :root[data-theme="cinematic-motorsport-pit-wall"] #radio-activity-panel > .radio-field-groups {
+      grid-row: 5 !important;
+    }
+
+    :root[data-theme="cinematic-motorsport-pit-wall"] #radio-activity-panel[data-active-radio-group="none"] > .radio-field-groups {
+      display: none !important;
+    }
+
+    :root[data-theme="cinematic-motorsport-pit-wall"] .workspace-tabs [role="tab"] {
+      font-size: clamp(0.83rem, 1.62vmin, 1.17rem) !important;
+    }
+
+    :root[data-theme="cinematic-motorsport-pit-wall"] .scanner-display-hierarchy dd {
+      font-size: clamp(1rem, 2.35vmin, 1.68rem) !important;
+    }
+
+    :root[data-theme="cinematic-motorsport-pit-wall"] #radio-activity-panel .radio-field-list dd {
+      color: #fff3dc;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: clamp(0.83rem, 1.7vmin, 1.3rem) !important;
+    }
+
+    :root[data-theme="cinematic-motorsport-pit-wall"] .radio-field-list {
+      grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+      grid-auto-rows: minmax(min-content, 1fr) !important;
+      gap: clamp(0.2rem, 0.52vmin, 0.55rem) !important;
+    }
+  }
+}

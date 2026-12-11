@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="enamel" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#353b2b"/>
+      <stop offset=".45" stop-color="#1d2419"/>
+      <stop offset="1" stop-color="#121711"/>
+    </linearGradient>
+    <radialGradient id="bay" cx=".47" cy=".1" r=".8">
+      <stop stop-color="#292a16"/>
+      <stop offset=".65" stop-color="#0e160e"/>
+      <stop offset="1" stop-color="#080d0a"/>
+    </radialGradient>
+    <radialGradient id="phosphor" cx=".53" cy=".5" r=".55">
+      <stop stop-color="#143b1d"/>
+      <stop offset=".82" stop-color="#082312"/>
+      <stop offset="1" stop-color="#020d08"/>
+    </radialGradient>
+    <linearGradient id="beam" x1="0" x2="1" y1="1" y2="0">
+      <stop stop-color="#143b1d" stop-opacity=".04"/>
+      <stop offset="1" stop-color="#6bff63" stop-opacity=".46"/>
+    </linearGradient>
+    <linearGradient id="meter" x2="0" y2="1">
+      <stop stop-color="#51301b"/>
+      <stop offset=".58" stop-color="#d48c40"/>
+      <stop offset="1" stop-color="#fbc979"/>
+    </linearGradient>
+    <radialGradient id="lamp">
+      <stop stop-color="#fff2b7"/>
+      <stop offset=".34" stop-color="#f8b04d"/>
+      <stop offset=".71" stop-color="#864623"/>
+      <stop offset="1" stop-color="#382b1c" stop-opacity=".2"/>
+    </radialGradient>
+    <pattern id="paint" width="5" height="5" patternUnits="userSpaceOnUse">
+      <path d="M0 1h1m2 3h1" stroke="#ad9e65" stroke-opacity=".12"/>
+    </pattern>
+    <pattern id="vents" width="10" height="9" patternUnits="userSpaceOnUse">
+      <path d="M0 4.5H10" stroke="#060a07" stroke-width="4"/>
+      <path d="M0 6.75H10" stroke="#667052" stroke-opacity=".55"/>
+    </pattern>
+    <path id="screw" d="M7 0a7 7 0 1 0-14 0 7 7 0 1 0 14 0M-3 2 3-2" fill="#121812" stroke="#7b7855" stroke-width="1.5"/>
+    <g id="dial">
+      <circle r="28" fill="none" stroke="#aaa373" stroke-width="4" stroke-dasharray="1 8"/>
+      <circle r="20" fill="#101510" stroke="#79775b" stroke-width="1.5"/>
+      <circle r="15" fill="#262d23" stroke="#151a13" stroke-width="3"/>
+      <path d="M0-15v8" stroke="#d2c887" stroke-width="2"/>
+    </g>
+    <g id="receiver">
+      <rect width="254" height="170" rx="5" fill="url(#enamel)" stroke="#807956" stroke-width="2"/>
+      <rect x="1" y="1" width="252" height="168" rx="5" fill="url(#paint)"/>
+      <use href="#screw" x="13" y="13"/><use href="#screw" x="241" y="13"/>
+      <use href="#screw" x="13" y="157"/><use href="#screw" x="241" y="157"/>
+      <rect x="27" y="29" width="78" height="62" rx="6" fill="url(#vents)"/>
+      <rect x="120" y="28" width="104" height="60" rx="5" fill="#070a07" stroke="#696146" stroke-width="3"/>
+      <rect x="125" y="34" width="94" height="48" rx="2" fill="url(#meter)"/>
+      <path d="M133 69q39-30 78-2m-67-6 2 6m9-12 2 6m12-10v8m12-8-1 8m12-4-2 7m12-2-2 7"
+            fill="none" stroke="#5b3b21" stroke-width="1.2"/>
+      <path d="M172 81l24-22" stroke="#713015" stroke-width="2"/>
+      <circle cx="45" cy="124" r="10" fill="url(#lamp)"/>
+      <use href="#dial" x="97" y="127"/><use href="#dial" x="160" y="127"/><use href="#dial" x="215" y="127"/>
+    </g>
+  </defs>
+
+  <rect width="1600" height="900" fill="url(#bay)"/>
+  <path d="M0 0h1600v108H0zM0 738h1600v162H0z" fill="url(#enamel)"/>
+  <path d="M0 94h1600v14H0zM0 800h1600v6H0zM0 844h1600v6H0z" fill="#090e09"/>
+  <path d="M0 0h1600v91H0zM0 742h1600v57H0zM0 853h1600v47H0z" fill="url(#paint)"/>
+  <path d="M20 30h333v42H20zM438 30h155v42H438zM1007 30h155v42h-155zM1363 30h216v42h-216z" fill="url(#vents)"/>
+  <rect x="744" y="26" width="112" height="48" rx="24" fill="url(#lamp)" stroke="#887650" stroke-width="3"/>
+  <path d="M756 47h88m-64-17v39m20-39v39m20-39v39" fill="none" stroke="#71593c" stroke-width="3"/>
+  <path d="M430 119v617m899-617v617" stroke="#4e5138" stroke-width="2"/>
+
+  <rect x="9" y="115" width="407" height="610" rx="9" fill="url(#enamel)" stroke="#6c6b49" stroke-width="3"/>
+  <rect x="11" y="117" width="403" height="606" rx="8" fill="url(#paint)"/>
+  <g transform="translate(208 376)">
+    <circle r="188" fill="#0a100a" stroke="#6f6f4e" stroke-width="11"/>
+    <circle r="174" fill="url(#phosphor)" stroke="#243822" stroke-width="3"/>
+    <g fill="none" stroke="#61c969" stroke-opacity=".53">
+      <circle r="39"/><circle r="77"/><circle r="115"/><circle r="153"/>
+      <circle r="161" stroke-dasharray="1 15" stroke-width="4"/>
+      <path d="M0-153v306M-153 0h306" stroke-opacity=".37"/>
+    </g>
+    <path d="M0 0 172-24a174 174 0 0 0-18-60Z" fill="url(#beam)"/>
+    <path d="M0 0 154-84" stroke="#90f777" stroke-width="2"/>
+    <circle r="4" fill="#bcff99"/>
+    <path d="M-131-101q27-41 79-50" stroke="#b6e5a5" stroke-opacity=".35" stroke-width="3" fill="none"/>
+    <g fill="#9fff96">
+      <circle cx="102" cy="-55" r="3.4"/><circle cx="51" cy="-12" r="2.8"/><circle cx="-23" cy="57" r="2" opacity=".55"/>
+    </g>
+  </g>
+  <use href="#screw" x="30" y="135"/><use href="#screw" x="395" y="135"/>
+  <use href="#screw" x="30" y="701"/><use href="#screw" x="395" y="701"/>
+  <path d="M22 585h381" stroke="#7d7957" stroke-width="2"/>
+  <path d="M20 371v163m376-163v163" fill="none" stroke="#777052" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="142" cy="619" r="13" fill="url(#lamp)"/>
+  <circle cx="181" cy="619" r="13" fill="url(#lamp)"/>
+  <circle cx="220" cy="619" r="13" fill="url(#lamp)" opacity=".54"/>
+  <use href="#dial" x="67" y="667"/><use href="#dial" x="144" y="670"/>
+  <use href="#dial" x="209" y="670"/><use href="#dial" x="280" y="670"/>
+  <use href="#dial" x="355" y="667"/>
+  <use href="#receiver" x="1340" y="112"/>
+  <use href="#receiver" x="1340" y="291"/>
+  <use href="#receiver" x="1340" y="470"/>
+  <rect x="1340" y="649" width="254" height="76" rx="5" fill="url(#enamel)" stroke="#807956" stroke-width="2"/>
+  <rect x="1363" y="666" width="207" height="42" rx="5" fill="url(#vents)"/>
+</svg>

@@ -318,17 +318,22 @@ const link = {{
 }};
 const colorScheme = {{ content: "" }};
 const themeColor = {{ content: "" }};
-const picker = {{ value: "solarized" }};
+const picker = {{ value: "system" }};
+const visibleValue = {{ textContent: "" }};
+let pickerAvailable = false;
 let stored = "solarized";
 let storedPalette = null;
 global.document = {{
+  readyState: "loading",
   documentElement: {{ dataset: {{}} }},
+  addEventListener: (event, handler) => {{ listeners[event] = handler; }},
   querySelectorAll: (selector) =>
     selector === "link[data-sdsctl-managed-theme]" ? [link] : [],
   querySelector: (selector) => {{
     if (selector === 'meta[name="color-scheme"]') return colorScheme;
     if (selector === 'meta[name="theme-color"]') return themeColor;
-    if (selector === "#theme-select") return picker;
+    if (selector === "#theme-select") return pickerAvailable ? picker : null;
+    if (selector === "#theme-select-value") return pickerAvailable ? visibleValue : null;
     return null;
   }},
 }};
@@ -350,10 +355,14 @@ if (!attributes.has("href")) throw new Error("managed href not activated");
 if (lifecycle.indexOf("listen-error") > lifecycle.indexOf("set-href")) {{
   throw new Error("href activated before error listener");
 }}
+pickerAvailable = true;
+listeners.DOMContentLoaded();
 if (picker.value !== "solarized") throw new Error("initial picker");
+if (visibleValue.textContent !== "Solarized") throw new Error("initial visible value");
 if (window.sdsctlTheme.preview("system") !== "system") throw new Error("preview");
 if (stored !== "solarized") throw new Error("preview persisted");
 if (picker.value !== "system") throw new Error("preview picker");
+if (visibleValue.textContent !== "System") throw new Error("preview visible value");
 if (window.sdsctlTheme.preview("solarized") !== "solarized") {{
   throw new Error("managed preview");
 }}
@@ -379,6 +388,7 @@ if (link.media !== "not all") throw new Error("failed managed link not disabled"
 if (attributes.has("href")) throw new Error("failed managed href retained");
 if (stored !== "system") throw new Error("load error not persisted");
 if (picker.value !== "system") throw new Error("load error picker not repaired");
+if (visibleValue.textContent !== "System") throw new Error("load error visible value not repaired");
 if (window.sdsctlTheme.select("solarized") !== "solarized") throw new Error("retry");
 if (!attributes.has("href")) throw new Error("retry href not restored");
 if (link.media !== "all") throw new Error("retry link not enabled");

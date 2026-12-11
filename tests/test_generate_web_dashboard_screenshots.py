@@ -344,6 +344,22 @@ def test_demo_inventory_exercises_real_recording_pagination() -> None:
     assert (len(entries) + 2) // 3 == 3
 
 
+def test_demo_long_names_match_the_file_preview_and_scanner_limit() -> None:
+    preview = (
+        Path(__file__).resolve().parents[1]
+        / "src/sds200/web_assets/dashboard-file-preview.js"
+    ).read_text(encoding="utf-8")
+    with TestClient(screenshots.create_demo_app(long_names=True)) as client:
+        response = client.get("/api/v1/status")
+
+    assert response.status_code == 200
+    radio_state = response.json()["daemon"]["snapshot"]["radio_state"]
+    for field in ("favorites_list", "system", "department", "channel", "site"):
+        name = radio_state[field]
+        assert len(name.encode("ascii")) == 64
+        assert f'"radio-{field.replace("_", "-")}": "{name}"' in preview
+
+
 def test_demo_app_mounts_an_ingress_style_url_prefix() -> None:
     app = screenshots.create_demo_app()
 

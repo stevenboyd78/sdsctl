@@ -9,6 +9,8 @@ WEB_TYPOGRAPHY_FONTS = frozenset({
     "atkinson-mono-variable.ttf", "atkinson-mono-OFL.txt",
     "jetbrains-mono-variable.ttf", "jetbrains-mono-OFL.txt",
     "source-code-pro-variable.ttf", "source-code-pro-OFL.txt",
+    "im-fell-english-regular.ttf", "im-fell-english-OFL.txt",
+    "patrick-hand-regular.ttf", "patrick-hand-OFL.txt",
 })
 WEB_TYPOGRAPHY_READ_PATHS = frozenset({
     "/assets/theme-typography.css", "/assets/theme-typography.js",

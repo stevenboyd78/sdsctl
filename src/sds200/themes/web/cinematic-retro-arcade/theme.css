@@ -25,5 +25,306 @@
 :root[data-theme="cinematic-retro-arcade"] :is(button, .recording-action, select, input, textarea) { border-color: #7f63aa; border-radius: 0.1rem; background: linear-gradient(#302348, #171225); color: var(--text); }
 :root[data-theme="cinematic-retro-arcade"] :is(button, .recording-action):hover:not(:disabled) { color: var(--text); border-color: var(--accent); background: #334b69; box-shadow: 0 0 0.7rem rgb(77 228 255 / 0.2); }
 :root[data-theme="cinematic-retro-arcade"] .status-badge { border-radius: 0.1rem; letter-spacing: 0.07em; text-transform: uppercase; }
+/* A dark CRT bezel surrounds the scanner and the keys sit on its control deck. */
+@media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+  :root[data-theme="cinematic-retro-arcade"] {
+    --arcade-cabinet-art: url("../retro-arcade-cabinet.webp");
+    --arcade-cabinet-gutter: min(13.5vw, 16rem);
+    --arcade-bezel: #596175;
+    --arcade-screen: #101b2a;
+    --arcade-screen-border: #3f6777;
+    --arcade-key: #ffc873;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"][data-theme-artwork="vector"] {
+    --arcade-cabinet-art: url("../retro-arcade-cabinet.svg");
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] body {
+    background: var(--arcade-cabinet-art) center / cover fixed no-repeat #0c1118;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .site-header {
+    border: 0.2rem solid #4a6774;
+    border-block-start-color: #d18158;
+    border-block-end-color: #d18158;
+    border-radius: 0.46rem;
+    background: linear-gradient(100deg, #242839, #121620 68%) #171c28;
+    box-shadow: inset 0 0 0 2px #12131e, var(--shadow);
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .site-header::after {
+    right: 0.7rem;
+    bottom: 0.25rem;
+    height: 0.16rem;
+    background: linear-gradient(90deg, #57c9d6 0 45%, #f5cd94 45% 55%, #da7e51 55%);
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .workspace-shell {
+    margin-inline: var(--arcade-cabinet-gutter);
+    padding: clamp(0.32rem, 0.72vw, 0.74rem);
+    border: 0.25rem solid var(--arcade-bezel);
+    border-block-end-color: #30394c;
+    border-radius: clamp(0.8rem, 1.45vw, 1.6rem);
+    background: linear-gradient(155deg, #2d3141, #151a24 72%) #181d2c;
+    box-shadow: inset 0 0 0 3px #131725, 0 0.62rem 1.7rem #0a0e16;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .workspace-deck {
+    border: 1px solid #46546b;
+    border-radius: 0.63rem 0.63rem 0.36rem 0.36rem;
+    background: #0c121c;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .workspace-tabs {
+    padding: 0.38rem 0.45rem 0.45rem;
+    border: 1px solid #657283;
+    border-radius: 0.57rem;
+    background:
+      linear-gradient(105deg, rgb(119 231 242 / 0.1), transparent 40%, rgb(222 139 78 / 0.1)),
+      linear-gradient(#343947, #151a25) #202632;
+    box-shadow: inset 0 0 0 2px #1c222e, 0 0.2rem 0 #0f1119;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .workspace-tabs [role="tab"] {
+    border: 1px solid #6499a4;
+    border-radius: 0.42rem;
+    color: #f3f9f8;
+    background: linear-gradient(#3a6477, #254352) #294958;
+    box-shadow: inset 0 1px #7cb7bc, inset 0 -0.27rem #1b2d3d;
+    letter-spacing: 0.07em;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .workspace-tabs [role="tab"][aria-selected="true"] {
+    border-color: #ffd58c;
+    color: #2d231e;
+    background: linear-gradient(#ffe0a4, #dd9751) #f2bd72;
+    box-shadow: inset 0 1px #ffeecc, inset 0 -0.24rem #9a6037;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"]
+    .workspace-tabs [role="tab"]:hover:not([aria-selected="true"]) {
+    color: #faffff;
+    border-color: #a2e2e9;
+    background: #3b6c83;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] #radio-activity-panel {
+    border: 1px solid #527e8a;
+    border-radius: 0.55rem;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 3px, rgb(83 170 186 / 0.05) 3px 4px),
+      radial-gradient(ellipse at 48% 10%, #203343, #0f1b29 78%) var(--arcade-screen);
+    box-shadow: inset 0 0 0 2px #203744, inset 0 0 1.4rem #0a1522;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] #radio-activity-panel .panel-header {
+    padding: 0.2rem 0.45rem;
+    border-block-end: 1px solid #5b9ea7;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] #activity-title {
+    color: #bdeef0;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .radio-summary {
+    padding: 0.32rem 0.39rem;
+    border: 1px solid #578899;
+    border-radius: 0.27rem;
+    background: #112632;
+    box-shadow: inset 0 0 0 2px #142131;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .radio-summary > div {
+    border-color: #3e6c7b;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .radio-summary dd {
+    font-family: "IBM Plex Mono", monospace;
+    color: #dcf9ef;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .radio-summary > div:has(#radio-signal) {
+    position: relative;
+    padding-block-end: 0.66rem;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .radio-summary > div:has(#radio-signal)::before,
+  :root[data-theme="cinematic-retro-arcade"] .radio-summary > div:has(#radio-signal)::after {
+    position: absolute;
+    left: 0.39rem;
+    bottom: 0.16rem;
+    height: 0.23rem;
+    pointer-events: none;
+    content: "";
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .radio-summary > div:has(#radio-signal)::before {
+    right: 0.39rem;
+    background: repeating-linear-gradient(90deg, #3e6072 0 6px, transparent 6px 9px);
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .radio-summary > div:has(#radio-signal)::after {
+    width: calc(var(--theme-signal-normalized, 0) * (100% - 0.78rem));
+    background: repeating-linear-gradient(90deg, #61d3d9 0 6px, transparent 6px 9px);
+    opacity: 0;
+    transition: width 350ms ease-out, opacity 160ms ease-out;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"]:is([data-theme-effects="subtle"], [data-theme-effects="full"])[data-theme-signal-state="available"]
+    .radio-summary > div:has(#radio-signal)::after {
+    opacity: 0.65;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"][data-theme-effects="full"][data-theme-signal-state="available"]
+    .radio-summary > div:has(#radio-signal)::after {
+    opacity: 1;
+    filter: drop-shadow(0 0 calc(0.06rem + var(--theme-rssi-normalized, 0) * 0.26rem) #71cbd7);
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .scanner-display-context {
+    padding: 0.36rem;
+    border: 1px solid #4c7d8c;
+    border-radius: 0.27rem;
+    background: #12212e;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .scanner-display-hierarchy {
+    border-color: var(--arcade-screen-border);
+    background: #192f3b;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .scanner-display-hierarchy > div:not([data-hold-state="held"]) {
+    border-color: var(--arcade-screen-border);
+    background: linear-gradient(125deg, #234252, #162e3c) #192f3b;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .scanner-display-favorites dd {
+    color: #d5ecf2;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .scanner-display-hierarchy #radio-channel {
+    font-family: "IBM Plex Mono", monospace;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .radio-view-controls {
+    padding: 0.23rem 0.31rem;
+    border: 1px solid #587a87;
+    border-radius: 0.32rem;
+    background: #1f2f3d;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .radio-view-controls button[aria-pressed="true"] {
+    border-color: #ffd991;
+    color: #231d1b;
+    background: var(--arcade-key);
+    box-shadow: inset 0 1px #ffe6b2;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .radio-field-groups {
+    border: 1px solid #457386;
+    border-radius: 0.4rem;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 2.1rem, rgb(95 174 188 / 0.08) 2.1rem calc(2.1rem + 1px)),
+      #152634;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .radio-field-group h3 {
+    padding: 0.32rem 0.43rem;
+    color: #d5f4f6;
+    border-block-end: 1px solid #5093a1;
+    background: #1e3a48;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .radio-field-list > div {
+    align-content: center;
+    min-height: clamp(2.1rem, 6vh, 4.4rem);
+    padding: 0.27rem 0.43rem;
+    border: 1px solid #427185;
+    background: #1b3947;
+  }
+
+  :root[data-theme="cinematic-retro-arcade"] .radio-field-list dd {
+    color: #d1ecf0;
+    font-family: "IBM Plex Mono", monospace;
+  }
+
+  @media (max-height: 800px) {
+    :root[data-theme="cinematic-retro-arcade"] #radio-group-hierarchy .radio-field-list > div {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: baseline;
+      column-gap: 0.35rem;
+      min-height: 1.75rem;
+      padding-block: 0.17rem;
+    }
+  }
+}
+
+@layer sdsctl-viewport-contract {
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-retro-arcade"] .workspace-shell {
+      grid-template-rows: minmax(0, 1fr) auto !important;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] .workspace-tabs {
+      grid-row: 2 !important;
+      grid-template-columns: none !important;
+      grid-auto-columns: minmax(0, 1fr) !important;
+      grid-auto-flow: column !important;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] .workspace-tabs [role="tab"] {
+      min-height: clamp(2.65rem, 5.5vh, 3.6rem) !important;
+      padding-inline: 0.28rem !important;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] .workspace-deck {
+      grid-row: 1 !important;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] #radio-activity-panel > .panel-header {
+      grid-row: 1 !important;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] #radio-activity-panel > .radio-summary {
+      grid-row: 2 !important;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] .radio-summary > div:has(#radio-signal) {
+      padding-block-end: 0.65rem !important;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] #radio-activity-panel > .scanner-display-context {
+      grid-row: 3 !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] .scanner-display-favorites > div {
+      grid-template-columns: max-content minmax(0, 1fr);
+      align-items: baseline;
+      column-gap: 0.75rem !important;
+      border-inline-end: 0;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] .scanner-display-hierarchy:not(.scanner-display-favorites) {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      grid-template-rows: auto auto !important;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] #radio-activity-panel > .radio-view-controls {
+      grid-row: 4 !important;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] #radio-activity-panel > .radio-field-groups {
+      grid-row: 5 !important;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] #radio-group-hierarchy .radio-field-list {
+      grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+      gap: 0.31rem !important;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) { :root[data-theme="cinematic-retro-arcade"] *, :root[data-theme="cinematic-retro-arcade"] *::before, :root[data-theme="cinematic-retro-arcade"] *::after { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) { :root[data-theme="cinematic-retro-arcade"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; } :root[data-theme="cinematic-retro-arcade"] :is(.site-header, .workspace-shell, .workspace-tabs, .workspace-deck, [data-workspace-pane], .panel, .radio-view-controls, .radio-field-groups) { background: Canvas; box-shadow: none; } :root[data-theme="cinematic-retro-arcade"] .site-header::after { display: none; } }

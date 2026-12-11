@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="enamel" x2="0" y2="1">
+      <stop stop-color="#3a3641"/>
+      <stop offset=".44" stop-color="#222432"/>
+      <stop offset="1" stop-color="#100f19"/>
+    </linearGradient>
+    <radialGradient id="screen" cx=".5" cy=".47" r=".62">
+      <stop stop-color="#22232f"/>
+      <stop offset=".67" stop-color="#121623"/>
+      <stop offset="1" stop-color="#050810"/>
+    </radialGradient>
+    <linearGradient id="trim" x2="1" y2="0">
+      <stop stop-color="#2e211e"/>
+      <stop offset=".51" stop-color="#b97845"/>
+      <stop offset="1" stop-color="#4e3021"/>
+    </linearGradient>
+    <radialGradient id="button" cx=".43" cy=".36" r=".65">
+      <stop stop-color="#aff3ef"/>
+      <stop offset=".54" stop-color="#4dbec3"/>
+      <stop offset="1" stop-color="#236778"/>
+    </radialGradient>
+    <radialGradient id="handle" cx=".36" cy=".34" r=".68">
+      <stop stop-color="#f9edca"/>
+      <stop offset=".59" stop-color="#d4bc85"/>
+      <stop offset="1" stop-color="#87724e"/>
+    </radialGradient>
+    <pattern id="speaker" width="13" height="13" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="3.1" fill="#11141a" stroke="#57545a" stroke-width=".6"/>
+      <circle cx="10" cy="10" r="3.1" fill="#11141a" stroke="#57545a" stroke-width=".6"/>
+    </pattern>
+    <pattern id="scan" width="5" height="5" patternUnits="userSpaceOnUse">
+      <path d="M0 4.5h5" stroke="#6abbce" stroke-opacity=".045"/>
+    </pattern>
+    <g id="wing">
+      <path d="M20 0h216L203 844H22l32-633z" fill="url(#enamel)" stroke="#57525e" stroke-width="2"/>
+      <path d="M20 0h27l32 211-30 633H22l32-633z" fill="url(#trim)" stroke="#a96941" stroke-width="1.5"/>
+      <path d="M59 69l147 143-8 72L68 157z" fill="#258ea0"/>
+      <path d="M76 182l122 122-5 69L77 273z" fill="#c66239"/>
+      <path d="M78 279l114 104-1 17L77 295z" fill="#e9cc8d"/>
+      <path d="M58 680l133-91-3 86L52 771z" fill="#cb6134"/>
+      <path d="M51 788l136-94-3 54L49 832z" fill="#398e9d"/>
+      <path d="M44 638l9-181 114-6 2 177z" fill="#191820" stroke="#6c6068" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M51 628l8-167 102-5 1 165z" fill="url(#speaker)"/>
+      <g fill="#333038" stroke="#82757b" stroke-width="1.4">
+        <circle cx="61" cy="470" r="3"/><circle cx="154" cy="467" r="3"/>
+        <circle cx="54" cy="624" r="3"/><circle cx="158" cy="619" r="3"/>
+      </g>
+    </g>
+  </defs>
+
+  <rect width="1600" height="900" fill="#0b0d15"/>
+  <use href="#wing" x="2"/>
+  <use href="#wing" transform="translate(1598) scale(-1 1)"/>
+  <rect x="174" y="6" width="1252" height="134" rx="16" fill="#15121b" stroke="#775b65" stroke-width="4"/>
+  <path d="M191 20h1218m-1218 103h1218" stroke="#df793d" stroke-width="6"/>
+  <path d="M191 27h1218m-1218 89h1218" stroke="#41a8b4" stroke-width="3"/>
+  <path d="M208 37h1184m-1184 68h1184" stroke="#746678" stroke-opacity=".65" stroke-width="1"/>
+  <rect x="190" y="145" width="1220" height="674" rx="96" fill="#171721" stroke="#3a3743" stroke-width="11"/>
+  <rect x="208" y="159" width="1184" height="647" rx="77" fill="url(#screen)" stroke="#0c0c12" stroke-width="9"/>
+  <rect x="220" y="170" width="1160" height="624" rx="68" fill="url(#scan)" stroke="#515363" stroke-opacity=".36" stroke-width="2"/>
+  <path d="M271 195q71-15 173-14m715 0q114 4 156 17" fill="none" stroke="#a8d1d4" stroke-opacity=".23" stroke-width="4" stroke-linecap="round"/>
+
+  <path d="M16 803h1568l16 47v49H0v-49z" fill="url(#enamel)" stroke="#765b59" stroke-width="4"/>
+  <path d="M38 808h1524m-1524 69h1524" stroke="#c16d41" stroke-opacity=".67" stroke-width="2"/>
+  <ellipse cx="119" cy="835" rx="43" ry="26" fill="#19242f" stroke="#627b83" stroke-width="4"/>
+  <ellipse cx="119" cy="831" rx="32" ry="20" fill="url(#button)" stroke="#183c4a" stroke-width="3"/>
+  <path d="M100 825q13-10 28-6" fill="none" stroke="#d1f7f0" stroke-opacity=".63" stroke-width="3" stroke-linecap="round"/>
+
+  <ellipse cx="1510" cy="841" rx="48" ry="23" fill="#13151c" stroke="#766066" stroke-width="4"/>
+  <path d="m1510 838-13-70" stroke="#151219" stroke-width="13" stroke-linecap="round"/>
+  <path d="m1505 822-8-47" stroke="#786b60" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="1496" cy="767" r="28" fill="url(#handle)" stroke="#6b5639" stroke-width="2"/>
+  <path d="M1482 758q10-9 20-6" fill="none" stroke="#fff2d3" stroke-opacity=".74" stroke-width="3" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="wood" x2="1" y2="0">
+      <stop stop-color="#311c12"/>
+      <stop offset=".38" stop-color="#5f3421"/>
+      <stop offset=".72" stop-color="#3b2117"/>
+      <stop offset="1" stop-color="#2a160f"/>
+    </linearGradient>
+    <radialGradient id="leather" cx=".52" cy=".47" r=".63">
+      <stop stop-color="#421b1b"/>
+      <stop offset="1" stop-color="#241111"/>
+    </radialGradient>
+    <linearGradient id="brass" x2="0" y2="1">
+      <stop stop-color="#70451f"/>
+      <stop offset=".45" stop-color="#dbad60"/>
+      <stop offset=".57" stop-color="#e5c27b"/>
+      <stop offset="1" stop-color="#71471e"/>
+    </linearGradient>
+    <linearGradient id="paper" x2="1" y2="0">
+      <stop stop-color="#c5a575"/>
+      <stop offset=".44" stop-color="#f1dab0"/>
+      <stop offset="1" stop-color="#ceb183"/>
+    </linearGradient>
+    <radialGradient id="lamp">
+      <stop stop-color="#ffe5a6"/>
+      <stop offset=".41" stop-color="#f6bd61"/>
+      <stop offset=".78" stop-color="#b95b26"/>
+      <stop offset="1" stop-color="#573420"/>
+    </radialGradient>
+    <radialGradient id="bakelite" cx=".43" cy=".37" r=".6">
+      <stop stop-color="#544438"/>
+      <stop offset="1" stop-color="#161111"/>
+    </radialGradient>
+    <pattern id="grain" width="220" height="57" patternUnits="userSpaceOnUse">
+      <path d="M-15 21q51-32 113 0t122 0M-11 27q40-26 98 0t142 0M-16 40q39-20 80-7t170 0M-12 50q74-17 131 0t108 0"
+            fill="none" stroke="#b7794c" stroke-opacity=".14"/>
+      <path d="M-12 15q45-24 116-1t116-2m-236 32q64-7 107 3t123-5" fill="none" stroke="#20100c" stroke-opacity=".75"/>
+    </pattern>
+    <g id="screw">
+      <circle r="7" fill="url(#brass)" stroke="#3c2412" stroke-width="1.5"/>
+      <path d="M-3 2 3-2" stroke="#462b18" stroke-width="2"/>
+    </g>
+    <g id="spindle">
+      <circle r="41" fill="#674517" stroke="#1e150d" stroke-width="4"/>
+      <circle r="35" fill="none" stroke="url(#brass)" stroke-width="6" stroke-dasharray="3 5"/>
+      <circle r="24" fill="#413019" stroke="#b28448" stroke-width="2"/>
+      <path d="M-24 0h48M0-24v48M-16-16l32 32m0-32-32 32" stroke="#b08345" stroke-width="3"/>
+      <circle r="8" fill="url(#brass)" stroke="#5a391c" stroke-width="2"/>
+    </g>
+  </defs>
+
+  <rect width="1600" height="900" fill="url(#wood)"/>
+  <rect width="1600" height="900" fill="url(#grain)"/>
+  <path d="M246 8h1108l29 881H217Z" fill="url(#leather)" stroke="#88613d" stroke-width="6"/>
+  <path d="M251 21h1098l28 852H223Z" fill="none" stroke="#b99561" stroke-opacity=".63"
+        stroke-width="2" stroke-dasharray="3 5"/>
+  <path d="M251 31q21 4 28 23m1058-23q-21 4-28 23M231 851q21-4 28-23m1110 23q-21-4-28-23"
+        fill="none" stroke="#c49750" stroke-opacity=".63" stroke-width="3"/>
+
+  <rect x="17" y="312" width="196" height="380" rx="15" fill="#1d0e09" stroke="#9e6740" stroke-width="3"/>
+  <rect x="23" y="319" width="184" height="358" rx="12" fill="url(#wood)" stroke="#b17648" stroke-width="2"/>
+  <rect x="24" y="320" width="182" height="356" rx="11" fill="url(#grain)"/>
+  <use href="#screw" x="38" y="340"/><use href="#screw" x="191" y="340"/>
+  <use href="#screw" x="38" y="658"/><use href="#screw" x="191" y="658"/>
+  <path d="M68 365C80 234 18 219 9 147M166 365C184 245 66 238 49 152" fill="none"
+        stroke="#1d120e" stroke-width="10" stroke-linecap="round"/>
+  <path d="M68 365C80 234 18 219 9 147M166 365C184 245 66 238 49 152" fill="none"
+        stroke="#9b6643" stroke-opacity=".62" stroke-width="3" stroke-dasharray="1 5"/>
+  <g fill="url(#brass)" stroke="#503019" stroke-width="2">
+    <ellipse cx="69" cy="366" rx="18" ry="12"/><ellipse cx="166" cy="366" rx="18" ry="12"/>
+    <rect x="48" y="430" width="133" height="91" rx="9"/>
+    <rect x="58" y="449" width="113" height="25" rx="7"/>
+    <rect x="109" y="392" width="12" height="48" rx="4"/>
+    <ellipse cx="115" cy="392" rx="21" ry="10"/>
+    <path d="M103 424h24l8 179H96z"/>
+  </g>
+  <ellipse cx="115" cy="605" rx="37" ry="27" fill="url(#bakelite)" stroke="#7c5740" stroke-width="2"/>
+  <path d="M90 598q12-11 34-11" fill="none" stroke="#c4a383" stroke-opacity=".45" stroke-width="2"/>
+  <g transform="translate(136 138)">
+    <ellipse cy="49" rx="59" ry="20" fill="#28190f" stroke="#825331" stroke-width="3"/>
+    <ellipse cy="18" rx="43" ry="49" fill="url(#lamp)" stroke="#906136" stroke-width="4"/>
+    <path d="M-49-19q49-44 98 0z" fill="url(#brass)" stroke="#704420" stroke-width="3"/>
+    <path d="M-28-19v63m56-63v63M-41 22h82" stroke="#85552f" stroke-width="4" fill="none"/>
+    <circle cy="-46" r="8" fill="url(#brass)" stroke="#59391b"/>
+  </g>
+
+  <rect x="1381" y="172" width="203" height="480" rx="17" fill="#23130e" stroke="#b68351" stroke-width="4"/>
+  <rect x="1387" y="179" width="191" height="464" rx="13" fill="#9e7d54" stroke="#593218" stroke-width="3"/>
+  <use href="#screw" x="1401" y="194"/><use href="#screw" x="1562" y="194"/>
+  <use href="#screw" x="1401" y="625"/><use href="#screw" x="1562" y="625"/>
+  <path d="M1407 294v208h148V295l-11-42-16 29v199h-88V294l-15-43z"
+        fill="url(#brass)" stroke="#50321a" stroke-width="4"/>
+  <ellipse cx="1450" cy="245" rx="19" ry="56" fill="#6e4a29" stroke="url(#brass)" stroke-width="5"/>
+  <ellipse cx="1518" cy="245" rx="19" ry="56" fill="#86613a" stroke="url(#brass)" stroke-width="5"/>
+  <path d="M1452 193q15 48 0 102h62q16-50 0-102z" fill="url(#paper)" stroke="#ae8e63" stroke-width="2"/>
+  <path d="M1457 286h54c-14 172 6 309 34 366 38 80 18 138-22 188-5-43-5-82-38-130-38-55-48-158-28-424z"
+        fill="url(#paper)" stroke="#b79a6c" stroke-width="2"/>
+  <path d="M1446 423h82m-92 26h102" stroke="#382419" stroke-width="14" stroke-linecap="round"/>
+  <path d="M1446 419h82m-92 26h102" stroke="url(#brass)" stroke-width="8" stroke-linecap="round"/>
+  <use href="#spindle" x="1546" y="390"/>
+  <use href="#spindle" x="1537" y="499" transform="rotate(15 1537 499)"/>
+  <path d="M0 875h1600v25H0z" fill="#311b12" stroke="#a6754d" stroke-opacity=".5" stroke-width="2"/>
+</svg>
