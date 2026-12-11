@@ -1,10 +1,21 @@
 # Favorites web workspace
 
-The Favorites web workspace previews stored profiles and, with a separate
-opt-in, can rename supported hierarchy entries and save a new profile
-revision. It reuses the lossless Favorites parser, in-memory editor, and
-exact change review. Saved revisions belong to the server-side profile
-store. Device and file execution are outside this workflow.
+Use the Favorites web workspace to preview named profiles stored on your
+server. Profile previews are available with authenticated native HTTPS or
+trusted Home Assistant Ingress when enabled.
+
+To make changes, sign in as a native HTTPS operator on a dashboard with
+Favorites editing enabled and open **Menu → Favorites editor**.
+
+- [Import a Favorites copy](#import-a-copied-favorites-directory) from the
+  computer running the browser, including a scanner mounted over USB.
+- [Edit supported settings and review changes](#edit-a-saved-profile) before
+  saving a new revision on the server.
+- [Browse revision history](#browse-revision-history) or
+  [download a saved revision](#download-a-saved-revision) as a ZIP.
+
+Use the [local Favorites Workspace editor](favorites-workspace-editor.md) for
+reviewed writes to an offline directory or a qualified scanner USB volume.
 
 ## Persistent named profiles
 
