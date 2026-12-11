@@ -80,10 +80,11 @@ make an exact installation appear modified. Symlinks, nested cache directories,
 and non-bytecode cache files remain invalid.
 
 On Home Assistant OS, open the one exact published or deliberately named Local
-sds200 App and choose **Web UI > Home Assistant > Live-audio integration**. Do not
-install a Docker client, disable Advanced SSH protection, or give another App
-host-container access. The protected Advanced SSH App does not provide the
-host's general-purpose Docker CLI, and this workflow does not require it.
+sds200 App and choose **Open Web UI > Home Assistant > Scanner audio in Home
+Assistant**. Do not install a Docker client, disable Advanced SSH protection,
+or give another App host-container access. The protected Advanced SSH App does
+not provide the host's general-purpose Docker CLI, and this workflow does not
+require it.
 
 The **Home Assistant** workspace and its lifecycle API are selected by the
 authenticated request surface, not merely by where sdsctl is installed. They
@@ -97,13 +98,13 @@ The panel displays the packaged, installed, rollback, and bridge-key identities
 without displaying the private bridge key. Its controls use the same compact
 geometry as the other dashboard workspaces. When the complete lifecycle form is
 taller than the available Ingress viewport, only this pane scrolls; the final
-Core-restart and reauthentication guidance remains reachable at its end. For a
-first installation:
+Core-restart and reauthentication guidance remains reachable. For a first
+installation:
 
-1. verify the displayed packaged version and digest;
-2. choose **Use packaged** to place that exact digest in the confirmation field;
-3. choose **Install**; and
-4. verify that the same version and digest appear under **Installed**.
+1. Under **Recommended next step**, verify the displayed packaged version.
+2. Choose **Install integration**, then **Confirm install**.
+3. Verify that the installed files match the packaged integration. The exact
+   versions and digests are under **Advanced integration maintenance**.
 
 The destination is
 `/homeassistant/custom_components/sdsctl`, the App's existing mapped Home
@@ -112,8 +113,8 @@ stage, complete readback, and atomic publication. It refuses symlinks, an
 unexpected destination shape, an existing integration, or an unconfirmed
 digest.
 
-Restart Home Assistant Core explicitly after installation. From an Advanced SSH
-terminal, the supported command is:
+After installation, restart Home Assistant Core from **Settings > System >
+Restart**. From an Advanced SSH terminal, the supported command is:
 
 ```bash
 ha core restart

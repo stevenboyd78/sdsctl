@@ -306,6 +306,12 @@ def test_lifecycle_routes_and_panel_exist_only_in_ingress(
 
     assert ingress_shell.status_code == 200
     assert 'id="home-assistant-integration-title"' in ingress_shell.text
+    assert "Optional Home Assistant Core integration" in ingress_shell.text
+    assert "Scanner audio in Home Assistant" in ingress_shell.text
+    assert "Restart Home Assistant Core" in ingress_shell.text
+    assert "Settings → Devices &amp; services → Add integration" in ingress_shell.text
+    assert "choose sdsctl live scanner audio" in ingress_shell.text
+    assert "keep port 8100" in ingress_shell.text
     assert 'id="home-assistant-integration-recommended"' in ingress_shell.text
     assert 'id="home-assistant-integration-maintenance"' in ingress_shell.text
     assert 'id="home-assistant-advanced-title"' in ingress_shell.text
@@ -379,6 +385,7 @@ def test_ingress_recommended_path_is_guided_and_preserves_exact_confirmation() -
     assert 'action = "maintenance"' in recommended
     assert 'button.dataset.confirming = "true"' in recommended
     assert 'element("home-assistant-integration-confirm").value = artifact.digest' in recommended
+    assert "To add scanner audio, follow step 3." in recommended
     assert "Home Assistant Core will not be restarted automatically" in recommended
     assert "window.confirm(" not in recommended
     assert "localStorage" not in recommended

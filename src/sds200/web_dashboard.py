@@ -1756,14 +1756,14 @@ def _home_assistant_integration_panel() -> str:
         aria-labelledby="home-assistant-integration-title"
       >
         <header class="panel-header">
-          <p class="panel-kicker">Home Assistant Core</p>
-          <h2 id="home-assistant-integration-title">Home Assistant setup</h2>
+          <p class="panel-kicker">Optional Home Assistant Core integration</p>
+          <h2 id="home-assistant-integration-title">Scanner audio in Home Assistant</h2>
         </header>
 
         <p class="home-assistant-setup-intro">
-          Connect sdsctl to Home Assistant in three guided steps. Most users
-          only need this section; maintenance identities and rollback tools are
-          available below when they are actually needed.
+          Set up scanner audio for Home Assistant's Media browser and media
+          players. For audio in the scanner dashboard, use Menu → Live audio
+          playback.
         </p>
 
         <div class="home-assistant-guided-grid">
@@ -1780,7 +1780,7 @@ def _home_assistant_integration_panel() -> str:
             <li>
               <span class="setup-step-number" aria-hidden="true">2</span>
               <span>
-                <strong>Restart Home Assistant</strong>
+                <strong>Restart Home Assistant Core</strong>
                 <small>
                   Use Settings → System → Restart after an install, update,
                   rollback, or removal.
@@ -1790,10 +1790,11 @@ def _home_assistant_integration_panel() -> str:
             <li>
               <span class="setup-step-number" aria-hidden="true">3</span>
               <span>
-                <strong>Add or reconfigure sdsctl</strong>
+                <strong>Add the scanner audio integration</strong>
                 <small>
-                  When Home Assistant asks for the bridge key, reveal and copy
-                  it below.
+                  Open Settings → Devices &amp; services → Add integration and
+                  choose sdsctl live scanner audio. Enter the sds200 App's
+                  internal DNS alias, keep port 8100, and use the key below.
                 </small>
               </span>
             </li>
@@ -1963,8 +1964,9 @@ def _home_assistant_integration_panel() -> str:
         >
           <h3 id="home-assistant-bridge-key-title">Home Assistant connection key</h3>
           <p>
-            Reveal this only when Home Assistant asks for the sdsctl bridge
-            key. The value clears from this page after 60 seconds.
+            Use Reveal key and Copy when Home Assistant asks for the private
+            bridge key during setup or after a key rotation. The value clears
+            from this page after 60 seconds.
           </p>
           <label
             class="visually-hidden"
