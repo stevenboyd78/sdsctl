@@ -13,14 +13,45 @@ import json
 import os
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 PREFIXES = ("supplemental_", "qualify_supplemental_", "accept_supplemental_")
+PIPELINE_VARIANTS = ("dynamic", "static", "ubsan")
+PHASE_PREFIX = "Staged pipeline fixture phase: "
+FAILURE_PHASES = {
+    (PHASE_PREFIX + phase).encode("ascii"): phase
+    for phase in (
+        "outer setup",
+        "direct launcher build",
+        *(f"{variant} {step}" for variant in PIPELINE_VARIANTS for step in ("build", "fixture")),
+    )
+}
 
 
 class FixtureSourceRefused(ImportError):
     pass
+
+
+@contextmanager
+def _report_failure_phase(phase):
+    """Add the test phase while preserving the original exception."""
+    try:
+        yield
+    except Exception as error:
+        BaseException.add_note(error, PHASE_PREFIX + phase)
+        raise
+
+
+def staged_failure_phase(stderr):
+    """Return one allowlisted phase from complete lines of bounded child stderr."""
+    phases = set()
+    for line in stderr[:65536].split(b"\n")[:-1]:
+        phase = FAILURE_PHASES.get(line.removesuffix(b"\r"))
+        if phase is not None:
+            phases.add(phase)
+    return phases.pop() if len(phases) == 1 else None
 
 
 def install_source_guard(root, manifest, *, role=None):
@@ -102,19 +133,22 @@ def run_pipeline(root):
         # Preserve the original prohibition during native builds as well as
         # setup/body/retirement inside the shared fixture assembly.
         entry.setattr(pytest, "main", runner_forbidden)
-        direct = pipeline.direct_launcher.__wrapped__(factory)
-        for variant in ("dynamic", "static", "ubsan"):
-            binary = pipeline.binary.__wrapped__(factory, SimpleNamespace(param=variant))
-            temporary = root.parent / ("run-" + variant)
-            temporary.mkdir(mode=0o700)
-            with pipeline.original_pipeline_fixture(temporary, binary=binary) as (
-                joined,
-                patches,
-                reviewed,
-            ):
-                pipeline.exercise_original_observer_pipeline(
-                    binary, direct, reviewed, joined, patches
-                )
+        with _report_failure_phase("direct launcher build"):
+            direct = pipeline.direct_launcher.__wrapped__(factory)
+        for variant in PIPELINE_VARIANTS:
+            with _report_failure_phase(f"{variant} build"):
+                binary = pipeline.binary.__wrapped__(factory, SimpleNamespace(param=variant))
+            with _report_failure_phase(f"{variant} fixture"):
+                temporary = root.parent / ("run-" + variant)
+                temporary.mkdir(mode=0o700)
+                with pipeline.original_pipeline_fixture(temporary, binary=binary) as (
+                    joined,
+                    patches,
+                    reviewed,
+                ):
+                    pipeline.exercise_original_observer_pipeline(
+                        binary, direct, reviewed, joined, patches
+                    )
             completed.append(variant)
     return completed
 
@@ -144,13 +178,14 @@ def main():
         raise AssertionError("Unconfirmed private source executed")
 
     assert mode == "pipeline"
-    sys.path.extend([target, str(Path(target) / "scripts"), str(Path(target) / "src")])
-    from tests import test_supplemental_recording_qualified_peer_command as command
+    with _report_failure_phase("outer setup"):
+        sys.path.extend([target, str(Path(target) / "scripts"), str(Path(target) / "src")])
+        from tests import test_supplemental_recording_qualified_peer_command as command
 
-    # Explicit test-only bootstrap selection, before either child's first
-    # private import. No inherited environment or production selector involved.
-    command.STAGED_SOURCE_GUARD = (str(root), manifest)
-    (root.parent / "peer-sources").mkdir(mode=0o700)
+        # Explicit test-only bootstrap selection, before either child's first
+        # private import. No inherited environment or production selector involved.
+        command.STAGED_SOURCE_GUARD = (str(root), manifest)
+        (root.parent / "peer-sources").mkdir(mode=0o700)
 
     completed = run_pipeline(root)
     # Counts alone cannot prove equal inventories. Return the exact closed name

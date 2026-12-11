@@ -1958,6 +1958,129 @@ def test_draft_copies_channels_into_empty_same_system_departments(tmp_path: Path
         assert store.get_profile(PROFILE_ID, revision=1).snapshot == original
 
 
+@pytest.mark.parametrize(
+    "group_kind,group_name,channel_kind,channel_name,audio_column,setting,audio",
+    [
+        (
+            b"C-Group", b"Synthetic Department", b"C-Freq", b"Synthetic Channel", 7,
+            "Audio option", b"TONE=D006,L/O",
+        ),
+        (
+            b"C-Group", b"Synthetic Department", b"C-Freq", b"Synthetic Channel", 7,
+            "Audio option", b"NAC=00C",
+        ),
+        (
+            b"T-Group", b"Synthetic Talkgroups", b"TGID", b"Synthetic Dispatch", 6,
+            "Audio type", b"DIGITAL",
+        ),
+        (
+            b"T-Group", b"Synthetic Talkgroups", b"TGID", b"Synthetic Dispatch", 6,
+            "Audio type", b"Future Audio",
+        ),
+    ],
+    ids=["dcs-lockout", "opaque-padded-nac", "digital-talkgroup", "opaque-talkgroup-audio"],
+)
+def test_imported_channel_copy_preserves_rf_audio_in_review_and_export(
+    tmp_path: Path,
+    group_kind: bytes,
+    group_name: bytes,
+    channel_kind: bytes,
+    channel_name: bytes,
+    audio_column: int,
+    setting: str,
+    audio: bytes,
+) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    lines = hpd.splitlines(keepends=True)
+    group = next(line for line in lines if line.startswith(group_kind + b"\t"))
+    channel = next(line for line in lines if line.startswith(channel_kind + b"\t"))
+    destination = group.replace(group_name, b"Empty Department", 1)
+    fields = channel.split(b"\t")
+    fields[audio_column] = audio
+    donor = b"\t".join(fields)
+    hpd = hpd.replace(group, destination + group, 1).replace(channel, donor, 1)
+    files = [
+        {"filename": name, "content": base64.b64encode(content).decode("ascii")}
+        for name, content in (("f_000001.hpd", hpd), ("f_list.cfg", catalog))
+    ]
+    with FavoritesProfileStore(
+        tmp_path / "profiles", token_factory=lambda: PROFILE_ID,
+    ) as store:
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Copying imported Favorites channels must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with TestClient(app, base_url=ORIGIN) as client:
+            _login(client)
+            imported = client.post(
+                _IMPORT_PATH, headers=_CREATION_HEADERS,
+                json={"name": "Portable audio settings", "compatibility": "sds100", "files": files},
+            )
+            assert imported.status_code == 201
+            assert (imported.json()["profile_id"], imported.json()["revision"]) == (PROFILE_ID, 1)
+
+            def export(revision: int) -> bytes:
+                response = client.post(
+                    _EXPORT_PATH, headers=_CREATION_HEADERS,
+                    json={"profile_id": PROFILE_ID, "profile_revision": revision},
+                )
+                assert response.status_code == 200
+                return response.content
+
+            original_zip = export(1)
+            opened = _open_draft(client)
+            assert opened.status_code == 200
+
+            def copy_channel(state: dict) -> dict:
+                nodes = {node["name"]: node["node_id"] for node in state["nodes"]}
+                copied = _draft_post(
+                    client, state["draft"], "copy-channel",
+                    node_id=nodes["Empty Department"],
+                    source_node_id=nodes[channel_name.decode("ascii")],
+                    name="Copied Channel", value=None,
+                )
+                assert copied.status_code == 200
+                return copied.json()["draft"]
+
+            initial = opened.json()
+            undone = _draft_post(client, copy_channel(initial), "undo")
+            assert undone.status_code == 200
+            restored = undone.json()
+            assert restored["draft"]["dirty"] is False
+            assert [node["name"] for node in restored["nodes"]] == [
+                node["name"] for node in initial["nodes"]
+            ]
+
+            draft = copy_channel(restored)
+            reviewed = _draft_post(client, draft, "review")
+            assert reviewed.status_code == 200
+            review = reviewed.json()["review"]
+            assert review["blocked"] is False
+            edit, = review["edits"]
+            assert edit["operation"] == "copy-channel"
+            assert {"name": setting, "value": audio.decode("ascii")} in (
+                edit["channel_copy"]["inherited"]
+            )
+            saved = _draft_post(
+                client, draft, "save", confirmation_token=review["confirmation_token"],
+            )
+            assert saved.status_code == 200
+            assert saved.json() == {"profile_id": PROFILE_ID, "revision": 2}
+            assert export(1) == original_zip
+            copied_row = donor.replace(b"\t" + channel_name + b"\t", b"\tCopied Channel\t", 1)
+            updated = hpd.replace(destination, destination + copied_row, 1)
+            for archive_bytes, expected in ((original_zip, hpd), (export(2), updated)):
+                with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+                    assert archive.namelist() == [
+                        "favorites_lists/f_list.cfg", "favorites_lists/f_000001.hpd",
+                    ]
+                    assert archive.read("favorites_lists/f_list.cfg") == catalog
+                    assert archive.read("favorites_lists/f_000001.hpd") == expected
+
+
 def test_operator_opens_exact_path_free_preview_and_navigation(
     profile_store: FavoritesProfileStore,
 ) -> None:

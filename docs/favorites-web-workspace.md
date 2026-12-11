@@ -180,8 +180,9 @@ previews through its shared admission context.
    saved conventional channel's volume offset from **−3** to **+3**. Zero
    leaves the volume at its normal level. Choose **Change alert tone** to
    select **Off** or one of nine alerts for when a supported conventional
-   channel becomes active. Choose **Change alert volume** to select **Auto**
-   or a level from **1** to **15** for that alert when the tone is enabled.
+   channel becomes active. Choose **Change alert volume** to save **Auto**
+   or a level from **1** to **15**, including while the tone is **Off**.
+   Changing the tone preserves the saved volume.
    Other hierarchy entries offer **Rename**.
    Names must contain 1–64 printable
    ASCII characters. The editor offers tuning changes only for the documented
