@@ -2562,15 +2562,20 @@ def build_parser(
     )
     favorites_transfer_preview = favorites_commands.add_parser(
         "preview-transfer",
-        help="Review a downloaded SDS100 transfer against an offline Favorites copy",
+        help="Review a downloaded SDS100 transfer against an offline copy or a mounted scanner",
     )
     favorites_transfer_preview.add_argument(
         "--archive", type=Path, required=True, metavar="FILE",
         help="Downloaded Favorites transfer ZIP",
     )
-    favorites_transfer_preview.add_argument(
-        "--copied-tree", type=Path, required=True, metavar="DIRECTORY",
+    transfer_target = favorites_transfer_preview.add_mutually_exclusive_group(required=True)
+    transfer_target.add_argument(
+        "--copied-tree", type=Path, metavar="DIRECTORY",
         help="Offline copy of favorites_lists containing the catalog and HPD files",
+    )
+    transfer_target.add_argument(
+        "--usb", type=Path, metavar="DIRECTORY",
+        help="Explicit Linux USB mount for an SDS100 you have identified locally",
     )
     subparsers.add_parser(
         "capabilities",
@@ -6403,8 +6408,11 @@ def _run_favorites_transfer_preview(args: argparse.Namespace) -> int:
     from .favorites_usb_transfer import (
         MAX_FAVORITES_USB_TRANSFER_BYTES,
         preview_favorites_usb_transfer,
+        review_favorites_usb_transfer,
     )
+    from .favorites_write_usb import FavoritesUsbWritePreflightError
 
+    preflight = None
     try:
         archive = read_favorites_regular_file(
             args.archive.expanduser().absolute(),
@@ -6412,21 +6420,32 @@ def _run_favorites_transfer_preview(args: argparse.Namespace) -> int:
             max_bytes=MAX_FAVORITES_USB_TRANSFER_BYTES,
             require_single_link=True,
         )
-        current = FavoritesCopiedTreeStorageSource(
-            args.copied_tree.expanduser().absolute(),
-        ).read_snapshot(
-            max_snapshot_bytes=FAVORITES_PROFILE_DEFAULT_MAX_SNAPSHOT_BYTES,
-            max_documents=FAVORITES_PROFILE_DEFAULT_MAX_DOCUMENTS,
-            require_single_link=True,
-        )
-        preview = preview_favorites_usb_transfer(
-            archive, current, compatibility=FavoritesProfileCompatibility.SDS100,
-        )
-    except (FavoritesCopiedTreeStorageError, OSError, ValueError) as exc:
+        if args.usb is None:
+            current = FavoritesCopiedTreeStorageSource(
+                args.copied_tree.expanduser().absolute(),
+            ).read_snapshot(
+                max_snapshot_bytes=FAVORITES_PROFILE_DEFAULT_MAX_SNAPSHOT_BYTES,
+                max_documents=FAVORITES_PROFILE_DEFAULT_MAX_DOCUMENTS,
+                require_single_link=True,
+            )
+            preview = preview_favorites_usb_transfer(
+                archive, current, compatibility=FavoritesProfileCompatibility.SDS100,
+            )
+        else:
+            preview, preflight = review_favorites_usb_transfer(
+                archive, args.usb.expanduser().absolute(),
+                compatibility=FavoritesProfileCompatibility.SDS100,
+            )
+    except (
+        FavoritesCopiedTreeStorageError, FavoritesUsbWritePreflightError, OSError, ValueError,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
     print("Read-only Favorites transfer preview (SDS100)")
+    if preflight is not None:
+        print(f"USB Favorites directory {str(preflight.qualification.favorites_directory)!r}")
+        print(f"Mounted Favorites tree SHA-256 {preflight.tree_evidence.sha256}")
     print(
         f"Profile {preview.profile_id}, revisions {preview.baseline_revision} "
         f"to {preview.intended_revision}"
