@@ -649,6 +649,7 @@ class Sds200WaterfallCard extends HTMLElement {
     this._overflows = 0;
     this._transitions = 0;
     this._paintRequest = null;
+    this._paintedPalette = null;
     this._frameAgeTimer = null;
     this._onVisibilityChange = this._onVisibilityChange.bind(this);
     this.attachShadow({mode: "open"});
@@ -681,6 +682,7 @@ class Sds200WaterfallCard extends HTMLElement {
     }
     this._frameAgeTimer = window.setInterval(() => {
       this._renderTelemetry();
+      this._refreshThemePalette();
     }, 1000);
     requestHomeAssistantContext(
       this,
@@ -847,7 +849,9 @@ class Sds200WaterfallCard extends HTMLElement {
       }
       h2 {
         overflow: hidden;
-        font-size: 1.05rem;
+        color: var(--sds200-waterfall-foreground, var(--ha-card-header-color, inherit));
+        font-family: var(--ha-card-header-font-family, inherit);
+        font-size: var(--ha-card-header-font-size, 1.05rem);
         line-height: 1.25;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -878,7 +882,7 @@ class Sds200WaterfallCard extends HTMLElement {
         cursor: pointer;
       }
       button:focus-visible {
-        outline: 2px solid var(--sds200-waterfall-primary, var(--primary-color));
+        outline: 2px solid var(--sds200-waterfall-primary, var(--primary-color, currentColor));
         outline-offset: 2px;
       }
       .surface {
@@ -902,7 +906,7 @@ class Sds200WaterfallCard extends HTMLElement {
         touch-action: none;
       }
       canvas:focus-visible {
-        outline: 2px solid var(--sds200-waterfall-accent, var(--accent-color));
+        outline: 2px solid var(--sds200-waterfall-accent, var(--accent-color, #ffcf4a));
         outline-offset: -2px;
       }
       .history {
@@ -971,6 +975,13 @@ class Sds200WaterfallCard extends HTMLElement {
         .header {
           align-items: flex-start;
         }
+        h2 {
+          display: -webkit-box;
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 2;
+          overflow-wrap: anywhere;
+          white-space: normal;
+        }
         .actions {
           gap: 0.35rem;
         }
@@ -984,6 +995,39 @@ class Sds200WaterfallCard extends HTMLElement {
         }
         .telemetry div:nth-child(n + 4) {
           display: none;
+        }
+      }
+      @container (max-width: 17rem) {
+        .header {
+          gap: 0.25rem;
+        }
+      }
+      /* Reserve canvas space when enlarged text leaves too little room
+         beside the playback controls. Definite Sections rows still fill
+         their assigned slot and scroll internally. */
+      @container (max-width: 15rem) {
+        ha-card {
+          grid-template-rows: auto minmax(calc(8rem + 2px), 1fr) auto auto auto;
+        }
+        :host > ha-card[data-density][data-sizing="density"] {
+          height: auto;
+          min-height: var(--sds200-waterfall-card-height);
+        }
+        :host > ha-card[data-density][data-sizing="grid"] {
+          overflow-y: auto;
+        }
+        .header {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+        }
+        h2 {
+          display: block;
+        }
+        .status {
+          overflow-wrap: anywhere;
+        }
+        .actions {
+          flex-wrap: wrap;
         }
       }
     `;
@@ -1003,7 +1047,7 @@ class Sds200WaterfallCard extends HTMLElement {
     this._actions = waterfallNode(document, "div", "actions");
     this._pauseButton = waterfallNode(document, "button", "pause", "Pause");
     this._pauseButton.type = "button";
-    this._pauseButton.addEventListener("click", () => {
+    this._pauseButton.addEventListener("click", (event) => {
       this._paused = !this._paused;
       if (!this._paused) {
         this._history = pruneWaterfallHistory(
@@ -1014,6 +1058,9 @@ class Sds200WaterfallCard extends HTMLElement {
         this._schedulePaint();
       }
       this._render();
+      if (event.detail === 0 && this._card.dataset.sizing === "grid") {
+        window.requestAnimationFrame(() => this._revealGridFocus(this._pauseButton));
+      }
     });
     this._clearButton = waterfallNode(document, "button", "clear", "Clear");
     this._clearButton.type = "button";
@@ -1082,7 +1129,46 @@ class Sds200WaterfallCard extends HTMLElement {
       this._scale,
       this._telemetry,
     );
+    this._card.addEventListener("focusin", ({target}) => {
+      if (
+        this._card.dataset.sizing === "grid" &&
+        [this._pauseButton, this._clearButton, this._spectrum, this._historyCanvas].includes(target)
+      ) {
+        window.requestAnimationFrame(() => this._revealGridFocus(target));
+      }
+    });
     root.append(style, this._card);
+  }
+
+  _revealGridFocus(target) {
+    const card = this._card;
+    if (
+      card.dataset.sizing !== "grid" ||
+      this.shadowRoot.activeElement !== target ||
+      !target.matches(":focus-visible") ||
+      card.scrollHeight <= card.clientHeight ||
+      getComputedStyle(card).overflowY !== "auto"
+    ) {
+      return;
+    }
+
+    const bounds = target.getBoundingClientRect();
+    if (bounds.height > card.clientHeight) {
+      return;
+    }
+    const top = card.getBoundingClientRect().top + card.clientTop;
+    const bottom = top + card.clientHeight;
+    const distance = bounds.top < top
+      ? bounds.top - top
+      : Math.max(0, bounds.bottom - bottom);
+
+    // Finish the browser's focus reveal without scrolling the page.
+    if (Math.abs(distance) > 1) {
+      const {outlineWidth, outlineOffset} = getComputedStyle(target);
+      const outline = Math.max(0, parseFloat(outlineWidth) + parseFloat(outlineOffset));
+      const adjustment = Math.sign(distance) * Math.ceil(Math.abs(distance) + outline);
+      card.scrollBy({top: adjustment, behavior: "instant"});
+    }
   }
 
   _initializePointerCanvas(canvas) {
@@ -1631,6 +1717,17 @@ class Sds200WaterfallCard extends HTMLElement {
     });
   }
 
+  _refreshThemePalette() {
+    if (this._config.palette !== "theme" || !this._intersecting || document.hidden) {
+      return;
+    }
+    // A card-local CSS change may make no resize, data, or HA context event.
+    const palette = this._palette();
+    if (Object.entries(palette).some(([role, color]) => this._paintedPalette?.[role] !== color)) {
+      this._schedulePaint();
+    }
+  }
+
   _palette() {
     const presets = {
       cyan: {
@@ -1680,20 +1777,22 @@ class Sds200WaterfallCard extends HTMLElement {
     if (this._config.palette !== "theme") {
       return presets[this._config.palette];
     }
-    const styles = getComputedStyle(this);
+    const styles = getComputedStyle(this._card);
+    const themeColor = (token, fallback) => {
+      const value = styles.getPropertyValue(token).trim();
+      return CSS.supports("color", value) ? value : fallback;
+    };
+    const primary = themeColor("--primary-color", "#42d7ff");
     return {
-      background:
-        styles.getPropertyValue("--card-background-color").trim() || "#07111c",
-      grid:
-        styles.getPropertyValue("--divider-color").trim() || "#31516a",
-      spectrum:
-        styles.getPropertyValue("--primary-color").trim() || "#42d7ff",
-      marker:
-        styles.getPropertyValue("--accent-color").trim() || "#ffcf4a",
-      history:
-        styles.getPropertyValue("--primary-color").trim() || "#42d7ff",
-      pointer:
-        styles.getPropertyValue("--primary-text-color").trim() || "#ffffff",
+      background: themeColor(
+        "--ha-card-background",
+        themeColor("--card-background-color", "#07111c"),
+      ),
+      grid: themeColor("--divider-color", "#31516a"),
+      spectrum: primary,
+      marker: themeColor("--accent-color", "#ffcf4a"),
+      history: primary,
+      pointer: themeColor("--primary-text-color", "#ffffff"),
     };
   }
 
@@ -1727,6 +1826,7 @@ class Sds200WaterfallCard extends HTMLElement {
     const palette = this._palette();
     const spectrumSize = this._canvasSize(this._spectrum);
     const spectrumContext = this._spectrum.getContext("2d");
+    spectrumContext.clearRect(0, 0, spectrumSize.width, spectrumSize.height);
     spectrumContext.fillStyle = palette.background;
     spectrumContext.fillRect(0, 0, spectrumSize.width, spectrumSize.height);
     spectrumContext.strokeStyle = palette.grid;
@@ -1758,6 +1858,7 @@ class Sds200WaterfallCard extends HTMLElement {
 
     const historySize = this._canvasSize(this._historyCanvas);
     const historyContext = this._historyCanvas.getContext("2d");
+    historyContext.clearRect(0, 0, historySize.width, historySize.height);
     historyContext.fillStyle = palette.background;
     historyContext.fillRect(0, 0, historySize.width, historySize.height);
     if (this._history.length !== 0) {
@@ -1836,6 +1937,7 @@ class Sds200WaterfallCard extends HTMLElement {
         context.restore();
       }
     }
+    this._paintedPalette = palette;
   }
 }
 

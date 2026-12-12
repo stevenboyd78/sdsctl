@@ -194,12 +194,16 @@ export const geometry = `(id) => {
     if(Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)overlap++;
   }
   const card=root.querySelector('ha-card');
+  const title=getComputedStyle(card.querySelector('h2'));
+  const status=getComputedStyle(card.querySelector('.mimic-status'));
   return {width:box.width,height:box.height,border:edges[0],edges,top:css.borderTopColor,right:css.borderRightColor,
     gridFits:Math.abs(box.width-bounds.width)<1&&Math.abs(box.height-bounds.height)<1&&Math.abs(box.left-bounds.left)<1&&Math.abs(box.top-bounds.top)<1,
     outside,overlap,cells:cells.length,columns:css.gridTemplateColumns.split(' ').length,rows:css.gridTemplateRows.split(' ').length,
     overflow:document.documentElement.scrollWidth>innerWidth+1,hostHeight:host.getBoundingClientRect().height,
     cardHeight:card.getBoundingClientRect().height,scrolls:card.scrollHeight>card.clientHeight,
-    state:card.dataset.state,raw:root.querySelectorAll('[data-value-status="raw_source"]').length};
+    state:card.dataset.state,raw:root.querySelectorAll('[data-value-status="raw_source"]').length,
+    title:[title.color,title.fontSize,title.fontFamily],
+    status:[status.color,status.fontSize,status.fontFamily,status.borderInlineStartColor]};
 }`;
 
 export async function until(cdp, expression, timeoutMs) {
@@ -358,6 +362,31 @@ async function run(options) {
       await evaluate(cdp, `document.getElementById('card').setConfig(${JSON.stringify(config)}); true`);
       await evaluate(cdp, 'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
     };
+    const fallback = await measure();
+    assert.deepEqual(fallback.title.slice(0, 2), ['rgb(237, 244, 252)', '20px']);
+    assert.deepEqual(fallback.status.slice(0, 2), ['rgb(237, 244, 252)', '13px']);
+    assert.equal(fallback.status[3], 'rgb(39, 138, 105)');
+    const theme = {
+      '--ha-card-header-color': '#f3dccc',
+      '--ha-card-header-font-family': 'Georgia, serif',
+      '--ha-card-header-font-size': '24px',
+      '--ha-font-family-body': 'serif',
+      '--ha-font-size-s': '14px',
+      '--success-color': '#55c6a8',
+      '--info-color': '#93bded',
+      '--warning-color': '#e9aa63',
+      '--error-color': '#f29b9b',
+    };
+    await evaluate(cdp, `(() => {
+      const card=document.getElementById('card')._card;
+      for (const [name,value] of Object.entries(${JSON.stringify(theme)})) card.style.setProperty(name,value);
+      return true;
+    })()`);
+    const statusAccents = {
+      current: 'rgb(85, 198, 168)',
+      waiting: 'rgb(147, 189, 237)',
+      disconnected: 'rgb(242, 155, 155)',
+    };
     let frames = 0, sizes = 0;
     for (const name of Object.keys(scenarios)) {
       await selectScenario(name);
@@ -367,6 +396,9 @@ async function run(options) {
         checkGeometry(value, 'border');
         const expected = scenarios[name].display.frames[layout];
         assert.equal(value.state, expected.status, name);
+        assert.deepEqual(value.title, ['rgb(243, 220, 204)', '24px', 'Georgia, serif'], name);
+        assert.deepEqual(value.status, ['rgb(237, 244, 252)', '14px', 'serif',
+          statusAccents[expected.status] ?? 'rgb(233, 170, 99)'], name);
         assert.equal(value.cells, expected.screen?.regions.length ?? 0, name);
         if (value.state !== 'current') assert.equal(value.raw, 0, name);
         frames++;
@@ -464,7 +496,7 @@ async function run(options) {
     assert.deepEqual(await evaluate(cdp, 'fixture.errors'), []);assert.deepEqual(errors, []);
     assert.deepEqual(failures, [], 'A packaged browser resource failed to load.');
     assert.ok(requests.every(url=>new URL(url).origin===origin), 'Audit reached a non-fixture origin.');
-    console.log(`PASS: exact versioned four-card aggregate, inert styling metadata, duplicate registration, ${frames} Mimic frame/layout cases, ${sizes} sizing cases, held profile colors, 3% block/two-column inline LED geometry, stable rows, trusted keyboard details, exact disabled 27-key inventory, shared session and complete removal cleanup.`);
+    console.log(`PASS: exact versioned four-card aggregate, inert styling metadata, duplicate registration, ${frames} Mimic frame/layout cases with theme tokens, ${sizes} sizing cases, held profile colors, 3% block/two-column inline LED geometry, stable rows, trusted keyboard details, exact disabled 27-key inventory, shared session and complete removal cleanup.`);
   } finally {
     cdp?.close();await stopChild(browser?.child ?? null);
     server.closeAllConnections();await new Promise(resolve=>server.close(resolve));

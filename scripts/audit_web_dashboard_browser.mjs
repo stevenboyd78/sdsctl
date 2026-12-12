@@ -4848,6 +4848,128 @@ async function auditHomeAssistantWaterfallSizing(cdp, baseUrl, timeoutMs) {
   return cases;
 }
 
+async function auditHomeAssistantWaterfallTheme(cdp, baseUrl, timeoutMs) {
+  await setViewport(cdp, {width: 1280, height: 720, dpr: 1});
+  await navigate(cdp, `${baseUrl}/__demo/home-assistant-waterfall/`, timeoutMs, {
+    installAuditLibrary: false,
+    waitForDashboardReady: false,
+  });
+  const card = `document.querySelector('sds200-waterfall-card')`;
+  const setShellTokens = (tokens) => evaluate(cdp, `((tokens) => {
+    const shell = ${card}.shadowRoot.querySelector('ha-card');
+    for (const [name, value] of Object.entries(tokens)) shell.style.setProperty(name, value);
+  })(${JSON.stringify(tokens)})`);
+  const readPixels = () => evaluate(cdp, `(() => {
+    const canvases = ${card}.shadowRoot.querySelectorAll('canvas');
+    return [...canvases].map(canvas => Array.from(canvas.getContext('2d').getImageData(0, 0, 1, 1).data));
+  })()`);
+  const readHeading = () => evaluate(cdp, `(() => {
+    const css = getComputedStyle(${card}.shadowRoot.querySelector('h2'));
+    return {color: css.color, family: css.fontFamily, size: css.fontSize};
+  })()`);
+  async function expectColor(label, expected) {
+    const deadline = Date.now() + Math.min(timeoutMs, 3500);
+    let pixels;
+    while (Date.now() < deadline) {
+      pixels = await readPixels();
+      if (pixels.length === 2 && pixels.every(pixel => pixel.every((channel, index) =>
+        Math.abs(channel - expected[index]) <= 1))) return;
+      await delay(100);
+    }
+    throw new Error(`Waterfall ${label} expected Canvas color ${expected}, got ${JSON.stringify(pixels)}`);
+  }
+
+  const live = await waitForHomeAssistantWaterfall(cdp, timeoutMs, {
+    active: 1, cards: 1, statuses: ["live"],
+  });
+  await expectColor("initial inherited theme", [16, 25, 35, 255]);
+  await setShellTokens({
+    "--ha-card-background": "#281a38",
+    "--divider-color": "#574769",
+    "--primary-color": "#bfa5e5",
+    "--accent-color": "#ffd999",
+    "--primary-text-color": "#fff4ec",
+    "--ha-card-header-color": "#c5e9b7",
+    "--ha-card-header-font-family": "Georgia, serif",
+    "--ha-card-header-font-size": "23px",
+  });
+  await expectColor("live shell theme", [40, 26, 56, 255]);
+  const heading = await readHeading();
+  if (heading.color !== "rgb(197, 233, 183)" ||
+      heading.family !== "Georgia, serif" || heading.size !== "23px") {
+    throw new Error(`Waterfall did not inherit its shell-local heading: ${JSON.stringify(heading)}`);
+  }
+  const narrowHeading = await evaluate(cdp, `(() => {
+    const card = ${card};
+    const previous = card.style.width;
+    card.style.width = '260px';
+    const title = card.shadowRoot.querySelector('h2');
+    const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
+    const result = {
+      visibleLines: title.getBoundingClientRect().height / lineHeight,
+      clipped: title.scrollWidth > title.clientWidth + 1 || title.scrollHeight > title.clientHeight + 1,
+    };
+    card.style.width = previous;
+    return result;
+  })()`);
+  if (Math.abs(narrowHeading.visibleLines - 2) > .05 || narrowHeading.clipped) {
+    throw new Error(`Waterfall clipped its wrapped heading in a narrow slot: ${JSON.stringify(narrowHeading)}`);
+  }
+  const roles = await evaluate(cdp, `${card}._palette()`);
+  if (roles.grid !== "#574769" || roles.marker !== "#ffd999" ||
+      roles.spectrum !== "#bfa5e5" || roles.history !== "#bfa5e5" ||
+      roles.pointer !== "#fff4ec") {
+    throw new Error(`Waterfall did not inherit all shell-local Canvas roles: ${JSON.stringify(roles)}`);
+  }
+
+  await evaluate(cdp, `${card}.shadowRoot.querySelector('button.pause').click()`);
+  const paused = await waitForHomeAssistantWaterfall(cdp, timeoutMs, {
+    active: 1, cards: 1, statuses: ["paused"],
+  });
+  await setShellTokens({"--ha-card-background": "#123634"});
+  await expectColor("paused shell theme", [18, 54, 52, 255]);
+  const recolored = await homeAssistantWaterfallState(cdp);
+  if (recolored.fixture.streamsActive !== 1 ||
+      recolored.fixture.streamsStarted !== live.fixture.streamsStarted ||
+      recolored.fixture.sessionCreates !== live.fixture.sessionCreates ||
+      recolored.cards[0].height !== paused.cards[0].height ||
+      recolored.cards[0].history !== paused.cards[0].history) {
+    throw new Error(`Waterfall theme change disturbed paused state: ${JSON.stringify(recolored)}`);
+  }
+
+  for (const [palette, expected] of [["amber", [22, 14, 2, 255]], ["nord", [46, 52, 64, 255]]]) {
+    await evaluate(cdp, `${card}.setConfig({palette: ${JSON.stringify(palette)}, start_paused: true})`);
+    await expectColor(`explicit ${palette} palette with local theme tokens`, expected);
+    const expectedHeading = palette === "nord" ? "rgb(216, 222, 233)" : heading.color;
+    if ((await readHeading()).color !== expectedHeading) {
+      throw new Error(`Waterfall heading lost the expected foreground for the ${palette} palette.`);
+    }
+  }
+
+  await evaluate(cdp, `(() => {
+    const parent = ${card}.parentElement;
+    ${card}.remove();
+    const idle = document.createElement('sds200-waterfall-card');
+    idle.addEventListener('context-request', event => event.stopPropagation());
+    idle.setConfig({palette: 'theme'});
+    parent.append(idle);
+  })()`);
+  await waitForHomeAssistantWaterfall(cdp, timeoutMs, {
+    active: 0, cards: 1, statuses: ["idle"],
+  });
+  await expectColor("initial idle theme", [16, 25, 35, 255]);
+  await setShellTokens({
+    "--ha-card-background": "linear-gradient(#401020, #103040)",
+    "--card-background-color": "#36281a",
+  });
+  await expectColor("idle gradient fallback", [54, 40, 26, 255]);
+  await setShellTokens({"--ha-card-background": "rgba(100, 120, 140, .5)"});
+  await expectColor("idle translucent theme", [100, 120, 140, 128]);
+  await setShellTokens({"--ha-card-background": "rgba(120, 100, 140, .5)"});
+  await expectColor("idle translucent theme replacement", [120, 100, 140, 128]);
+  console.log("PASS: Waterfall heading theme and Canvas colors live, paused, and idle, with explicit palette isolation");
+}
+
 async function auditHomeAssistantWaterfallCard(
   cdp,
   baseUrl,
@@ -4856,6 +4978,7 @@ async function auditHomeAssistantWaterfallCard(
   screenshotDirectory,
 ) {
   const exceptionBaseline = pageFailures.length;
+  await auditHomeAssistantWaterfallTheme(cdp, baseUrl, timeoutMs);
   const sizingCases = await auditHomeAssistantWaterfallSizing(cdp, baseUrl, timeoutMs);
   const screenshotPaths = [];
   const desktopViewport = {width: 1920, height: 1080, dpr: 1};
