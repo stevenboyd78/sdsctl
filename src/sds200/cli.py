@@ -2377,7 +2377,7 @@ def build_parser(
     )
     favorites = subparsers.add_parser(
         "favorites",
-        help="Browse, edit, or import Favorites Lists",
+        help="Browse, edit, import, or preview transfers for Favorites Lists",
     )
     favorites_commands = favorites.add_subparsers(
         dest="favorites_action",
@@ -2476,6 +2476,18 @@ def build_parser(
     favorites_import.add_argument(
         "--compatibility", choices=("sds100", "sds200", "shared"), required=True,
         help="Scanner model or shared profile",
+    )
+    favorites_transfer_preview = favorites_commands.add_parser(
+        "preview-transfer",
+        help="Review a downloaded SDS100 transfer against an offline Favorites copy",
+    )
+    favorites_transfer_preview.add_argument(
+        "--archive", type=Path, required=True, metavar="FILE",
+        help="Downloaded Favorites transfer ZIP",
+    )
+    favorites_transfer_preview.add_argument(
+        "--copied-tree", type=Path, required=True, metavar="DIRECTORY",
+        help="Offline copy of favorites_lists containing the catalog and HPD files",
     )
     subparsers.add_parser(
         "capabilities",
@@ -6160,6 +6172,55 @@ def _run_tui(
     return 0
 
 
+def _run_favorites_transfer_preview(args: argparse.Namespace) -> int:
+    from .favorites_profile_store import (
+        FAVORITES_PROFILE_DEFAULT_MAX_DOCUMENTS,
+        FAVORITES_PROFILE_DEFAULT_MAX_SNAPSHOT_BYTES,
+        FavoritesProfileCompatibility,
+    )
+    from .favorites_storage_local import (
+        FavoritesCopiedTreeStorageError,
+        FavoritesCopiedTreeStorageSource,
+        read_favorites_regular_file,
+    )
+    from .favorites_usb_transfer import (
+        MAX_FAVORITES_USB_TRANSFER_BYTES,
+        preview_favorites_usb_transfer,
+    )
+
+    try:
+        archive = read_favorites_regular_file(
+            args.archive.expanduser().absolute(),
+            description="Favorites transfer archive",
+            max_bytes=MAX_FAVORITES_USB_TRANSFER_BYTES,
+            require_single_link=True,
+        )
+        current = FavoritesCopiedTreeStorageSource(
+            args.copied_tree.expanduser().absolute(),
+        ).read_snapshot(
+            max_snapshot_bytes=FAVORITES_PROFILE_DEFAULT_MAX_SNAPSHOT_BYTES,
+            max_documents=FAVORITES_PROFILE_DEFAULT_MAX_DOCUMENTS,
+            require_single_link=True,
+        )
+        preview = preview_favorites_usb_transfer(
+            archive, current, compatibility=FavoritesProfileCompatibility.SDS100,
+        )
+    except (FavoritesCopiedTreeStorageError, OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    print("Read-only Favorites transfer preview (SDS100)")
+    print(
+        f"Profile {preview.profile_id}, revisions {preview.baseline_revision} "
+        f"to {preview.intended_revision}"
+    )
+    print(f"Archive SHA-256 {preview.archive_sha256}")
+    print(f"Name Tag in {preview.filename!r}, record {preview.source_index + 1}")
+    print(f"Before  {preview.previous_name!r}")
+    print(f"After   {preview.intended_name!r}")
+    return 0
+
+
 def _run_favorites_editor(
     args: argparse.Namespace,
     *,
@@ -6864,6 +6925,9 @@ def main(
         from .service_configuration_cli import run_service_configuration_command
 
         return run_service_configuration_command(args)
+    if args.action == "favorites" and args.favorites_action == "preview-transfer":
+        # This command reads only its explicit archive and copied tree.
+        return _run_favorites_transfer_preview(args)
 
     try:
         _apply_cli_configuration(
