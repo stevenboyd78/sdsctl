@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import io
+import json
 import threading
 import zipfile
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from starlette.types import Message, Scope, Send
 
 import sds200.web_auth as web_auth
 from sds200 import favorites_profile_preview_http
@@ -23,6 +27,7 @@ from sds200.favorites_profile_preview_http import (
 )
 from sds200.favorites_profile_store import (
     FavoritesProfileCompatibility,
+    FavoritesProfileRevision,
     FavoritesProfileStore,
 )
 from sds200.favorites_storage import FavoritesStorageDocument, FavoritesStorageSnapshot
@@ -32,7 +37,13 @@ from sds200.favorites_storage_ftp import (
     FavoritesFtpSessionFactory,
     FavoritesFtpStorageSource,
 )
-from sds200.web_auth import WebDashboardAuthentication
+from sds200.favorites_usb_transfer import (
+    FavoritesUsbTransferError,
+    FavoritesUsbTransferPreview,
+    build_favorites_usb_transfer,
+    preview_favorites_usb_transfer,
+)
+from sds200.web_auth import WEB_DASHBOARD_AUTH_COOKIE, WebDashboardAuthentication
 from sds200.web_dashboard import (
     WEB_DASHBOARD_HOME_ASSISTANT_INGRESS_CLIENT,
     create_web_dashboard_app,
@@ -51,6 +62,8 @@ _CREATION_HEADERS = {
 }
 _DRAFT_PATH = "/api/v1/favorites/profile-drafts"
 _EXPORT_PATH = "/api/v1/favorites/profile-exports"
+_TRANSFER_EXPORT_PATH = "/api/v1/favorites/profile-transfer-exports"
+_TRANSFER_BODY = {"profile_id": PROFILE_ID, "baseline_revision": 1, "intended_revision": 2}
 _IMPORT_PATH = "/api/v1/favorites/profile-imports"
 _FTP_SOURCES_PATH = "/api/v1/favorites/ftp-import-sources"
 _FTP_IMPORT_PATH = "/api/v1/favorites/ftp-profile-imports"
@@ -754,6 +767,419 @@ def test_export_refuses_files_unsafe_to_extract(
     assert response.status_code == 422
     assert filename not in response.text
     assert profile_store.get_profile(PROFILE_ID) == revision
+
+
+def _transfer_app(
+    store: FavoritesProfileStore,
+    *,
+    editing: bool = True,
+    authentication: WebDashboardAuthentication | None = None,
+) -> FastAPI:
+    return create_web_dashboard_app(
+        lambda: pytest.fail("Favorites transfer must not open the daemon"),
+        lan_authentication=authentication if authentication is not None else _authentication(),
+        favorites_profile_store=store,
+        favorites_profile_editing=editing,
+    )
+
+
+def _rename_transfer_channel(snapshot: FavoritesStorageSnapshot) -> FavoritesStorageSnapshot:
+    document, = snapshot.documents
+    return replace(snapshot, documents=(replace(
+        document, content=document.content.replace(b"Synthetic Channel", b"Transfer Name", 1),
+    ),))
+
+
+def test_transfer_download_requires_native_operator_and_round_trips(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    baseline = profile_store.get_profile(PROFILE_ID)
+    intended = profile_store.save_revision(
+        PROFILE_ID, expected_revision=1, snapshot=_rename_transfer_channel(baseline.snapshot),
+    )
+    with TestClient(_transfer_app(profile_store), base_url=ORIGIN) as client:
+        assert client.post(
+            _TRANSFER_EXPORT_PATH, json=_TRANSFER_BODY, headers=_CREATION_HEADERS,
+        ).status_code == 401
+        _login(client, display=True)
+        assert client.post(
+            _TRANSFER_EXPORT_PATH, json=_TRANSFER_BODY, headers=_CREATION_HEADERS,
+        ).status_code == 403
+        _login(client)
+        response = client.post(
+            _TRANSFER_EXPORT_PATH, json=_TRANSFER_BODY, headers=_CREATION_HEADERS,
+        )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["cross-origin-resource-policy"] == "same-origin"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="favorites-sds100-r1-to-r2.zip"'
+    )
+    digest = hashlib.sha256(response.content).hexdigest()
+    assert response.headers["x-sdsctl-favorites-transfer-sha256"] == digest
+    assert response.content == build_favorites_usb_transfer(baseline, intended)
+    assert preview_favorites_usb_transfer(
+        response.content, baseline.snapshot, compatibility=FavoritesProfileCompatibility.SDS100,
+    ) == FavoritesUsbTransferPreview(
+        PROFILE_ID, 1, 2, digest, "f_000001.hpd", 5, "Synthetic Channel", "Transfer Name",
+    )
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == baseline
+    assert profile_store.get_profile(PROFILE_ID) == intended
+
+
+def test_transfer_download_is_absent_from_preview_only_and_ingress(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    with TestClient(_transfer_app(profile_store, editing=False), base_url=ORIGIN) as client:
+        _login(client)
+        assert client.post(
+            _TRANSFER_EXPORT_PATH, json=_TRANSFER_BODY, headers=_CREATION_HEADERS,
+        ).status_code == 404
+
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Ingress cannot export a Favorites transfer"),
+        favorites_profile_store=profile_store,
+        home_assistant_ingress=True,
+    )
+    with TestClient(
+        app, base_url=ORIGIN, client=(WEB_DASHBOARD_HOME_ASSISTANT_INGRESS_CLIENT, 50000),
+    ) as client:
+        assert client.post(
+            _TRANSFER_EXPORT_PATH, json=_TRANSFER_BODY, headers=_CREATION_HEADERS,
+        ).status_code == 404
+
+
+def test_transfer_download_uses_existing_browser_request_admission(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    with TestClient(_transfer_app(profile_store), base_url=ORIGIN) as client:
+        _login(client)
+        for overrides in (
+            {"Origin": "https://other.test"},
+            {"Sec-Fetch-Site": "same-site"},
+            {"X-SDSCTL-Favorites-Preview": "0"},
+            {"Content-Type": "text/plain"},
+        ):
+            assert client.post(
+                _TRANSFER_EXPORT_PATH,
+                json=_TRANSFER_BODY,
+                headers={**_CREATION_HEADERS, **overrides},
+            ).status_code == 403
+        assert client.post(
+            _TRANSFER_EXPORT_PATH + "?revision=2", json=_TRANSFER_BODY, headers=_CREATION_HEADERS,
+        ).status_code == 422
+        assert client.post(
+            _TRANSFER_EXPORT_PATH,
+            content=(
+                b'{"profile_id":"profile_identifier_000001","baseline_revision":1,'
+                b'"intended_revision":2,"intended_revision":3}'
+            ),
+            headers=_CREATION_HEADERS,
+        ).status_code == 422
+        assert client.post(
+            _TRANSFER_EXPORT_PATH, content=b" " * 1025, headers=_CREATION_HEADERS,
+        ).status_code == 422
+
+
+@pytest.mark.parametrize(("overrides", "status"), [
+    ({"baseline_revision": True}, 422),
+    ({"baseline_revision": 0}, 422),
+    ({"intended_revision": "2"}, 422),
+    ({"intended_revision": 3}, 422),
+    ({"intended_profile_id": "profile_identifier_000002"}, 422),
+    ({"profile_id": "profile_identifier_000002"}, 404),
+    ({}, 409),
+])
+def test_transfer_download_refuses_invalid_unknown_and_stale_requests(
+    profile_store: FavoritesProfileStore, overrides: dict[str, object], status: int,
+) -> None:
+    with TestClient(_transfer_app(profile_store), base_url=ORIGIN) as client:
+        _login(client)
+        response = client.post(
+            _TRANSFER_EXPORT_PATH, json={**_TRANSFER_BODY, **overrides}, headers=_CREATION_HEADERS,
+        )
+    assert response.status_code == status
+    assert "content-disposition" not in response.headers
+    assert "x-sdsctl-favorites-transfer-sha256" not in response.headers
+    assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("model", (
+    FavoritesProfileCompatibility.SDS200,
+    FavoritesProfileCompatibility.SHARED,
+    FavoritesProfileCompatibility.SDS100,
+))
+def test_transfer_download_bounds_allowed_saved_edits(
+    profile_store: FavoritesProfileStore, model: FavoritesProfileCompatibility,
+) -> None:
+    intended = _rename_transfer_channel(profile_store.get_profile(PROFILE_ID).snapshot)
+    if model is FavoritesProfileCompatibility.SDS100:
+        document, = intended.documents
+        intended = replace(intended, documents=(replace(
+            document, content=document.content.replace(b"155000000", b"155001000", 1),
+        ),))
+    profile_store.save_revision(
+        PROFILE_ID, expected_revision=1, snapshot=intended, compatibility=model,
+    )
+    with TestClient(_transfer_app(profile_store), base_url=ORIGIN) as client:
+        _login(client)
+        response = client.post(
+            _TRANSFER_EXPORT_PATH, json=_TRANSFER_BODY, headers=_CREATION_HEADERS,
+        )
+    assert response.status_code == 422
+    assert "content-disposition" not in response.headers
+    assert "x-sdsctl-favorites-transfer-sha256" not in response.headers
+
+
+def test_transfer_download_rechecks_current_revision_after_build(
+    profile_store: FavoritesProfileStore, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    baseline = profile_store.get_profile(PROFILE_ID)
+    intended = profile_store.save_revision(
+        PROFILE_ID, expected_revision=1, snapshot=_rename_transfer_channel(baseline.snapshot),
+    )
+    monkeypatch.setattr(profile_store, "_clock", lambda: 300)
+
+    def build_and_save(older: FavoritesProfileRevision, newer: FavoritesProfileRevision) -> bytes:
+        archive = build_favorites_usb_transfer(older, newer)
+        profile_store.save_revision(
+            PROFILE_ID, expected_revision=2, snapshot=newer.snapshot, name="Newer profile",
+        )
+        return archive
+
+    monkeypatch.setattr(
+        favorites_profile_preview_http, "build_favorites_usb_transfer", build_and_save,
+    )
+    with TestClient(_transfer_app(profile_store), base_url=ORIGIN) as client:
+        _login(client)
+        response = client.post(
+            _TRANSFER_EXPORT_PATH, json=_TRANSFER_BODY, headers=_CREATION_HEADERS,
+        )
+
+    assert response.status_code == 409
+    assert "content-disposition" not in response.headers
+    assert "x-sdsctl-favorites-transfer-sha256" not in response.headers
+    assert profile_store.get_profile(PROFILE_ID, revision=2) == intended
+    assert profile_store.get_profile_summary(PROFILE_ID).revision == 3
+
+
+def test_transfer_download_rechecks_operator_after_build(
+    profile_store: FavoritesProfileStore, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile_store.save_revision(
+        PROFILE_ID, expected_revision=1,
+        snapshot=_rename_transfer_channel(profile_store.get_profile(PROFILE_ID).snapshot),
+    )
+    finished = threading.Event()
+    native_check = WebDashboardAuthentication.operator_session_active
+
+    def build(older: FavoritesProfileRevision, newer: FavoritesProfileRevision) -> bytes:
+        archive = build_favorites_usb_transfer(older, newer)
+        finished.set()
+        return archive
+
+    def operator_active(authentication: WebDashboardAuthentication, digest: bytes) -> bool:
+        return native_check(authentication, digest) and not finished.is_set()
+
+    monkeypatch.setattr(favorites_profile_preview_http, "build_favorites_usb_transfer", build)
+    monkeypatch.setattr(WebDashboardAuthentication, "operator_session_active", operator_active)
+    with TestClient(_transfer_app(profile_store), base_url=ORIGIN) as client:
+        _login(client)
+        response = client.post(
+            _TRANSFER_EXPORT_PATH, json=_TRANSFER_BODY, headers=_CREATION_HEADERS,
+        )
+    assert finished.is_set()
+    assert response.status_code == 403
+    assert "content-disposition" not in response.headers
+    assert "x-sdsctl-favorites-transfer-sha256" not in response.headers
+
+
+async def _native_transfer_request(
+    app: FastAPI,
+    token: str,
+    *,
+    path: str = _TRANSFER_EXPORT_PATH,
+    method: str = "POST",
+    payload: dict[str, object] | None = None,
+    send_gate: Send | None = None,
+    disconnect: asyncio.Event | None = None,
+) -> list[Message]:
+    headers = {
+        **_CREATION_HEADERS,
+        "Host": "scanner.example:8443",
+        "Cookie": f"{WEB_DASHBOARD_AUTH_COOKIE}={token}",
+    }
+    scope: Scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "scheme": "https",
+        "path": path,
+        "raw_path": path.encode(),
+        "root_path": "",
+        "query_string": b"",
+        "method": method,
+        "headers": [(name.lower().encode(), value.encode()) for name, value in headers.items()],
+        "client": ("127.0.0.1", 50000),
+        "server": ("scanner.example", 8443),
+    }
+    body_pending = True
+    disconnect = disconnect if disconnect is not None else asyncio.Event()
+    messages: list[Message] = []
+    if payload is None and path == _TRANSFER_EXPORT_PATH:
+        payload = _TRANSFER_BODY
+    body = b"" if payload is None else json.dumps(payload).encode()
+
+    async def receive() -> Message:
+        nonlocal body_pending
+        if body_pending:
+            body_pending = False
+            return {"type": "http.request", "body": body, "more_body": False}
+        await disconnect.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        if send_gate is not None:
+            await send_gate(message)
+        messages.append(message)
+
+    await app(scope, receive, send)
+    return messages
+
+
+def test_transfer_download_owns_worker_slots_until_revoked_builds_finish(
+    profile_store: FavoritesProfileStore, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile_store.save_revision(
+        PROFILE_ID, expected_revision=1,
+        snapshot=_rename_transfer_channel(profile_store.get_profile(PROFILE_ID).snapshot),
+    )
+    release = threading.Event()
+
+    async def exercise() -> None:
+        loop = asyncio.get_running_loop()
+        started: asyncio.Queue[None] = asyncio.Queue()
+
+        def gated_build(older: FavoritesProfileRevision, newer: FavoritesProfileRevision) -> bytes:
+            if not release.is_set():
+                loop.call_soon_threadsafe(started.put_nowait, None)
+                assert release.wait(8), "test did not release a synthetic worker"
+                raise FavoritesUsbTransferError("Synthetic unfinished transfer.")
+            return build_favorites_usb_transfer(older, newer)
+
+        monkeypatch.setattr(
+            favorites_profile_preview_http, "build_favorites_usb_transfer", gated_build,
+        )
+        authentication = _authentication()
+        app = _transfer_app(profile_store, authentication=authentication)
+        revoked, healthy = authentication.issue_session(), authentication.issue_session()
+        requests = [
+            asyncio.create_task(_native_transfer_request(app, revoked))
+            for _ in range(2)
+        ]
+        try:
+            async with asyncio.timeout(5):
+                await started.get()
+                await started.get()
+                logout = await _native_transfer_request(app, revoked, path="/auth/logout")
+                assert logout[0]["status"] == 303
+                for messages in await asyncio.gather(*requests):
+                    assert messages[0]["status"] == 401
+                    assert b"content-disposition" not in dict(messages[0]["headers"])
+                busy = await _native_transfer_request(app, healthy)
+                assert busy[0]["status"] == 503
+                shared_busy = await _native_transfer_request(
+                    app, healthy, path=_EXPORT_PATH,
+                    payload={"profile_id": PROFILE_ID, "profile_revision": 2},
+                )
+                assert shared_busy[0]["status"] == 503
+                assert started.empty()
+                release.set()
+                resumed = await _native_transfer_request(app, healthy)
+                assert resumed[0]["status"] == 200
+        finally:
+            release.set()
+            for request in requests:
+                if not request.done():
+                    request.cancel()
+            await asyncio.gather(*requests, return_exceptions=True)
+            authentication.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("end", ["logout", "expiry", "disconnect"])
+def test_transfer_download_bounds_pending_delivery(
+    profile_store: FavoritesProfileStore, monkeypatch: pytest.MonkeyPatch, end: str,
+) -> None:
+    baseline = profile_store.get_profile(PROFILE_ID)
+    intended = profile_store.save_revision(
+        PROFILE_ID, expected_revision=1, snapshot=_rename_transfer_channel(baseline.snapshot),
+    )
+    archive = build_favorites_usb_transfer(baseline, intended)
+    monkeypatch.setattr(favorites_profile_preview_http, "_TRANSFER_EXPORT_SLOTS", 1)
+    monkeypatch.setattr(favorites_profile_preview_http, "_TRANSFER_CHUNK_BYTES", 64)
+
+    async def exercise() -> None:
+        clock = 100
+        authentication = WebDashboardAuthentication(
+            OPERATOR_PASSWORD, ORIGIN, idle_seconds=20, absolute_seconds=30, clock=lambda: clock,
+        )
+        app = _transfer_app(profile_store, authentication=authentication)
+        token = authentication.issue_session()
+        disconnect, stalled = asyncio.Event(), asyncio.Event()
+        sent_first_chunk = False
+
+        async def send_gate(message: Message) -> None:
+            nonlocal sent_first_chunk
+            if message["type"] == "http.response.body" and message.get("body"):
+                assert len(message["body"]) <= 64
+                if sent_first_chunk:
+                    stalled.set()
+                    await asyncio.Future()
+                sent_first_chunk = True
+
+        request = asyncio.create_task(
+            _native_transfer_request(app, token, send_gate=send_gate, disconnect=disconnect),
+        )
+        try:
+            async with asyncio.timeout(5):
+                await stalled.wait()
+                busy = await _native_transfer_request(app, authentication.issue_session())
+                assert busy[0]["status"] == 503
+                if end == "logout":
+                    logout = await _native_transfer_request(app, token, path="/auth/logout")
+                    assert logout[0]["status"] == 303
+                elif end == "expiry":
+                    clock += 31
+                    expired = await _native_transfer_request(
+                        app, token, path="/auth/session", method="GET",
+                    )
+                    assert expired[0]["status"] == 401
+                else:
+                    disconnect.set()
+                messages = await request
+                assert messages[0]["status"] == 200
+                headers = dict(messages[0]["headers"])
+                assert b"content-length" not in headers
+                digest = headers[b"x-sdsctl-favorites-transfer-sha256"].decode()
+                received = b"".join(message.get("body", b"") for message in messages[1:])
+                assert received == archive[:64]
+                assert hashlib.sha256(received).hexdigest() != digest
+                if end != "disconnect":
+                    assert messages[-1]["more_body"] is False
+                resumed = await _native_transfer_request(app, authentication.issue_session())
+                assert resumed[0]["status"] == 200
+        finally:
+            if not request.done():
+                request.cancel()
+            await asyncio.gather(request, return_exceptions=True)
+            authentication.close()
+
+    asyncio.run(exercise())
 
 
 def test_browser_import_creates_one_exact_profile_from_offline_files(tmp_path: Path) -> None:

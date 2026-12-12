@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import io
 import json
 import re
@@ -11,12 +12,13 @@ import threading
 import time
 import unicodedata
 import zipfile
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Literal, TypeVar
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
+from starlette.types import Receive, Scope, Send
 
 from .favorites_editing import FavoritesRecordEditError
 from .favorites_editor import FavoritesEditorError
@@ -43,6 +45,11 @@ from .favorites_profile_store import (
 from .favorites_profile_workspace import FavoritesProfileWorkspacePreviews
 from .favorites_storage import FavoritesStorageDocument, FavoritesStorageSnapshot
 from .favorites_storage_ftp import FavoritesFtpStorageError
+from .favorites_usb_transfer import (
+    FavoritesUsbTransferError,
+    _adjacent_revisions,
+    build_favorites_usb_transfer,
+)
 from .favorites_web_presentation import (
     present_favorites_profile_edit,
     present_favorites_web_nodes,
@@ -65,6 +72,7 @@ FAVORITES_PROFILE_PREVIEW_PROTOCOL_VERSION = 1
 FAVORITES_PROFILE_PREVIEW_OWNER_STATE = "sdsctl_favorites_preview_owner"
 _DRAFT_PATH = "/api/v1/favorites/profile-drafts"
 _EXPORT_PATH = "/api/v1/favorites/profile-exports"
+_TRANSFER_EXPORT_PATH = "/api/v1/favorites/profile-transfer-exports"
 _IMPORT_PATH = "/api/v1/favorites/profile-imports"
 _FTP_SOURCES_PATH = "/api/v1/favorites/ftp-import-sources"
 _FTP_IMPORT_PATH = "/api/v1/favorites/ftp-profile-imports"
@@ -79,6 +87,8 @@ _MAX_IMPORT_BODY_BYTES = (
 )
 _WORKER_WAIT_SECONDS = 1.0
 _WORKER_SLOTS = 2
+_TRANSFER_EXPORT_SLOTS = 2
+_TRANSFER_CHUNK_BYTES = 64 * 1024
 _FTP_READ_TIMEOUT_SECONDS = 30.0
 _HEADERS = {
     "Cache-Control": "no-store",
@@ -96,6 +106,66 @@ def _error(status_code: int, detail: str) -> HTTPException:
 
 def _response(content: dict[str, object], *, status_code: int = 200) -> JSONResponse:
     return JSONResponse(content=content, status_code=status_code, headers=dict(_HEADERS))
+
+
+class _TransferDownload(Response):
+    """Own an archive permit through generation and delivery."""
+
+    media_type = "application/zip"
+
+    def __init__(
+        self,
+        slots: asyncio.Semaphore,
+        prepare: Callable[[], Awaitable[tuple[bytes, str]]],
+        operator_active: Callable[[], bool],
+        filename: str,
+    ) -> None:
+        super().__init__()
+        self._slots = slots
+        self._prepare = prepare
+        self._operator_active = operator_active
+        self._filename = filename
+
+    def _release(self, worker: asyncio.Future[tuple[bytes, str]]) -> None:
+        self._slots.release()
+        if not worker.cancelled():
+            worker.exception()
+
+    async def _chunks(self, archive: bytes) -> AsyncIterator[bytes]:
+        for start in range(0, len(archive), _TRANSFER_CHUNK_BYTES):
+            await asyncio.sleep(0)
+            if not self._operator_active():
+                return
+            yield archive[start:start + _TRANSFER_CHUNK_BYTES]
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await asyncio.wait_for(self._slots.acquire(), _WORKER_WAIT_SECONDS)
+        except TimeoutError:
+            raise _error(503, "Favorites transfer downloads are busy.") from None
+
+        # The shared Favorites worker keeps its own permit inside this task.
+        # Revoking the request cannot release either permit while it still runs.
+        worker = asyncio.ensure_future(self._prepare())
+        try:
+            archive, digest = await asyncio.shield(worker)
+            if not self._operator_active():
+                raise _error(403, "Favorites transfer download authorization expired.")
+            response = StreamingResponse(
+                self._chunks(archive),
+                media_type=self.media_type,
+                headers={
+                    **_HEADERS,
+                    "Content-Disposition": f'attachment; filename="{self._filename}"',
+                    "X-SDSCTL-Favorites-Transfer-SHA256": digest,
+                },
+            )
+            await response(scope, receive, send)
+        finally:
+            if worker.done():
+                self._release(worker)
+            else:
+                worker.add_done_callback(self._release)
 
 
 def _owner_secret(request: Request) -> bytes:
@@ -285,6 +355,7 @@ class FavoritesProfilePreviewHTTP:
         self._drafts = FavoritesWebWorkspaces((), allow_profile_drafts=True)
         self._editing = editing
         self._worker_slots = asyncio.Semaphore(_WORKER_SLOTS)
+        self._transfer_slots = asyncio.Semaphore(_TRANSFER_EXPORT_SLOTS)
         self._lifecycle_lock = threading.RLock()
         self._ftp_source = ftp_source
         self._operator_session_active = operator_session_active
@@ -322,6 +393,8 @@ class FavoritesProfilePreviewHTTP:
         if self._editing:
             self._attach_drafts(app)
             self._attach_transfers(app)
+            if self._operator_session_active is not None:
+                self._attach_transfer_export(app, self._operator_session_active)
         if self._ftp_source is not None and self._operator_session_active is not None:
             self._attach_ftp_import(app, self._ftp_source, self._operator_session_active)
             self._attach_ftp_comparison(app, self._ftp_source, self._operator_session_active)
@@ -497,6 +570,77 @@ class FavoritesProfilePreviewHTTP:
             except FavoritesProfileStoreError:
                 raise _error(503, "Favorites profile store is unavailable.") from None
             return _response(present_favorites_profile_summary(summary), status_code=201)
+
+    def _attach_transfer_export(
+        self,
+        app: FastAPI,
+        operator_session_active: Callable[[bytes], bool],
+    ) -> None:
+        @app.post(_TRANSFER_EXPORT_PATH, include_in_schema=False)
+        async def download_profile_transfer(request: Request) -> Response:
+            _require_no_query(request)
+            if not favorites_profile_editing_available(request):
+                raise _error(403, "Favorites downloads require an individual LAN operator session.")
+            _require_same_origin_creation(request)
+            owner = _owner_secret(request)
+            payload = await _read_object(
+                request, {"profile_id", "baseline_revision", "intended_revision"},
+            )
+            profile_id = payload["profile_id"]
+            baseline_revision, intended_revision = (
+                payload["baseline_revision"], payload["intended_revision"],
+            )
+            if (
+                not isinstance(profile_id, str)
+                or type(baseline_revision) is not int
+                or type(intended_revision) is not int
+                or not _adjacent_revisions(baseline_revision, intended_revision)
+            ):
+                raise _error(422, "Choose adjacent saved Favorites revisions.")
+
+            def operator_active() -> bool:
+                return not self._shutdown.is_set() and operator_session_active(owner)
+
+            def require_current(revision: int) -> None:
+                if revision != intended_revision:
+                    raise FavoritesProfileConflictError(
+                        expected=intended_revision, actual=revision,
+                    )
+
+            def create_archive() -> tuple[bytes, str]:
+                if not operator_active():
+                    raise _error(403, "Favorites transfer download authorization expired.")
+                intended = self._store.get_profile(profile_id)
+                require_current(intended.summary.revision)
+                baseline = self._store.get_profile(profile_id, revision=baseline_revision)
+                archive = build_favorites_usb_transfer(baseline, intended)
+                digest = hashlib.sha256(archive).hexdigest()
+                # The profile can advance while the immutable pair is being reviewed.
+                require_current(self._store.get_profile_summary(profile_id).revision)
+                return archive, digest
+
+            async def prepare() -> tuple[bytes, str]:
+                try:
+                    return await self._run(create_archive)
+                except FavoritesProfileConflictError:
+                    raise _error(
+                        409, "Refresh Favorites and select its current revision.",
+                    ) from None
+                except FavoritesProfileNotFoundError:
+                    raise _error(404, "Saved Favorites revision is unavailable.") from None
+                except FavoritesProfileStoreError:
+                    raise _error(503, "Favorites profile store is unavailable.") from None
+                except FavoritesUsbTransferError:
+                    raise _error(
+                        422, "Select saved SDS100 revisions with one supported channel rename.",
+                    ) from None
+
+            return _TransferDownload(
+                self._transfer_slots,
+                prepare,
+                operator_active,
+                f"favorites-sds100-r{baseline_revision}-to-r{intended_revision}.zip",
+            )
 
     async def _read_ftp(self, source: FavoritesFtpProfileSource) -> FavoritesStorageSnapshot:
         if not self._ftp_read_slot.acquire(blocking=False):

@@ -63,12 +63,27 @@ def _directory_root(path: Path) -> Path:
         ) from error
 
 
-def _read_regular_file(
+def _file_state(status: os.stat_result) -> tuple[int, int, int, int, int, int, int]:
+    return (
+        status.st_dev,
+        status.st_ino,
+        status.st_mode,
+        status.st_nlink,
+        status.st_size,
+        status.st_mtime_ns,
+        status.st_ctime_ns,
+    )
+
+
+def read_favorites_regular_file(
     path: Path,
     *,
     description: str,
     max_bytes: int | None = None,
+    require_single_link: bool = False,
 ) -> bytes:
+    """Read one existing regular file with optional bounded, single-link verification."""
+
     try:
         initial = path.lstat()
     except FileNotFoundError as error:
@@ -94,10 +109,25 @@ def _read_regular_file(
             f"{description} must be a regular file.",
         )
 
+    no_follow = getattr(os, "O_NOFOLLOW", 0)
+    nonblocking = getattr(os, "O_NONBLOCK", 0)
+    if require_single_link:
+        if initial.st_nlink != 1:
+            raise FavoritesCopiedTreeStorageError(
+                path,
+                f"{description} must not be a hard link.",
+            )
+        if not no_follow or not nonblocking:
+            raise FavoritesCopiedTreeStorageError(
+                path,
+                "This platform does not support no-follow, non-blocking Favorites reads.",
+            )
+
     flags = (
         os.O_RDONLY
         | getattr(os, "O_BINARY", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
+        | no_follow
+        | (nonblocking if require_single_link else 0)
     )
 
     try:
@@ -124,6 +154,12 @@ def _read_regular_file(
             initial.st_dev,
             initial.st_ino,
         ):
+            raise FavoritesCopiedTreeStorageError(
+                path,
+                f"{description} changed while being opened.",
+            )
+
+        if require_single_link and _file_state(initial) != _file_state(opened):
             raise FavoritesCopiedTreeStorageError(
                 path,
                 f"{description} changed while being opened.",
@@ -165,6 +201,24 @@ def _read_regular_file(
                 f"{description} changed while being read.",
             )
 
+        if require_single_link:
+            try:
+                named = path.lstat()
+            except OSError as error:
+                raise FavoritesCopiedTreeStorageError(
+                    path,
+                    f"{description} changed while being read.",
+                ) from error
+            if (
+                _file_state(opened) != _file_state(final)
+                or _file_state(final) != _file_state(named)
+                or len(content) != final.st_size
+            ):
+                raise FavoritesCopiedTreeStorageError(
+                    path,
+                    f"{description} changed while being read.",
+                )
+
         return content
     finally:
         os.close(descriptor)
@@ -186,7 +240,11 @@ class FavoritesCopiedTreeStorageSource:
             )
 
     def read_snapshot(
-        self, *, max_snapshot_bytes: int | None = None, max_documents: int | None = None,
+        self,
+        *,
+        max_snapshot_bytes: int | None = None,
+        max_documents: int | None = None,
+        require_single_link: bool = False,
     ) -> FavoritesStorageSnapshot:
         """Read catalog and immediate HPD bytes, with optional cumulative bounds."""
 
@@ -197,10 +255,11 @@ class FavoritesCopiedTreeStorageSource:
             self.favorites_directory
         )
 
-        catalog_bytes = _read_regular_file(
+        catalog_bytes = read_favorites_regular_file(
             root / "f_list.cfg",
             description="Favorites catalog file",
             max_bytes=max_snapshot_bytes,
+            require_single_link=require_single_link,
         )
 
         try:
@@ -256,10 +315,11 @@ class FavoritesCopiedTreeStorageSource:
                 raise FavoritesCopiedTreeStorageError(
                     root, "Favorites snapshot document limit exceeded."
                 )
-            content = _read_regular_file(
+            content = read_favorites_regular_file(
                 Path(entry.path),
                 description="Favorites HPD file",
                 max_bytes=remaining_bytes,
+                require_single_link=require_single_link,
             )
             if remaining_bytes is not None:
                 remaining_bytes -= len(content)
@@ -280,4 +340,5 @@ class FavoritesCopiedTreeStorageSource:
 __all__ = [
     "FavoritesCopiedTreeStorageError",
     "FavoritesCopiedTreeStorageSource",
+    "read_favorites_regular_file",
 ]
