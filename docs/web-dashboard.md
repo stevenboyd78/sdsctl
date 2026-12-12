@@ -169,6 +169,13 @@ sdsctl web \
   --listen-port 8123
 ```
 
+Ordinary loopback launches can load the port, HTTP access log, daemon
+client timeout, and receive limits for API, event, PCMU, Waterfall, and
+completed recordings from [`config.toml`](configuration.md#supported-settings).
+The Web flags listed
+in the settings table override the corresponding saved values for one
+launch.
+
 The command accepts `localhost`, IPv4 loopback addresses, and IPv6 loopback
 addresses. It rejects wildcard addresses, LAN addresses, public addresses, and
 hostnames other than literal `localhost`.

@@ -4,12 +4,14 @@ import os
 import signal
 import threading
 from collections.abc import Callable
+from io import BytesIO
+from pathlib import Path
 from time import monotonic, sleep
 from typing import BinaryIO, Self
 
 import pytest
 
-from sds200 import cli
+from sds200 import cli, resolve_configuration_paths
 from sds200.asterisk_moh import (
     ASTERISK_MOH_CHANNELS,
     ASTERISK_MOH_FORMAT,
@@ -262,10 +264,44 @@ def test_asterisk_moh_profile_requires_network_endpoint(
         cli._asterisk_moh_host(args)
 
 
+@pytest.mark.parametrize(
+    ("save_preferences", "overrides", "expected"),
+    [
+        (False, (), (2.0, 15.0, 1.0, 1.0)),
+        (True, (), (3.5, 20.0, 0.5, 1.5)),
+        (
+            True,
+            ("--rtsp-timeout", "2", "--buffer-seconds", "2"),
+            (2.0, 20.0, 2.0, 1.5),
+        ),
+    ],
+)
 def test_asterisk_moh_cli_writes_only_raw_pcm_to_stdout(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    save_preferences: bool,
+    overrides: tuple[str, ...],
+    expected: tuple[float, float, float, float],
 ) -> None:
+    paths = resolve_configuration_paths(
+        environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc"
+    )
+    if save_preferences:
+        paths.system_config_dir.mkdir()
+        paths.system_config_file.write_text(
+            "version = 1\n[application]\n"
+            "asterisk_moh_rtsp_timeout = 3.5\n"
+            "asterisk_moh_keepalive_interval = 20\n"
+            "asterisk_moh_buffer_seconds = 0.75\n"
+            "asterisk_moh_stop_timeout = 1.5\n",
+            encoding="utf-8",
+        )
+        paths.user_config_dir.mkdir(parents=True)
+        paths.user_config_file.write_text(
+            "version = 1\n[application]\nasterisk_moh_buffer_seconds = 0.5\n",
+            encoding="utf-8",
+        )
     transport = FakeNetworkAudioTransport()
     read_fd, output = pipe_stream()
     received = bytearray()
@@ -278,7 +314,28 @@ def test_asterisk_moh_cli_writes_only_raw_pcm_to_stdout(
     reader = threading.Thread(target=read_output, daemon=True)
     reader.start()
 
-    monkeypatch.setattr(cli, "NetworkAudioTransport", lambda *args, **kwargs: transport)
+    transport_options: dict[str, object] = {}
+    sinks: list[PcmStreamSink] = []
+
+    def capture_transport(*args: object, **kwargs: object) -> FakeNetworkAudioTransport:
+        transport_options.update(kwargs)
+        return transport
+
+    def capture_sink(
+        stdout: BinaryIO,
+        *,
+        name: str,
+        buffer_seconds: float,
+        stop_timeout: float,
+    ) -> PcmStreamSink:
+        sink = PcmStreamSink(
+            stdout, name=name, buffer_seconds=buffer_seconds, stop_timeout=stop_timeout
+        )
+        sinks.append(sink)
+        return sink
+
+    monkeypatch.setattr(cli, "NetworkAudioTransport", capture_transport)
+    monkeypatch.setattr(cli, "PcmStreamSink", capture_sink)
     monkeypatch.setattr(cli, "_stdout_binary_stream", lambda: output)
     monkeypatch.setattr(
         cli,
@@ -286,7 +343,11 @@ def test_asterisk_moh_cli_writes_only_raw_pcm_to_stdout(
         lambda: EventSignalController(received_event),
     )
 
-    result = cli.main(["--host", "192.0.2.25", "asterisk-moh"])
+    result = cli.main(
+        ["--host", "192.0.2.25", "asterisk-moh", *overrides],
+        configuration_paths=paths,
+        environ={},
+    )
     reader.join(timeout=1.0)
     output.close()
     os.close(read_fd)
@@ -294,5 +355,41 @@ def test_asterisk_moh_cli_writes_only_raw_pcm_to_stdout(
     assert result == 0
     assert transport.started
     assert transport.stopped
+    assert len(sinks) == 1
+    assert (
+        transport_options["rtsp_timeout"],
+        transport_options["keepalive_interval"],
+        sinks[0].buffer_seconds,
+        sinks[0].stop_timeout,
+    ) == expected
     assert bytes(received) == b"\x00\x00\x7c\x7d"
     assert capsys.readouterr().out == ""
+
+
+def test_asterisk_moh_rejects_saved_stop_timeout_below_worker_polling(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    paths = resolve_configuration_paths(
+        environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc"
+    )
+    paths.system_config_dir.mkdir()
+    paths.system_config_file.write_text(
+        "version = 1\n[application]\nasterisk_moh_stop_timeout = 0.05\n",
+        encoding="utf-8",
+    )
+    transport = FakeNetworkAudioTransport()
+    output = BytesIO()
+    monkeypatch.setattr(cli, "NetworkAudioTransport", lambda *args, **kwargs: transport)
+    monkeypatch.setattr(cli, "_stdout_binary_stream", lambda: output)
+
+    assert cli.main(
+        ["--host", "192.0.2.25", "asterisk-moh"], configuration_paths=paths, environ={}
+    ) == 2
+
+    assert not transport.started
+    assert output.getvalue() == b""
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "poll interval must be shorter than stop timeout" in captured.err

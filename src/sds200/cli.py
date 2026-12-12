@@ -40,14 +40,22 @@ from .completion import (
 )
 from .configuration import (
     APPLICATION_CONFIGURATION_FIELDS,
+    DEFAULT_TUI_AUDIO_BUFFER_MS,
+    DEFAULT_TUI_AUDIO_HISTORY_LIMIT,
+    DEFAULT_TUI_PSI_AUTO_RECOVER,
+    DEFAULT_TUI_PSI_RECOVER_AFTER,
+    DEFAULT_TUI_PSI_RECOVERY_COOLDOWN,
     ConfigurationPaths,
+    DaemonRuntimeConfiguration,
     ResolvedApplicationConfiguration,
     load_application_configuration,
+    load_daemon_runtime_configuration,
     resolve_configuration_paths,
 )
 from .daemon_api import (
     DAEMON_API_DEFAULT_CONTROL_TIMEOUT,
     DAEMON_API_DEFAULT_HOLD_STATE_TIMEOUT,
+    DAEMON_API_MAX_REQUEST_DURATION,
     DaemonApiOperation,
     DaemonReadOnlyApi,
 )
@@ -262,6 +270,7 @@ from .tui_theme_runtime import (
 )
 from .web_server import (
     WEB_DASHBOARD_CONTAINER_EXPOSURE_HOST,
+    WEB_DASHBOARD_DEFAULT_ACCESS_LOG,
     WEB_DASHBOARD_DEFAULT_HOST,
     WEB_DASHBOARD_DEFAULT_PORT,
     WEB_DASHBOARD_HOME_ASSISTANT_INGRESS_HOST,
@@ -869,28 +878,45 @@ def build_parser(
     subparsers.add_parser("raw", help="Print packets until interrupted")
     subparsers.add_parser("scanner-info", help="Get structured GSI scanner information")
 
+    daemon_defaults = DaemonRuntimeConfiguration()
+    daemon_psi_defaults = daemon_defaults.psi
     daemon = subparsers.add_parser(
         "daemon",
         help="Run the single-owner scanner and audio runtime in the foreground",
     )
     daemon.add_argument(
+        "--runtime-config",
+        type=Path,
+        metavar="FILE",
+        help="Versioned daemon runtime TOML (optional)",
+    )
+    daemon.add_argument(
         "--interval",
         type=_positive_integer,
-        default=500,
+        default=_configuration_parser_default(
+            daemon_psi_defaults.interval_ms,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="MS",
         help="PSI update interval in milliseconds (default: 500)",
     )
     daemon.add_argument(
         "--psi-timeout",
         type=_positive_float,
-        default=3.0,
+        default=_configuration_parser_default(
+            daemon_psi_defaults.timeout_seconds,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help="Timeout for the initial PSI response (default: 3.0)",
     )
     daemon.add_argument(
         "--psi-auto-recover",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=_configuration_parser_default(
+            daemon_psi_defaults.auto_recover,
+            suppress=suppress_configuration_defaults,
+        ),
         help=(
             "Reconnect automatically after sustained silent PSI "
             "(default: enabled)"
@@ -899,7 +925,10 @@ def build_parser(
     daemon.add_argument(
         "--psi-recover-after",
         type=_positive_float,
-        default=10.0,
+        default=_configuration_parser_default(
+            daemon_psi_defaults.recover_after_seconds,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help=(
             "Reconnect after PSI remains silent this long "
@@ -909,7 +938,10 @@ def build_parser(
     daemon.add_argument(
         "--psi-recovery-cooldown",
         type=_non_negative_float,
-        default=60.0,
+        default=_configuration_parser_default(
+            daemon_psi_defaults.recovery_cooldown_seconds,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help=(
             "Minimum delay between automatic PSI reconnect attempts "
@@ -934,7 +966,10 @@ def build_parser(
     daemon.add_argument(
         "--rtsp-timeout",
         type=_positive_float,
-        default=5.0,
+        default=_configuration_parser_default(
+            daemon_defaults.audio.rtsp_timeout_seconds,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help="RTSP operation timeout (default: 5.0)",
     )
@@ -954,7 +989,10 @@ def build_parser(
     daemon.add_argument(
         "--keepalive-interval",
         type=_positive_float,
-        default=15.0,
+        default=_configuration_parser_default(
+            daemon_defaults.audio.keepalive_interval_seconds,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help="RTSP GET_PARAMETER interval (default: 15.0)",
     )
@@ -1091,20 +1129,26 @@ def build_parser(
     daemon.add_argument(
         "--api-client-timeout",
         type=_positive_float,
-        default=DAEMON_API_DEFAULT_CLIENT_TIMEOUT,
+        default=_configuration_parser_default(
+            daemon_defaults.api.client_timeout_seconds,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help=(
-            "Idle local API client timeout "
+            "Idle API client timeout "
             f"(default: {DAEMON_API_DEFAULT_CLIENT_TIMEOUT})"
         ),
     )
     daemon.add_argument(
         "--api-shutdown-timeout",
         type=_positive_float,
-        default=DAEMON_API_DEFAULT_SHUTDOWN_TIMEOUT,
+        default=_configuration_parser_default(
+            daemon_defaults.api.shutdown_timeout_seconds,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help=(
-            "Local API worker shutdown deadline "
+            "API worker shutdown deadline "
             f"(default: {DAEMON_API_DEFAULT_SHUTDOWN_TIMEOUT})"
         ),
     )
@@ -2021,7 +2065,10 @@ def build_parser(
     web.add_argument(
         "--daemon-timeout",
         type=_positive_float,
-        default=DAEMON_API_CLIENT_DEFAULT_TIMEOUT,
+        default=_configuration_parser_default(
+            DAEMON_API_CLIENT_DEFAULT_TIMEOUT,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help=(
             "Daemon API, event, PCMU, recording-file, and waterfall connection "
@@ -2101,7 +2148,10 @@ def build_parser(
     web.add_argument(
         "--listen-port",
         type=_remote_port,
-        default=WEB_DASHBOARD_DEFAULT_PORT,
+        default=_configuration_parser_default(
+            WEB_DASHBOARD_DEFAULT_PORT,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="PORT",
         help=(
             "Local web-dashboard TCP port "
@@ -2109,10 +2159,13 @@ def build_parser(
         ),
     )
     web.add_argument(
-        "--no-access-log",
-        action="store_false",
-        dest="access_log",
-        help="Disable the HTTP access log",
+        "--access-log",
+        action=argparse.BooleanOptionalAction,
+        default=_configuration_parser_default(
+            WEB_DASHBOARD_DEFAULT_ACCESS_LOG,
+            suppress=suppress_configuration_defaults,
+        ),
+        help="Enable or disable the HTTP access log (default: enabled)",
     )
 
     tui = subparsers.add_parser(
@@ -2255,34 +2308,51 @@ def build_parser(
     tui.add_argument(
         "--interval",
         type=_positive_integer,
-        default=500,
+        dest="tui_interval_ms",
+        default=_configuration_parser_default(
+            500,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="MS",
-        help="PSI update interval in milliseconds (default: 500)",
+        help="Standalone PSI update interval in milliseconds (default: 500)",
     )
     tui.add_argument(
         "--stale-after",
         type=_positive_float,
-        default=3.0,
+        dest="tui_stale_after",
+        default=_configuration_parser_default(
+            3.0,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help="Mark live scanner state stale after this age (default: 3.0)",
     )
     tui.add_argument(
         "--psi-auto-recover",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=_configuration_parser_default(
+            DEFAULT_TUI_PSI_AUTO_RECOVER,
+            suppress=suppress_configuration_defaults,
+        ),
         help="Reconnect automatically after sustained stale PSI (default: enabled)",
     )
     tui.add_argument(
         "--psi-recover-after",
         type=_positive_float,
-        default=10.0,
+        default=_configuration_parser_default(
+            DEFAULT_TUI_PSI_RECOVER_AFTER,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help="Reconnect after PSI remains stale this long (default: 10.0)",
     )
     tui.add_argument(
         "--psi-recovery-cooldown",
         type=_non_negative_float,
-        default=60.0,
+        default=_configuration_parser_default(
+            DEFAULT_TUI_PSI_RECOVERY_COOLDOWN,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help="Minimum interval between automatic PSI reconnects (default: 60.0)",
     )
@@ -2337,14 +2407,20 @@ def build_parser(
     tui.add_argument(
         "--audio-buffer-ms",
         type=_positive_integer,
-        default=250,
+        default=_configuration_parser_default(
+            DEFAULT_TUI_AUDIO_BUFFER_MS,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="MS",
         help="Bounded TUI playback queue in milliseconds (default: 250)",
     )
     tui.add_argument(
         "--audio-history-limit",
         type=_positive_integer,
-        default=100,
+        default=_configuration_parser_default(
+            DEFAULT_TUI_AUDIO_HISTORY_LIMIT,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="COUNT",
         help="Newest compatible recordings retained in the TUI library (default: 100)",
     )
@@ -2792,7 +2868,10 @@ def build_parser(
     asterisk_moh.add_argument(
         "--rtsp-timeout",
         type=_positive_float,
-        default=2.0,
+        default=_configuration_parser_default(
+            2.0,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help="RTSP operation timeout (default: 2.0)",
     )
@@ -2812,21 +2891,30 @@ def build_parser(
     asterisk_moh.add_argument(
         "--keepalive-interval",
         type=_positive_float,
-        default=15.0,
+        default=_configuration_parser_default(
+            15.0,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help="RTSP GET_PARAMETER interval (default: 15.0)",
     )
     asterisk_moh.add_argument(
         "--buffer-seconds",
         type=_positive_float,
-        default=1.0,
+        default=_configuration_parser_default(
+            1.0,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help="Bounded newest-audio stdout queue (default: 1.0)",
     )
     asterisk_moh.add_argument(
         "--stop-timeout",
         type=_positive_float,
-        default=1.0,
+        default=_configuration_parser_default(
+            1.0,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="SECONDS",
         help="Maximum stdout-worker shutdown time (default: 1.0)",
     )
@@ -3048,6 +3136,21 @@ def selected_port(
     return choose_scanner(explicit, model=model)
 
 
+_TUI_AUDIO_PREFERENCE_DEFAULTS = (
+    ("audio_buffer_ms", DEFAULT_TUI_AUDIO_BUFFER_MS),
+    ("audio_history_limit", DEFAULT_TUI_AUDIO_HISTORY_LIMIT),
+)
+
+
+_ASTERISK_MOH_TIMING_OPTIONS = (
+    "rtsp_timeout", "keepalive_interval", "buffer_seconds", "stop_timeout",
+)
+
+
+def _uses_loopback_web_preferences(args: argparse.Namespace) -> bool:
+    return not (args.authenticated_lan or args.home_assistant_ingress or args.container_exposure)
+
+
 def _apply_cli_configuration(
     args: argparse.Namespace,
     *,
@@ -3059,6 +3162,53 @@ def _apply_cli_configuration(
         for field in APPLICATION_CONFIGURATION_FIELDS
         if hasattr(args, field)
     }
+    if args.action == "tui" and not args.daemon_client:
+        # Keep daemon-backed launches on their explicit flags and defaults.
+        for field in ("psi_auto_recover", "psi_recover_after", "psi_recovery_cooldown"):
+            if hasattr(args, field):
+                command_line_values[f"tui_{field}"] = getattr(args, field)
+
+    if args.action == "web" and _uses_loopback_web_preferences(args):
+        if hasattr(args, "listen_port"):
+            command_line_values["web_loopback_port"] = args.listen_port
+        if hasattr(args, "access_log"):
+            command_line_values["web_loopback_access_log"] = args.access_log
+        if hasattr(args, "daemon_timeout"):
+            command_line_values["web_loopback_daemon_timeout"] = args.daemon_timeout
+        max_response_bytes = getattr(args, "daemon_max_response_bytes", None)
+        if max_response_bytes is not None:
+            command_line_values["web_loopback_daemon_max_response_bytes"] = max_response_bytes
+        max_event_bytes = getattr(args, "daemon_max_event_bytes", None)
+        if max_event_bytes is not None:
+            command_line_values["web_loopback_daemon_max_event_bytes"] = max_event_bytes
+        pcmu_endpoint_limit = getattr(args, "daemon_pcmu_max_endpoint_bytes", None)
+        if pcmu_endpoint_limit is not None:
+            command_line_values["web_loopback_daemon_pcmu_max_endpoint_bytes"] = pcmu_endpoint_limit
+        pcmu_frame_limit = getattr(args, "daemon_pcmu_max_frame_bytes", None)
+        if pcmu_frame_limit is not None:
+            command_line_values["web_loopback_daemon_pcmu_max_frame_bytes"] = pcmu_frame_limit
+        waterfall_limit = getattr(args, "daemon_waterfall_max_record_bytes", None)
+        if waterfall_limit is not None:
+            command_line_values["web_loopback_daemon_waterfall_max_record_bytes"] = waterfall_limit
+        recording_file_limit = getattr(args, "daemon_recording_file_max_content_bytes", None)
+        if recording_file_limit is not None:
+            command_line_values["web_loopback_daemon_recording_file_max_content_bytes"] = (
+                recording_file_limit
+            )
+
+    if args.action == "asterisk-moh":
+        command_line_values.update(
+            (f"asterisk_moh_{option}", getattr(args, option))
+            for option in _ASTERISK_MOH_TIMING_OPTIONS
+            if hasattr(args, option)
+        )
+
+    if args.action == "tui" and not args.managed_display:
+        command_line_values.update(
+            (f"tui_{option}", getattr(args, option))
+            for option, _ in _TUI_AUDIO_PREFERENCE_DEFAULTS
+            if hasattr(args, option)
+        )
 
     if hasattr(args, "verbose") and "log_level" not in command_line_values:
         command_line_values["log_level"] = (
@@ -3074,6 +3224,18 @@ def _apply_cli_configuration(
 
     for field in APPLICATION_CONFIGURATION_FIELDS:
         setattr(args, field, getattr(configuration, field))
+    if args.action == "asterisk-moh":
+        for option in _ASTERISK_MOH_TIMING_OPTIONS:
+            setattr(args, option, getattr(configuration, f"asterisk_moh_{option}"))
+
+    if args.action == "tui":
+        for option, default in _TUI_AUDIO_PREFERENCE_DEFAULTS:
+            value = (
+                getattr(args, option, default)
+                if args.managed_display
+                else getattr(configuration, f"tui_{option}")
+            )
+            setattr(args, option, value)
 
     if not hasattr(args, "verbose"):
         args.verbose = 0
@@ -3608,6 +3770,22 @@ def _run_daemon(
     )
     from .scanner_display_configuration import load_scanner_display_configuration
 
+    saved_runtime = load_daemon_runtime_configuration(args.runtime_config)
+    saved_psi = saved_runtime.psi
+    api_client_timeout = getattr(
+        args, "api_client_timeout", saved_runtime.api.client_timeout_seconds
+    )
+    api_shutdown_timeout = getattr(
+        args, "api_shutdown_timeout", saved_runtime.api.shutdown_timeout_seconds
+    )
+    if not 0 < api_client_timeout < float("inf"):
+        raise ValueError("Daemon API client timeout must be finite and greater than zero.")
+    if not DAEMON_API_MAX_REQUEST_DURATION < api_shutdown_timeout < float("inf"):
+        raise ValueError(
+            "Daemon API shutdown timeout must be finite and greater than the "
+            f"maximum request duration of {DAEMON_API_MAX_REQUEST_DURATION:g} seconds."
+        )
+    psi_auto_recover = getattr(args, "psi_auto_recover", saved_psi.auto_recover)
     display_config_path = getattr(args, "scanner_display_profile_config", None)
     display_configuration = (
         None if display_config_path is None
@@ -3716,8 +3894,10 @@ def _run_daemon(
             rtsp_port=args.rtsp_port,
             local_host=args.rtp_bind_address,
             local_port=args.rtp_bind_port,
-            rtsp_timeout=args.rtsp_timeout,
-            keepalive_interval=args.keepalive_interval,
+            rtsp_timeout=getattr(args, "rtsp_timeout", saved_runtime.audio.rtsp_timeout_seconds),
+            keepalive_interval=getattr(
+                args, "keepalive_interval", saved_runtime.audio.keepalive_interval_seconds
+            ),
         )
         audio_transport = network_transport
     audio = AudioFanoutSession(AudioStream(audio_transport), (router,))
@@ -3725,14 +3905,14 @@ def _run_daemon(
         scanner,
         audio,
         router,
-        psi_interval_ms=args.interval,
-        psi_timeout=args.psi_timeout,
-        psi_auto_recover=args.psi_auto_recover,
-        allow_degraded_psi_startup=(
-            host is None and args.psi_auto_recover
+        psi_interval_ms=getattr(args, "interval", saved_psi.interval_ms),
+        psi_timeout=getattr(args, "psi_timeout", saved_psi.timeout_seconds),
+        psi_auto_recover=psi_auto_recover,
+        allow_degraded_psi_startup=host is None and psi_auto_recover,
+        psi_recover_after=getattr(args, "psi_recover_after", saved_psi.recover_after_seconds),
+        psi_recovery_cooldown=getattr(
+            args, "psi_recovery_cooldown", saved_psi.recovery_cooldown_seconds
         ),
-        psi_recover_after=args.psi_recover_after,
-        psi_recovery_cooldown=args.psi_recovery_cooldown,
         front_panel_control=(
             QualifiedMenuControlPolicy()
             if args.enable_qualified_sds200_menu_control
@@ -3769,8 +3949,8 @@ def _run_daemon(
         max_clients=args.api_max_clients,
         max_request_bytes=args.api_max_request_bytes,
         max_response_bytes=args.api_max_response_bytes,
-        client_timeout=args.api_client_timeout,
-        shutdown_timeout=args.api_shutdown_timeout,
+        client_timeout=api_client_timeout,
+        shutdown_timeout=api_shutdown_timeout,
     )
 
     event_stream = DaemonEventStream(
@@ -3884,8 +4064,8 @@ def _run_daemon(
                 api_max_clients=args.api_max_clients,
                 api_max_request_bytes=args.api_max_request_bytes,
                 api_max_response_bytes=args.api_max_response_bytes,
-                api_client_timeout=args.api_client_timeout,
-                api_shutdown_timeout=args.api_shutdown_timeout,
+                api_client_timeout=api_client_timeout,
+                api_shutdown_timeout=api_shutdown_timeout,
                 max_event_bytes=args.event_max_bytes,
                 max_waterfall_record_bytes=(
                     DAEMON_WATERFALL_DEFAULT_MAX_RECORD_BYTES
@@ -5369,6 +5549,17 @@ def _run_web(
     _reject_daemon_client_scanner_options(args)
     paths = configuration_paths or resolve_configuration_paths(environ=environ)
 
+    listen_port = getattr(args, "listen_port", WEB_DASHBOARD_DEFAULT_PORT)
+    access_log = getattr(args, "access_log", WEB_DASHBOARD_DEFAULT_ACCESS_LOG)
+    timeout = getattr(args, "daemon_timeout", DAEMON_API_CLIENT_DEFAULT_TIMEOUT)
+    use_loopback_preferences = _uses_loopback_web_preferences(args)
+    if use_loopback_preferences:
+        listen_port = getattr(args, "web_loopback_port", listen_port)
+        access_log = getattr(args, "web_loopback_access_log", access_log)
+        saved_timeout = getattr(args, "web_loopback_daemon_timeout", None)
+        if saved_timeout is not None:
+            timeout = saved_timeout
+
     display_admin_config = args.scanner_display_admin_config
     display_recordings = args.scanner_display_recording_directory
     if (display_admin_config is None) != (display_recordings is None):
@@ -5532,7 +5723,7 @@ def _run_web(
         del password
         parsed_origin = urlsplit(lan_authentication.origin)
         origin_port = parsed_origin.port or 443
-        expected_origin_port = args.lan_public_port or args.listen_port
+        expected_origin_port = args.lan_public_port or listen_port
         if origin_port != expected_origin_port:
             raise ValueError(
                 "Authenticated LAN origin port must match --listen-port or "
@@ -5572,37 +5763,40 @@ def _run_web(
         environ=environ,
         configuration_paths=paths,
     )
-    timeout = args.daemon_timeout
-    max_response_bytes = (
-        DAEMON_API_DEFAULT_MAX_RESPONSE_BYTES
-        if args.daemon_max_response_bytes is None
-        else args.daemon_max_response_bytes
-    )
-    max_event_bytes = (
-        DAEMON_EVENT_DEFAULT_MAX_BYTES
-        if args.daemon_max_event_bytes is None
-        else args.daemon_max_event_bytes
-    )
-    max_pcmu_endpoint_bytes = (
-        PCMU_STREAM_DEFAULT_MAX_ENDPOINT_BYTES
-        if args.daemon_pcmu_max_endpoint_bytes is None
-        else args.daemon_pcmu_max_endpoint_bytes
-    )
-    max_pcmu_frame_bytes = (
-        PCMU_STREAM_DEFAULT_MAX_FRAME_BYTES
-        if args.daemon_pcmu_max_frame_bytes is None
-        else args.daemon_pcmu_max_frame_bytes
-    )
-    max_recording_file_content_bytes = (
-        DAEMON_RECORDING_FILE_CLIENT_DEFAULT_MAX_CONTENT_BYTES
-        if args.daemon_recording_file_max_content_bytes is None
-        else args.daemon_recording_file_max_content_bytes
-    )
-    max_waterfall_record_bytes = (
-        DAEMON_WATERFALL_DEFAULT_MAX_RECORD_BYTES
-        if args.daemon_waterfall_max_record_bytes is None
-        else args.daemon_waterfall_max_record_bytes
-    )
+    max_response_bytes = args.daemon_max_response_bytes
+    if max_response_bytes is None and use_loopback_preferences:
+        max_response_bytes = getattr(args, "web_loopback_daemon_max_response_bytes", None)
+    if max_response_bytes is None:
+        max_response_bytes = DAEMON_API_DEFAULT_MAX_RESPONSE_BYTES
+    max_event_bytes = args.daemon_max_event_bytes
+    if max_event_bytes is None and use_loopback_preferences:
+        max_event_bytes = getattr(args, "web_loopback_daemon_max_event_bytes", None)
+    if max_event_bytes is None:
+        max_event_bytes = DAEMON_EVENT_DEFAULT_MAX_BYTES
+    max_pcmu_endpoint_bytes = args.daemon_pcmu_max_endpoint_bytes
+    if max_pcmu_endpoint_bytes is None and use_loopback_preferences:
+        max_pcmu_endpoint_bytes = getattr(args, "web_loopback_daemon_pcmu_max_endpoint_bytes", None)
+    if max_pcmu_endpoint_bytes is None:
+        max_pcmu_endpoint_bytes = PCMU_STREAM_DEFAULT_MAX_ENDPOINT_BYTES
+    max_pcmu_frame_bytes = args.daemon_pcmu_max_frame_bytes
+    if max_pcmu_frame_bytes is None and use_loopback_preferences:
+        max_pcmu_frame_bytes = getattr(args, "web_loopback_daemon_pcmu_max_frame_bytes", None)
+    if max_pcmu_frame_bytes is None:
+        max_pcmu_frame_bytes = PCMU_STREAM_DEFAULT_MAX_FRAME_BYTES
+    max_recording_file_content_bytes = args.daemon_recording_file_max_content_bytes
+    if max_recording_file_content_bytes is None and use_loopback_preferences:
+        max_recording_file_content_bytes = getattr(
+            args, "web_loopback_daemon_recording_file_max_content_bytes", None,
+        )
+    if max_recording_file_content_bytes is None:
+        max_recording_file_content_bytes = DAEMON_RECORDING_FILE_CLIENT_DEFAULT_MAX_CONTENT_BYTES
+    max_waterfall_record_bytes = args.daemon_waterfall_max_record_bytes
+    if max_waterfall_record_bytes is None and use_loopback_preferences:
+        max_waterfall_record_bytes = getattr(
+            args, "web_loopback_daemon_waterfall_max_record_bytes", None,
+        )
+    if max_waterfall_record_bytes is None:
+        max_waterfall_record_bytes = DAEMON_WATERFALL_DEFAULT_MAX_RECORD_BYTES
     if max_pcmu_frame_bytes < PCMU_STREAM_HEADER_BYTES:
         raise ValueError(
             "--daemon-pcmu-max-frame-bytes must be at least "
@@ -5754,8 +5948,8 @@ def _run_web(
         return run_web_dashboard_server(
             app,
             host=server_host,
-            port=args.listen_port,
-            access_log=args.access_log,
+            port=listen_port,
+            access_log=access_log,
             home_assistant_ingress=args.home_assistant_ingress,
             container_exposure=args.container_exposure,
             authenticated_lan=args.authenticated_lan,
@@ -6065,11 +6259,17 @@ def _run_tui(
                 daemon_version_source=lambda: radio.application_version,
                 daemon_link_since_source=lambda: radio.event_link_connected_at,
                 audio_session=daemon_audio_session,
-                interval_ms=args.interval,
-                stale_after=args.stale_after,
-                psi_auto_recover=args.psi_auto_recover,
-                psi_recover_after=args.psi_recover_after,
-                psi_recovery_cooldown=args.psi_recovery_cooldown,
+                interval_ms=args.tui_interval_ms,
+                stale_after=args.tui_stale_after,
+                psi_auto_recover=getattr(
+                    args, "psi_auto_recover", DEFAULT_TUI_PSI_AUTO_RECOVER
+                ),
+                psi_recover_after=getattr(
+                    args, "psi_recover_after", DEFAULT_TUI_PSI_RECOVER_AFTER
+                ),
+                psi_recovery_cooldown=getattr(
+                    args, "psi_recovery_cooldown", DEFAULT_TUI_PSI_RECOVERY_COOLDOWN
+                ),
                 connected=initial.connected,
                 display_source=display_source,
                 startup_view=args.tui_startup_view,
@@ -6157,11 +6357,11 @@ def _run_tui(
             snapshot=snapshot_from_scanner_info(direct_radio.get_scanner_info()),
             radio=direct_radio,
             audio_session=audio_session,
-            interval_ms=args.interval,
-            stale_after=args.stale_after,
-            psi_auto_recover=args.psi_auto_recover,
-            psi_recover_after=args.psi_recover_after,
-            psi_recovery_cooldown=args.psi_recovery_cooldown,
+            interval_ms=args.tui_interval_ms,
+            stale_after=args.tui_stale_after,
+            psi_auto_recover=args.tui_psi_auto_recover,
+            psi_recover_after=args.tui_psi_recover_after,
+            psi_recovery_cooldown=args.tui_psi_recovery_cooldown,
             connected=direct_radio.connected,
             palette=palette,
             screen_class=theme_asset.manifest.screen_class,

@@ -109,7 +109,11 @@ class StubProfileStore:
 
 
 def test_daemon_parser_accepts_process_and_audio_options() -> None:
-    args = cli.build_parser().parse_args(
+    parser = cli.build_parser()
+    defaults = parser.parse_args(["daemon"])
+    assert (defaults.api_client_timeout, defaults.api_shutdown_timeout) == (5.0, 5.0)
+
+    args = parser.parse_args(
         [
             "--host",
             "192.0.2.25",
@@ -310,10 +314,23 @@ def test_daemon_host_rejects_unsupported_connection_modes(
         cli._daemon_host(args)
 
 
+@pytest.mark.parametrize(
+    ("use_file", "audio_overrides", "expected_audio"),
+    [
+        (False, (), (5.0, 15.0)),
+        (False, ("--rtsp-timeout", "6", "--keepalive-interval", "20"), (6.0, 20.0)),
+        (True, (), (8.5, 17.0)),
+        (True, ("--rtsp-timeout", "6"), (6.0, 17.0)),
+        (True, ("--keepalive-interval", "20"), (8.5, 20.0)),
+    ],
+)
 def test_daemon_cli_constructs_one_runtime_and_process(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    use_file: bool,
+    audio_overrides: tuple[str, ...],
+    expected_audio: tuple[float, float],
 ) -> None:
     scanner = object()
     selected: list[tuple[object, object]] = []
@@ -394,6 +411,15 @@ def test_daemon_cli_constructs_one_runtime_and_process(
         system_config_dir=tmp_path / "etc" / "sdsctl",
     )
 
+    runtime_config = tmp_path / "daemon-runtime.toml"
+    runtime_config.write_text(
+        "version = 1\n"
+        "[audio]\n"
+        "rtsp_timeout_seconds = 8.5\n"
+        "keepalive_interval_seconds = 17\n",
+        encoding="utf-8",
+    )
+    runtime_config_args = ["--runtime-config", str(runtime_config)] if use_file else []
     result = cli.main(
         [
             "--host",
@@ -405,14 +431,12 @@ def test_daemon_cli_constructs_one_runtime_and_process(
             "4",
             "--rtsp-port",
             "8554",
-            "--rtsp-timeout",
-            "6",
             "--rtp-bind-address",
             "192.0.2.10",
             "--rtp-bind-port",
             "40000",
-            "--keepalive-interval",
-            "20",
+            *runtime_config_args,
+            *audio_overrides,
         ],
         configuration_paths=paths,
         environ={},
@@ -428,8 +452,8 @@ def test_daemon_cli_constructs_one_runtime_and_process(
                 "rtsp_port": 8554,
                 "local_host": "192.0.2.10",
                 "local_port": 40000,
-                "rtsp_timeout": 6.0,
-                "keepalive_interval": 20.0,
+                "rtsp_timeout": expected_audio[0],
+                "keepalive_interval": expected_audio[1],
             },
         )
     ]
@@ -600,9 +624,25 @@ def test_daemon_client_health_parser_is_distinct_from_status() -> None:
     assert status.json is True
 
 
+@pytest.mark.parametrize(
+    ("use_file", "overrides", "expected_psi"),
+    [
+        (False, (), (500, 3.0, True, 10.0, 60.0)),
+        (False, ("--no-psi-auto-recover",), (500, 3.0, False, 10.0, 60.0)),
+        (True, (), (900, 4.5, False, 20.0, 0.0)),
+        (
+            True,
+            ("--interval", "750", "--psi-auto-recover", "--psi-recovery-cooldown", "30"),
+            (750, 4.5, True, 20.0, 30.0),
+        ),
+    ],
+)
 def test_daemon_cli_constructs_serial_runtime_without_audio_services(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    use_file: bool,
+    overrides: tuple[str, ...],
+    expected_psi: tuple[int, float, bool, float, float],
 ) -> None:
     scanner = object()
     processes: list[tuple[object, dict[str, object]]] = []
@@ -637,6 +677,23 @@ def test_daemon_cli_constructs_serial_runtime_without_audio_services(
         system_config_dir=tmp_path / "etc" / "sdsctl",
     )
 
+    arguments = []
+    if use_file:
+        runtime_config = tmp_path / "daemon-runtime.toml"
+        runtime_config.write_text(
+            "version = 1\n"
+            "[psi]\n"
+            "interval_ms = 900\n"
+            "timeout_seconds = 4.5\n"
+            "auto_recover = false\n"
+            "recover_after_seconds = 20\n"
+            "recovery_cooldown_seconds = 0\n"
+            "[audio]\n"
+            "keepalive_interval_seconds = 17\n",
+            encoding="utf-8",
+        )
+        arguments = ["--runtime-config", str(runtime_config)]
+
     assert (
         cli.main(
             [
@@ -645,6 +702,8 @@ def test_daemon_cli_constructs_serial_runtime_without_audio_services(
                 "--model",
                 "SDS200",
                 "daemon",
+                *arguments,
+                *overrides,
             ],
             configuration_paths=paths,
             environ={},
@@ -655,7 +714,14 @@ def test_daemon_cli_constructs_serial_runtime_without_audio_services(
     assert len(processes) == 1
     runtime, services = processes[0]
     assert isinstance(runtime, cli.DaemonRuntime)
-    assert runtime.allow_degraded_psi_startup
+    assert (
+        runtime.psi_interval_ms,
+        runtime.psi_timeout,
+        runtime.psi_auto_recover,
+        runtime.psi_recover_after,
+        runtime.psi_recovery_cooldown,
+    ) == expected_psi
+    assert runtime.allow_degraded_psi_startup is expected_psi[2]
     assert isinstance(
         runtime.audio.stream.transport,
         cli.DisabledAudioTransport,
@@ -694,6 +760,92 @@ def test_daemon_cli_constructs_serial_runtime_without_audio_services(
     assert "recording.stop" not in operations
     assert "recording.status" not in operations
     assert "recordings.list" not in operations
+
+@pytest.mark.parametrize(
+    ("contents", "error_message"),
+    [
+        (None, "Could not read daemon runtime configuration"),
+        ("[psi\n", "Could not read daemon runtime configuration"),
+        ("version = true\n", "version must be 1"),
+        ("version = 1\nport = 1234\n", "unsupported fields"),
+        ("version = 1\npsi = true\n", "psi must be a table"),
+        ("version = 1\n[psi]\nport = 1234\n", "unsupported psi fields"),
+        ("version = 1\n[psi]\ninterval_ms = true\n", "interval_ms must be an integer"),
+        ("version = 1\n[psi]\ninterval_ms = 0\n", "interval_ms must be at least 1"),
+        ("version = 1\n[psi]\ntimeout_seconds = inf\n", "timeout_seconds must be finite"),
+        ("version = 1\n[psi]\nauto_recover = 1\n", "auto_recover must be a boolean"),
+        (
+            "version = 1\n[psi]\nrecover_after_seconds = 0\n",
+            "recover_after_seconds must be greater than 0",
+        ),
+        (
+            "version = 1\n[psi]\nrecovery_cooldown_seconds = -1\n",
+            "recovery_cooldown_seconds must be at least 0",
+        ),
+        ("version = 1\naudio = true\n", "audio must be a table"),
+        ("version = 1\n[audio]\nrtsp_port = 8554\n", "unsupported audio fields"),
+        (
+            "version = 1\n[audio]\nrtsp_timeout_seconds = true\n",
+            "rtsp_timeout_seconds must be a number",
+        ),
+        (
+            "version = 1\n[audio]\nrtsp_timeout_seconds = 0\n",
+            "rtsp_timeout_seconds must be greater than 0",
+        ),
+        (
+            "version = 1\n[audio]\nkeepalive_interval_seconds = inf\n",
+            "keepalive_interval_seconds must be finite",
+        ),
+        ("version = 1\napi = true\n", "api must be a table"),
+        ("version = 1\n[api]\nmax_clients = 4\n", "unsupported api fields"),
+        (
+            "version = 1\n[api]\nclient_timeout_seconds = true\n",
+            "api.client_timeout_seconds must be a number",
+        ),
+        (
+            "version = 1\n[api]\nclient_timeout_seconds = 0\n",
+            "api.client_timeout_seconds must be greater than 0",
+        ),
+        (
+            "version = 1\n[api]\nshutdown_timeout_seconds = inf\n",
+            "api.shutdown_timeout_seconds must be finite",
+        ),
+        (
+            "version = 1\n[api]\nshutdown_timeout_seconds = 4\n",
+            "maximum request duration of 4 seconds",
+        ),
+    ],
+)
+def test_invalid_daemon_runtime_configuration_fails_before_scanner(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    contents: str | None,
+    error_message: str,
+) -> None:
+    runtime_config = tmp_path / "daemon-runtime.toml"
+    if contents is not None:
+        runtime_config.write_text(contents, encoding="utf-8")
+    monkeypatch.setattr(
+        cli,
+        "selected_radio",
+        lambda *args, **kwargs: pytest.fail("Invalid runtime configuration selected a scanner"),
+    )
+    paths = resolve_configuration_paths(
+        environ={},
+        home=tmp_path / "home",
+        system_config_dir=tmp_path / "etc" / "sdsctl",
+    )
+
+    result = cli.main(
+        ["--host", "192.0.2.25", "daemon", "--runtime-config", str(runtime_config)],
+        configuration_paths=paths,
+        environ={},
+    )
+
+    assert result == 2
+    assert error_message in capsys.readouterr().err
+
 
 def test_daemon_cli_loads_explicit_destination_manifest(
     tmp_path: Path,
@@ -1502,9 +1654,34 @@ def test_daemon_cli_closes_pcmu_stream_after_server_validation_failure(
     assert "must be at least" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("runtime_contents", "timing_overrides", "expected_api"),
+    [
+        (None, [], (5.0, 5.0)),
+        ("version = 1\n[psi]\ninterval_ms = 750\n", [], (5.0, 5.0)),
+        (
+            "version = 1\n[api]\nclient_timeout_seconds = 7.5\nshutdown_timeout_seconds = 8\n",
+            [],
+            (7.5, 8.0),
+        ),
+        (
+            "version = 1\n[api]\nclient_timeout_seconds = 7.5\nshutdown_timeout_seconds = 4\n",
+            ["--api-client-timeout", "6", "--api-shutdown-timeout", "9"],
+            (6.0, 9.0),
+        ),
+        (
+            "version = 1\n[api]\nclient_timeout_seconds = 7.5\n",
+            ["--api-shutdown-timeout", "9"],
+            (7.5, 9.0),
+        ),
+    ],
+)
 def test_daemon_cli_enabled_remote_configuration_builds_packaged_service(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    runtime_contents: str | None,
+    timing_overrides: list[str],
+    expected_api: tuple[float, float],
 ) -> None:
     scanner = object()
     remote_configuration = DaemonRemoteListenerConfiguration(
@@ -1569,6 +1746,11 @@ def test_daemon_cli_enabled_remote_configuration_builds_packaged_service(
         system_config_dir=tmp_path / "etc",
     )
     explicit = tmp_path / "private-remote.toml"
+    runtime_args = []
+    if runtime_contents is not None:
+        runtime_config = tmp_path / "daemon-runtime.toml"
+        runtime_config.write_text(runtime_contents, encoding="utf-8")
+        runtime_args = ["--runtime-config", str(runtime_config)]
 
     assert cli.main(
         [
@@ -1577,6 +1759,8 @@ def test_daemon_cli_enabled_remote_configuration_builds_packaged_service(
             "daemon",
             "--remote-config",
             str(explicit),
+            *runtime_args,
+            *timing_overrides,
         ],
         configuration_paths=paths,
         environ={},
@@ -1590,7 +1774,11 @@ def test_daemon_cli_enabled_remote_configuration_builds_packaged_service(
     assert options["pcmu_stream"] is not None
     assert len(process_options) == 1
     assert process_options[0]["remote_service"] is remote_service
-    assert options["api"] is process_options[0]["api_server"].api
+    local_api = process_options[0]["api_server"]
+    assert isinstance(local_api, cli.DaemonApiServer)
+    assert options["api"] is local_api.api
+    assert (local_api.client_timeout, local_api.shutdown_timeout) == expected_api
+    assert (options["api_client_timeout"], options["api_shutdown_timeout"]) == expected_api
     assert options["event_stream"] is process_options[0]["event_server"].stream
     assert options["pcmu_stream"] is process_options[0]["pcmu_server"].stream
 

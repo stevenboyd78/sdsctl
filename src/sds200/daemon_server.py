@@ -9,6 +9,12 @@ from math import isfinite
 from time import monotonic
 from typing import Protocol
 
+from .configuration import (
+    DAEMON_API_DEFAULT_CLIENT_TIMEOUT as DAEMON_API_DEFAULT_CLIENT_TIMEOUT,
+)
+from .configuration import (
+    DAEMON_API_DEFAULT_SHUTDOWN_TIMEOUT as DAEMON_API_DEFAULT_SHUTDOWN_TIMEOUT,
+)
 from .daemon_api import DaemonApiErrorCode, DaemonApiResponse
 from .daemon_transport import (
     DaemonServerAcceptor,
@@ -23,9 +29,7 @@ logger = logging.getLogger(__name__)
 DAEMON_API_DEFAULT_MAX_CLIENTS = 8
 DAEMON_API_DEFAULT_MAX_REQUEST_BYTES = 64 * 1024
 DAEMON_API_DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024
-DAEMON_API_DEFAULT_CLIENT_TIMEOUT = 5.0
 DAEMON_API_DEFAULT_ACCEPT_POLL_INTERVAL = 0.1
-DAEMON_API_DEFAULT_SHUTDOWN_TIMEOUT = 5.0
 _DAEMON_API_MIN_RESPONSE_BYTES = 256
 _DAEMON_API_RECV_BYTES = 4096
 
