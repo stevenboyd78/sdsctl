@@ -1,4 +1,4 @@
-/* Original monochrome case-file presentation. */
+/* Original film noir case-file presentation. */
 :root[data-theme="cinematic-noir-detective"] {
   color-scheme: dark;
   --background: #11110f; --surface: #1c1c19; --surface-emphasis: #292824;
@@ -25,5 +25,279 @@
 :root[data-theme="cinematic-noir-detective"] :is(button, .recording-action, select, input, textarea) { border-color: #77736a; border-radius: 0; background: linear-gradient(#393832, #1d1d19); color: var(--text); }
 :root[data-theme="cinematic-noir-detective"] :is(button, .recording-action):hover:not(:disabled) { color: var(--text); border-color: var(--accent-strong); background: #514a3a; }
 :root[data-theme="cinematic-noir-detective"] .status-badge { border-radius: 0; font-family: Georgia, "Times New Roman", serif; }
+
+/* Paper files and a leather blotter in a lamplit detective's office. */
+@media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+  :root[data-theme="cinematic-noir-detective"] {
+    --noir-typewriter: "Courier New", Courier, monospace;
+    --noir-handwriting: "Patrick Hand", Georgia, serif;
+    --noir-ink: #302119;
+    --noir-note-ink: #203c51;
+    --noir-pencil: #5f4231;
+    --noir-paper: #eddbb6;
+    --noir-office-art: url("../noir-detective-office.webp");
+  }
+
+  :root[data-theme="cinematic-noir-detective"][data-theme-artwork="vector"] {
+    --noir-office-art: url("../noir-detective-office.svg");
+  }
+
+  :root[data-theme="cinematic-noir-detective"] body {
+    background:
+      linear-gradient(90deg, rgb(21 13 8 / 0.16), transparent 68%),
+      var(--noir-office-art) right center / cover no-repeat fixed,
+      #21160f;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .site-header {
+    border: 1px solid #91784f;
+    background:
+      repeating-linear-gradient(0deg, rgb(229 163 90 / 0.045) 0 1px, transparent 1px 4px),
+      linear-gradient(105deg, #443021, #221713 76%);
+    box-shadow: inset 0 0 0 0.25rem #2a1c15, var(--shadow);
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .site-header::after { content: none; }
+
+  :root[data-theme="cinematic-noir-detective"] :is(.brand h1, .panel h2, .panel h3, .panel-kicker) {
+    font-family: var(--noir-typewriter);
+    letter-spacing: 0.025em;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .workspace-shell {
+    margin-inline: clamp(0.7rem, 1.7vw, 2.1rem);
+    padding: clamp(0.4rem, 0.8vw, 0.9rem);
+    border-color: #654b34;
+    border-radius: 0.4rem;
+    background:
+      repeating-linear-gradient(0deg, rgb(220 153 81 / 0.065) 0 1px, transparent 1px 5px),
+      linear-gradient(110deg, #372619, #1e130e 60%, #312117);
+    box-shadow: inset 0 0 0 0.3rem #2a1a11, 0 0.5rem 0.9rem #100a06, var(--shadow);
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .workspace-tabs {
+    align-self: start;
+    padding: 0.42rem 0.36rem 0.55rem;
+    border: 1px solid #936e45;
+    border-radius: 0.24rem;
+    background: linear-gradient(90deg, #4a3020, #302016 68%, #22160f);
+    box-shadow: inset 0 0 0.4rem #150d09, 0 0.35rem 0.5rem rgb(0 0 0 / 0.4);
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .workspace-tabs [role="tab"] {
+    padding-inline-start: 0.75rem !important;
+    text-align: start;
+    border-color: #ad8256;
+    border-radius: 0.14rem 0.78rem 0.08rem 0.08rem;
+    color: var(--noir-ink);
+    background: linear-gradient(155deg, #e2c79b, #bc966b) #bc966b;
+    box-shadow: inset 0 0.12rem rgb(255 234 191 / 0.44), 0 0.15rem #22150e;
+    font-family: var(--noir-typewriter);
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .workspace-tabs [role="tab"][aria-selected="true"] {
+    color: var(--noir-ink);
+    border-color: #f1d49b;
+    background: linear-gradient(90deg, #8c3d30 0 0.24rem, #e7c995 0.24rem, #f9eac8) #e7c995;
+    box-shadow: 0 0.22rem 0.4rem #1b1009;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .workspace-tabs [role="tab"]:hover:not([aria-selected="true"]) {
+    color: var(--noir-ink);
+    background: #f3dcb1;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .workspace-deck {
+    border: 1px solid #a08459;
+    border-radius: 0.32rem;
+    background: #2a1d15;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] #radio-activity-panel {
+    border: 1px solid #927449;
+    background:
+      radial-gradient(ellipse at 62% 0%, rgb(190 156 82 / 0.2), transparent 73%),
+      repeating-linear-gradient(155deg, transparent 0 2px, rgb(255 235 179 / 0.018) 2px 3px),
+      #30251e;
+    box-shadow: inset 0 0 0 0.25rem #211710, inset 0 0 2rem rgb(16 9 4 / 0.5);
+  }
+
+  :root[data-theme="cinematic-noir-detective"] #radio-activity-panel .panel-header {
+    border-block-end: 0.2rem double #9a774a;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .radio-view-controls {
+    padding: 0.3rem 0.4rem 0.24rem;
+    border-color: #795d40;
+    background: #291e17;
+    box-shadow: inset 0 -0.24rem #1d130e;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .radio-view-controls button {
+    border-color: #b49161 #9d794d #805d3e;
+    color: var(--noir-ink);
+    background: linear-gradient(165deg, #e7ce9e, #c49d6b) #c49d6b;
+    box-shadow: inset 0 1px #f4ddaf, 0 0.12rem #170e09;
+    font-family: var(--noir-typewriter);
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .radio-view-controls button:hover {
+    border-color: #e8c88f;
+    color: var(--noir-ink);
+    background: #efd4a0;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .radio-view-controls button[aria-pressed="true"] {
+    color: var(--noir-ink);
+    border-color: #f3d89b #d5b477 #a77e4e;
+    background: linear-gradient(90deg, #873c30 0 0.22rem, #f3dcaa 0.22rem, #f8e6bf) #f3dcaa;
+    box-shadow: inset 0 1px #fff0cb, 0 0.14rem 0.24rem #160e09;
+    translate: 0 -0.12rem;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .scanner-display-context {
+    padding: 0.3rem;
+    border: 1px solid #bb9969;
+    border-radius: 0.16rem;
+    background: #b08a61;
+    box-shadow: 0 0.18rem #80603d, 0 0.35rem #503623, 0 0.5rem 0.85rem #1e130d;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .scanner-display-hierarchy {
+    border-color: #9f7b50;
+    background: var(--noir-paper);
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .scanner-display-hierarchy > div {
+    border-color: #ac8f69;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 3px, rgb(101 63 38 / 0.035) 3px 4px),
+      linear-gradient(105deg, #f3e3c4, var(--noir-paper));
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .scanner-display-hierarchy > div:not([data-hold-state="held"]) dt {
+    color: var(--noir-pencil);
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .scanner-display-hierarchy > div:not([data-hold-state="held"]) dd {
+    color: var(--noir-note-ink);
+    border-block-end: 1px solid rgb(101 63 38 / 0.26);
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .radio-summary {
+    align-self: start;
+    border-color: #937449;
+    background: linear-gradient(105deg, #efddba, #d9bc89) #d9bc89;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .radio-summary dt {
+    color: var(--noir-pencil);
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .radio-summary dd,
+  :root[data-theme="cinematic-noir-detective"] .radio-field-list dd {
+    color: var(--noir-note-ink);
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .radio-field-groups {
+    align-self: start;
+    border: 0.22rem double #b39265;
+    background:
+      linear-gradient(90deg, transparent 0.48rem, rgb(148 58 43 / 0.46) 0.48rem 0.55rem, transparent 0.55rem),
+      repeating-linear-gradient(0deg, transparent 0 1.4rem, rgb(108 79 49 / 0.16) 1.4rem 1.46rem),
+      linear-gradient(105deg, #f3e1bf, #d9bc89) #d9bc89;
+    box-shadow: 0 0.18rem #81613d, 0 0.35rem #503623, 0 0.5rem 0.85rem #1e130d;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .radio-field-group {
+    background: transparent;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .radio-field-group h3 {
+    width: fit-content;
+    margin-inline-start: 0.75rem;
+    padding: 0.12rem 0.45rem;
+    border: 1px solid #884b38;
+    color: #773a28;
+    text-transform: uppercase;
+    transform: rotate(-1.5deg);
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .radio-field-list > div {
+    padding-inline: 0.68rem 0.3rem;
+    border-color: #ad8c61;
+  }
+
+  :root[data-theme="cinematic-noir-detective"] .radio-field-list dt {
+    color: var(--noir-ink);
+  }
+}
+
+@media (min-width: 1440px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+  :root[data-theme="cinematic-noir-detective"] .workspace-shell {
+    margin-inline-end: clamp(14rem, 22vw, 29rem);
+  }
+}
+
+@layer sdsctl-viewport-contract {
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-noir-detective"] .workspace-shell {
+      grid-template-columns: minmax(8.5rem, 11vw) minmax(0, 1fr) !important;
+      grid-template-rows: minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-noir-detective"] .workspace-tabs {
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-noir-detective"] #radio-activity-panel {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) !important;
+      grid-template-rows: auto auto auto minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-noir-detective"] #radio-activity-panel
+      > :is(.panel-header, .radio-view-controls) { grid-column: 1 / -1 !important; }
+
+    :root[data-theme="cinematic-noir-detective"] #radio-activity-panel .radio-view-controls button {
+      border-radius: 0.22rem 0.88rem 0.1rem 0.1rem !important;
+    }
+
+    :root[data-theme="cinematic-noir-detective"] #radio-activity-panel
+      > :is(.scanner-display-context, .radio-summary) { grid-column: 1 !important; }
+
+    :root[data-theme="cinematic-noir-detective"] #radio-activity-panel[data-active-radio-group="none"]
+      > :is(.scanner-display-context, .radio-summary) { grid-column: 1 / -1 !important; }
+
+    :root[data-theme="cinematic-noir-detective"] #radio-activity-panel > .radio-field-groups {
+      grid-column: 2 !important;
+      grid-row: 3 / 5 !important;
+    }
+
+    :root[data-theme="cinematic-noir-detective"]
+      .radio-field-group[data-radio-group="hierarchy"] .radio-field-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+
+    :root[data-theme="cinematic-noir-detective"] #radio-activity-panel
+      :is(.scanner-display-hierarchy, .radio-summary, .radio-field-list) dt {
+      font-family: var(--noir-typewriter) !important;
+    }
+
+    :root[data-theme="cinematic-noir-detective"] #radio-activity-panel
+      :is(.scanner-display-hierarchy, .radio-summary, .radio-field-list) dd {
+      font-family: var(--noir-handwriting) !important;
+      font-weight: 400 !important;
+    }
+
+    :root[data-theme="cinematic-noir-detective"] .scanner-display-hierarchy dd {
+      font-size: clamp(1.08rem, 2.3vmin, 1.48rem) !important;
+    }
+
+    :root[data-theme="cinematic-noir-detective"] :is(.radio-summary, .radio-field-list) dd {
+      font-size: clamp(0.93rem, 1.6vmin, 1.05rem) !important;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) { :root[data-theme="cinematic-noir-detective"] *, :root[data-theme="cinematic-noir-detective"] *::before, :root[data-theme="cinematic-noir-detective"] *::after { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) { :root[data-theme="cinematic-noir-detective"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; } :root[data-theme="cinematic-noir-detective"] :is(.site-header, .workspace-shell, .workspace-tabs, .workspace-deck, [data-workspace-pane], .panel, .radio-view-controls, .radio-field-groups) { background: Canvas; box-shadow: none; } :root[data-theme="cinematic-noir-detective"] .site-header::after { display: none; } }

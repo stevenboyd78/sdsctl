@@ -123,6 +123,10 @@
     if (picker !== null && picker.value !== theme) {
       picker.value = theme;
     }
+    const visibleValue = document.querySelector("#theme-select-value");
+    if (visibleValue !== null) {
+      visibleValue.textContent = THEMES_BY_ID.get(theme)?.label ?? "";
+    }
   }
 
   function updateSystemPalettePicker() {
@@ -211,6 +215,9 @@
     storedSelection.repair,
     true,
   );
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => updatePicker(activeTheme), { once: true });
+  }
 
   if (
     systemColorQuery !== null &&

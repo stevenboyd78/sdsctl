@@ -21,10 +21,11 @@ import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from struct import pack, unpack
-from typing import Self
+from typing import Self, cast
 from urllib.error import URLError
 from urllib.request import urlopen
 
@@ -583,9 +584,24 @@ DEMO_SNAPSHOT: Mapping[str, object] = {
     "recording": dict(DEMO_RECORDING),
 }
 
+# Keep these fictional 64-character samples in sync with the local file preview.
+LONG_DEMO_SCANNER_NAMES = {
+    "favorites_list": "Demo Regional Public Safety and Incident Response Favorites List",
+    "system": "Demo Metropolitan Regional Interoperable Communications Networks",
+    "department": "Central District Fire Rescue and Emergency Management Operations",
+    "channel": "Primary Fire Dispatch and Regional Incident Coordination Channel",
+    "site": "Northern Mountain Region Simulcast and Interoperability P25 Site",
+}
+
 
 class DemoDaemonApiClient:
     """Immutable fake daemon client used only by the screenshot helper."""
+
+    def __init__(self, *, long_names: bool = False) -> None:
+        self._snapshot = dict(DEMO_SNAPSHOT)
+        if long_names:
+            radio_state = cast("Mapping[str, object]", self._snapshot["radio_state"])
+            self._snapshot["radio_state"] = {**radio_state, **LONG_DEMO_SCANNER_NAMES}
 
     def __enter__(self) -> Self:
         return self
@@ -602,7 +618,7 @@ class DemoDaemonApiClient:
         return dict(DEMO_HELLO)
 
     def runtime_snapshot(self) -> dict[str, object]:
-        return dict(DEMO_SNAPSHOT)
+        return dict(self._snapshot)
 
     def front_panel_inventory(self) -> dict[str, object]:
         return front_panel_inventory_snapshot("SDS200")
@@ -641,7 +657,7 @@ class DemoDaemonApiClient:
         timeout: float = 4.0,
     ) -> dict[str, object]:
         del scope, held, timeout
-        return _control_result("scanner.hold_state")
+        return self._control_result("scanner.hold_state")
 
     def next(
         self,
@@ -653,7 +669,7 @@ class DemoDaemonApiClient:
         timeout: float = 2.0,
     ) -> dict[str, object]:
         del target, first, second, count, timeout
-        return _control_result("scanner.next")
+        return self._control_result("scanner.next")
 
     def previous(
         self,
@@ -665,11 +681,20 @@ class DemoDaemonApiClient:
         timeout: float = 2.0,
     ) -> dict[str, object]:
         del target, first, second, count, timeout
-        return _control_result("scanner.previous")
+        return self._control_result("scanner.previous")
 
     def reconnect(self, *, timeout: float = 2.0) -> dict[str, object]:
         del timeout
-        return _control_result("scanner.reconnect")
+        return self._control_result("scanner.reconnect")
+
+    def _control_result(self, operation: str) -> dict[str, object]:
+        return {
+            "sequence": 1,
+            "operation": operation,
+            "started_at": "2026-08-08T21:12:00+00:00",
+            "completed_at": "2026-08-08T21:12:00+00:00",
+            "snapshot": self.runtime_snapshot(),
+        }
 
 
 class DemoDaemonWaterfallClient:
@@ -898,16 +923,6 @@ class _DemoClockMiddleware:
         await self._app(scope, receive, inject_clock)
 
 
-def _control_result(operation: str) -> dict[str, object]:
-    return {
-        "sequence": 1,
-        "operation": operation,
-        "started_at": "2026-08-08T21:12:00+00:00",
-        "completed_at": "2026-08-08T21:12:00+00:00",
-        "snapshot": dict(DEMO_SNAPSHOT),
-    }
-
-
 def _demo_theme_response(theme: str, pane: str = "scanner") -> HTMLResponse:
     """Return a fixed screenshot-setup page for one repository-defined theme."""
 
@@ -922,15 +937,16 @@ def _demo_theme_response(theme: str, pane: str = "scanner") -> HTMLResponse:
     )
 
 
-def create_demo_app() -> FastAPI:
+def create_demo_app(*, long_names: bool = False) -> FastAPI:
     """Return the production dashboard wired to deterministic fake data."""
 
+    daemon_client_factory = partial(DemoDaemonApiClient, long_names=long_names)
     app = create_web_dashboard_app(
-        DemoDaemonApiClient,
+        daemon_client_factory,
         waterfall_client_factory=DemoDaemonWaterfallClient,
     )
     ingress_app = create_web_dashboard_app(
-        DemoDaemonApiClient,
+        daemon_client_factory,
         waterfall_client_factory=DemoDaemonWaterfallClient,
         home_assistant_ingress=True,
     )
@@ -2006,9 +2022,9 @@ def _selected_captures(names: Sequence[str]) -> tuple[Capture, ...]:
     return tuple(capture for capture in CAPTURES if capture.filename in requested)
 
 
-def _serve(port: int) -> None:
+def _serve(port: int, *, long_names: bool = False) -> None:
     uvicorn.run(
-        create_demo_app(),
+        create_demo_app(long_names=long_names),
         host="127.0.0.1",
         port=port,
         access_log=False,
@@ -2388,7 +2404,7 @@ def _parser() -> argparse.ArgumentParser:
     mode.add_argument(
         "--serve",
         action="store_true",
-        help=argparse.SUPPRESS,
+        help="serve the interactive demo on localhost without generating screenshots",
     )
     mode.add_argument(
         "--list",
@@ -2419,6 +2435,11 @@ def _parser() -> argparse.ArgumentParser:
         type=int,
         default=0,
         help="local demo-server port; generation chooses a free port by default",
+    )
+    parser.add_argument(
+        "--long-names",
+        action="store_true",
+        help="use 64-character scanner names in the interactive demo (--serve)",
     )
     parser.add_argument(
         "--chrome",
@@ -2471,6 +2492,9 @@ def main() -> None:
     if args.repeatability_evidence_dir is not None and not args.verify_repeatability:
         raise SystemExit("--repeatability-evidence-dir requires --verify-repeatability")
 
+    if args.long_names and not args.serve:
+        raise SystemExit("--long-names requires --serve")
+
     if args.list:
         for capture in CAPTURES:
             print(
@@ -2504,7 +2528,7 @@ def main() -> None:
     if args.serve:
         if args.port <= 0:
             raise SystemExit("--serve requires a positive --port")
-        _serve(args.port)
+        _serve(args.port, long_names=args.long_names)
         return
 
     if args.virtual_time_ms < 0:

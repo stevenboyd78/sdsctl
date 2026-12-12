@@ -217,6 +217,10 @@
   transition: transform 420ms ease-out;
 }
 
+:root[data-theme="pip-boy-inspired"][data-theme-signal-state="unavailable"] .theme-stage-b::after {
+  opacity: 0;
+}
+
 /* Chassis rails and lower service plate complete the instrument silhouette. */
 :root[data-theme="pip-boy-inspired"] .theme-stage-c {
   top: 12.2%;
@@ -519,9 +523,16 @@
 
 :root[data-theme="pip-boy-inspired"][data-theme-effects="full"][data-theme-signal-state="available"][data-theme-rssi-state="available"]
   .workspace-deck::after {
+  opacity: calc(0.78 + var(--theme-rssi-normalized, 0.5) * 0.2);
+}
+
+:root[data-theme="pip-boy-inspired"]:is(
+  [data-connection-state="online"][data-theme-telemetry="live"],
+  [data-connection-state="preview"][data-theme-telemetry="preview"]
+)[data-theme-effects="full"][data-theme-signal-state="available"][data-theme-rssi-state="available"]
+  .workspace-deck::after {
   animation: pip-boy-telemetry-roll
     calc(3.2s - var(--theme-signal-normalized, 0.5) * 1.55s) linear infinite;
-  opacity: calc(0.78 + var(--theme-rssi-normalized, 0.5) * 0.2);
 }
 
 :root[data-theme="pip-boy-inspired"][data-theme-effects="full"][data-theme-activity="active"]

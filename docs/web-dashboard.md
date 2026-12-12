@@ -518,9 +518,98 @@ left-side map-console rail, Wizarding Archive an illuminated
 book-and-observatory frame, Galactic Operations a two-row bridge command bank,
 Mission Control a bottom-mounted annunciator switch bank, and Cyberpunk Night
 an asymmetric right-side neon rail. Each owns its scene silhouette, instrument
-layout, materials, motion grammar, and scanner-state reaction. The other 16
-Cinematic choices remain distinct themed colorway treatments for compact and
-general-purpose displays rather than claiming the same panoramic scene depth.
+layout, materials, motion grammar, and scanner-state reaction. Noir Detective
+uses a lamplit detective's office on wide screens. Manila folder tabs switch
+the workspace and activity views. The case report pairs typewritten field
+labels with handwritten values. The office artwork and handwriting font are
+bundled for offline use. Compact displays use the colorway treatments.
+
+Art Deco Radio sets the wide workspace inside a black lacquer and brass radio
+cabinet. The scanner view pairs the illuminated tuning scale with a vertical
+signal and mode readout. The compact layout keeps the tuning scale and
+dispenses with the cabinet artwork.
+
+Cold War Radar sets the wide workspace inside an olive steel receiver bank.
+A phosphor scope and amber meters frame the scanner. Favorites and tuning
+context share the display with a separate field inspection panel. The lower
+strip keeps mode, signal, and RSSI visible. Compact displays retain the
+radar colorway and live signal effects.
+
+Dieselpunk Command frames the wide workspace as a railway communications
+dispatch board. A vertical bank of steel keys switches workspaces.
+An amber reception scale sits above the Favorites and tuning readouts,
+and field inspection occupies the lower tray. Compact screens keep the
+industrial colorway without the artwork or side navigation.
+
+Steampunk Telegraph frames the workspace with a polished wood desk, brass
+key, and clockwork paper-tape feed. A ruler pointer follows signal strength.
+Favorites and tuning appear on a paper strip above the field tray and a
+separate vertical readout for mode, signal, and RSSI. Compact screens use
+the brass and mahogany colorway.
+
+Retro Arcade fits the wide workspace inside an original coin-op cabinet.
+The upper scoreboard shows mode and signal. A large channel readout sits
+beside Favorites and tuning data, and a row of illuminated keys switches
+workspaces below the screen. Compact screens keep the arcade colorway
+and the horizontal navigation above the screen.
+
+Y2K Media Center places the scanner in a silver and translucent-blue AV
+receiver. The wide tuning column keeps Favorites visible alongside
+separate status and inspection panels. Its tuning lamp responds to RSSI.
+Compact screens use the same ice-blue colorway and shared layout.
+
+Mecha Operations sets the scanner inside an industrial service cockpit.
+The wide instrument panel keeps Favorites, tuning and diagnostics
+together. A dedicated side panel holds the field selector and a signal
+bar. Compact screens use the shared scanner arrangement.
+
+Comic Book places an inked scanner spread over a halftone radio skyline.
+Favorites appears as a caption above the tuning panel. The facing panel
+shows the selected inspection fields, and the strip beneath both tracks
+mode and signal. Compact displays use the halftone colorway and shared layout.
+
+Gothic Cathedral places the wide scanner between stained-glass aisles.
+Three bays separate reception, Favorites and tuning, and field inspection.
+A soft glow follows RSSI. Compact screens retain the dark palette and
+serif headings in the shared arrangement.
+
+Fantasy Cartographer frames a fictional atlas with Favorites and tuning
+labels. A separate index holds the field selector and details, and the
+strip below shows reception and screen state. The atlas and its waypoints
+are fixed artwork. Compact displays retain the parchment colorway with
+the shared scanner layout.
+
+Desert Empire frames the wide scanner with a fictional sandstone
+observatory. Favorites sits beside the tuning panel under a dial that
+glows with signal strength. Reception and detailed fields sit above the
+lower inspection keys. Compact screens keep the sandstone colorway and
+shared controls.
+
+Motorsport Pit Wall sets the wide workspace in a pit-lane broadcast booth.
+Reception and screen state occupy the timing strip above Favorites and
+tuning. The right-hand bank switches workspaces while local inspection
+keeps its own controls. The header and deck timing rails respond to RSSI
+and signal strength. Compact screens keep the deck rail and shared layout.
+
+Solarpunk Communications places the wide scanner at a greenhouse relay
+station. A seed-tray index keeps inspection separate from the broad glazed
+tuning area and its Favorites banner. A warm glow responds to signal
+strength. Compact screens keep the greenhouse palette and shared layout.
+
+National Parks Ranger frames the wide dashboard inside a fictional visitor
+station. Trail signs label Favorites and tuning on the illustrated board.
+Reception and field inspection share a field ledger, and workspace
+navigation runs along the bottom. Compact screens keep the park palette
+and shared controls.
+
+For Art Deco Radio, Cold War Radar, Comic Book, Desert Empire,
+Dieselpunk Command, Fantasy Cartographer, Gothic Cathedral, Mecha Operations,
+Motorsport Pit Wall, National Parks Ranger, Noir Detective, Retro Arcade,
+Solarpunk Communications, Steampunk Telegraph, and Y2K Media Center,
+choose **Photo** or **Vector** under **Menu** → **Artwork**. Photo is the
+default. Vector keeps edges crisp at high display resolutions. The browser
+saves the setting independently for each theme. Both artwork styles are
+bundled for offline use.
 
 A headline panorama activates only when all three conditions hold: the CSS
 viewport is at least 1280 pixels wide, at least 720 pixels high, and at least a
@@ -839,9 +928,10 @@ readable without coupling presentation tuning to the scanner service.
 
 ## Cinematic collection — Full HD references
 
-The cinematic gallery uses one authoritative 1920x1080 Scanner-pane reference
-per theme. Compact and phone behavior remains covered by the browser acceptance
-matrix without multiplying the checked-in documentation assets.
+The cinematic gallery shows one 1920x1080 Scanner-pane screenshot per theme
+from the previously published gallery. Some captures predate the updated wide
+layouts and Artwork settings described above. The browser acceptance matrix
+covers compact and phone layouts.
 
 ### Mission Control
 
@@ -972,6 +1062,17 @@ re-encodes Chrome's RGB/RGBA pixels before atomically publishing the image and
 shutting the demo server down. It never derives a CSS viewport from Chrome's
 outer-window size. None of that demo behavior is part of the shipped `sdsctl
 web` service.
+
+To review the dashboard with fictional 64-character Favorites List, System,
+Department, Channel, and Site names, start the interactive localhost demo:
+
+```bash
+python scripts/generate_web_dashboard_screenshots.py --serve --port 8765 --long-names
+```
+
+Open `http://127.0.0.1:8765/` and choose a theme from the menu. For the offline
+cinematic preview, append `names=long` to the `dashboard.html` query string,
+for example `dashboard.html?theme=cinematic-mission-control&names=long`.
 
 Verify the exact 26-file generator, asset-directory, canonical-guide, and raw
 default-branch wiki reference contract without opening Chrome:

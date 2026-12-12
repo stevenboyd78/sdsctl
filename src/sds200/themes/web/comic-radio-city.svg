@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(19)">
+      <circle cx="3" cy="3" r="2" fill="#231914" opacity=".61"/>
+    </pattern>
+    <pattern id="cyan-dots" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">
+      <circle cx="3" cy="3" r="2.6" fill="#1594aa" opacity=".71"/>
+    </pattern>
+    <pattern id="windows" width="23" height="28" patternUnits="userSpaceOnUse">
+      <path d="M4 3h13v17H4z" fill="#ffe885" stroke="#231914" stroke-width="3"/>
+    </pattern>
+    <g id="antenna" fill="none" stroke="#231914" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 111V-37M-40-31l88 8M-35-42l-4 26m21-24-3 27M0-38l-3 28m19-25-1 27m20-24-1 29M-14 110 0 76l13 34"/>
+    </g>
+  </defs>
+  <path fill="#f3d9a0" d="M0 0h1600v900H0z"/>
+  <path fill="#53bacc" d="M0 0h1260L0 198zM1600 0v392L1064 49z"/>
+  <path fill="url(#dots)" d="M0 0h1260L0 198zM1600 0v392L1064 49z"/>
+  <path d="M0 202 1280 0M1250 0 0 185" fill="none" stroke="#231914" stroke-width="10"/>
+  <path d="M26 309 213 174l166 58-84 106 124 29 73 191-258 46L0 520zm1379 22 195 57v245l-116 62-204-135-92-149z" fill="url(#cyan-dots)"/>
+  <path d="M1372-12c-88 68-71 196 3 246m62-237c-81 71-66 148-32 198m92-185c-78 64-72 129-62 161m106-140c-72 49-80 104-70 124" fill="none" stroke="#d63d2c" stroke-width="16"/>
+  <path d="M0 779h109v-52h52v-49h64v41h77v-59h35v68h78v-51h52v76h57v-41h72v48h70v-28h74v31h91v-51h58v39h55v-27h72v-70h65v38h60v-59h105v18h55v57h32v-58h77v-82h61v40h49v291H0z" fill="#314244" stroke="#231914" stroke-width="8"/>
+  <path d="M349 735h68v-57h48v125H349zm187-10h58v77h-58zm159 23h42v54h-42zm343-81h41v127h-41zm211 38h57v91h-57zm118-16h59v100h-59z" fill="url(#windows)"/>
+  <path d="M-24 681 101 626l410 153v121H-24zm1270 111 359-160 22 268h-381z" fill="#d64c32" stroke="#231914" stroke-width="10"/>
+  <path d="M1266 773l334-141v88l-334 101z" fill="#2097b1" stroke="#231914" stroke-width="7"/>
+  <path d="M2 756h101v144H2zm126 29h96v115h-96zm120 39h101v76H248zm1067-7 88-35v118h-88zm113-49 61-25v138h-61zm80-37 91-34v156h-91z" fill="url(#windows)"/>
+  <path d="M-7 693 102 653l391 135m751 16 353-129" fill="none" stroke="#fce188" stroke-width="10"/>
+  <path d="M29 659 109 85l91 599M58 627l119-54-103-50 88-55-75-49 61-59-47-40 34-58-19-42m62 419L41 595l128-63-95-63 78-48-65-61 49-40-36-57 24-61" fill="none" stroke="#d74430" stroke-width="13" stroke-linecap="square"/>
+  <path d="M34 658 114 84l91 599M63 626l119-54-103-50 88-55-75-49 61-59-47-40 34-58-19-42m62 419L46 594l128-63-95-63 78-48-65-61 49-40-36-57 24-61" fill="none" stroke="#231914" stroke-width="8" stroke-linecap="square"/>
+  <circle cx="114" cy="82" r="12" fill="#fbdc72" stroke="#231914" stroke-width="7"/>
+  <ellipse cx="168" cy="320" rx="20" ry="37" transform="rotate(-17 168 320)" fill="#fff4ce" stroke="#231914" stroke-width="6"/>
+  <ellipse cx="189" cy="421" rx="20" ry="34" transform="rotate(-17 189 421)" fill="#ffe884" stroke="#231914" stroke-width="6"/>
+  <use href="#antenna" transform="translate(253 587) rotate(7)"/>
+  <use href="#antenna" transform="translate(1374 598) rotate(-6)"/>
+  <use href="#antenna" transform="translate(1534 536) rotate(-4) scale(1.25)"/>
+  <path d="M-.5 900 1600 759v141z" fill="#d63d2c" stroke="#231914" stroke-width="10"/>
+  <path d="M15 900 1600 782v118z" fill="url(#dots)"/>
+</svg>

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="wood" x2="0" y2="1">
+      <stop stop-color="#4c2a17"/>
+      <stop offset=".22" stop-color="#20100c"/>
+      <stop offset=".74" stop-color="#160d09"/>
+      <stop offset="1" stop-color="#392116"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#6e461e"/>
+      <stop offset=".27" stop-color="#c49348"/>
+      <stop offset=".44" stop-color="#ffe0a1"/>
+      <stop offset=".66" stop-color="#9b6930"/>
+      <stop offset=".86" stop-color="#eac075"/>
+      <stop offset="1" stop-color="#785024"/>
+    </linearGradient>
+    <radialGradient id="enamel" cy=".2" r=".8">
+      <stop stop-color="#204637"/>
+      <stop offset=".58" stop-color="#0c241c"/>
+      <stop offset="1" stop-color="#071410"/>
+    </radialGradient>
+    <pattern id="cloth" width="6" height="6" patternUnits="userSpaceOnUse">
+      <rect width="6" height="6" fill="#142d20"/>
+      <path d="M0 1h6M0 4h6M1 0v6M4 0v6" stroke="#5e7247" stroke-width=".65" opacity=".42"/>
+    </pattern>
+    <g id="speaker">
+      <path d="M54 800V278h36v-72h38v-61h48V96h78v49h46v61h38v72h34v522z"
+        fill="#09130e" stroke="#53391e" stroke-width="16" stroke-linejoin="round"/>
+      <path d="M54 800V278h36v-72h38v-61h48V96h78v49h46v61h38v72h34v522z"
+        fill="url(#cloth)" stroke="url(#brass)" stroke-width="7" stroke-linejoin="round"/>
+      <path d="m66 307 129 386M91 266l108 424M131 212l77 476M177 157l35 529M250 157l-29 529M297 211l-70 477M338 265 236 692M362 309 241 698M59 443l119 272m187-271L250 715M61 562l104 163m198-161L257 725"
+        fill="none" stroke="#100e09" stroke-width="8"/>
+      <path d="m66 307 129 386M91 266l108 424M131 212l77 476M177 157l35 529M250 157l-29 529M297 211l-70 477M338 265 236 692M362 309 241 698M59 443l119 272m187-271L250 715M61 562l104 163m198-161L257 725"
+        fill="none" stroke="url(#brass)" stroke-width="3"/>
+      <path d="M80 800v-65h61v-54h146v54h59v65z" fill="url(#enamel)" stroke="#9b7037" stroke-width="4"/>
+      <path d="M138 800v-54a76 76 0 0 1 152 0v54z" fill="url(#brass)" stroke="#493216" stroke-width="4"/>
+      <path d="M154 800v-52a60 60 0 0 1 120 0v52z" fill="#322517" stroke="#deaf61" stroke-width="2"/>
+      <path d="M173 800v-47a41 41 0 0 1 82 0v47z" fill="url(#brass)"/>
+      <path d="M189 800v-40a25 25 0 0 1 50 0v40z" fill="#0d1d15" stroke="#523b20" stroke-width="2"/>
+      <path d="M201 752v48m13-50v50m13-48v48" stroke="#e7be75" stroke-width="2"/>
+    </g>
+  </defs>
+  <rect width="1600" height="900" fill="#100b08"/>
+  <rect x="13" y="14" width="1574" height="872" rx="48" fill="url(#wood)" stroke="#9f713d" stroke-width="3"/>
+  <rect x="31" y="37" width="1538" height="826" rx="37" fill="url(#enamel)" stroke="url(#brass)" stroke-width="9"/>
+  <rect x="42" y="48" width="1516" height="804" rx="26" fill="none" stroke="#48351d" stroke-width="2"/>
+  <path d="M373 85h334l93 42 93-42h334M373 815h334l93-42 93 42h334"
+    stroke="#785d35" stroke-width="3" fill="none"/>
+  <path d="M375 101h309m232 0h309M375 799h309m232 0h309"
+    stroke="#bd9251" stroke-width="1.5"/>
+  <path d="m741 38 59 35 59-35m-82 0 23 14 23-14m-82 825 59-35 59 35m-82 0 23-14 23 14"
+    stroke="url(#brass)" stroke-width="7" fill="none" stroke-linejoin="round"/>
+  <use href="#speaker"/>
+  <use href="#speaker" transform="translate(1600 0) scale(-1 1)"/>
+</svg>

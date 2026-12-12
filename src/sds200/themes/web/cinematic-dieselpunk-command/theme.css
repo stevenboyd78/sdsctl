@@ -25,5 +25,267 @@
 :root[data-theme="cinematic-dieselpunk-command"] :is(button, .recording-action, select, input, textarea) { border-color: #806a4f; background: linear-gradient(#514434, #2a231c); color: var(--text); }
 :root[data-theme="cinematic-dieselpunk-command"] :is(button, .recording-action):hover:not(:disabled) { color: var(--text); border-color: var(--accent-strong); background: #65502f; }
 :root[data-theme="cinematic-dieselpunk-command"] .status-badge { letter-spacing: 0.1em; text-transform: uppercase; }
+/* The vertical selector bank and offset work area frame the dispatch rack. */
+@media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+  :root[data-theme="cinematic-dieselpunk-command"] {
+    --diesel-board-art: url("../dieselpunk-dispatch-board.webp");
+    --diesel-rail: #82684e;
+    --diesel-enamel: #172322;
+    --diesel-signal: #f6c37a;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"][data-theme-artwork="vector"] {
+    --diesel-board-art: url("../dieselpunk-dispatch-board.svg");
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] body {
+    background: var(--diesel-board-art) center / cover fixed no-repeat #171512;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .site-header {
+    border-color: var(--diesel-rail);
+    background: linear-gradient(#313a35, #18201e) #18201e;
+    box-shadow: inset 0 0 0 2px #312820, var(--shadow);
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .site-header::after {
+    right: 0.6rem;
+    bottom: 0.3rem;
+    height: 0.16rem;
+    opacity: 0.82;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .workspace-shell {
+    margin-inline: min(2.4vw, 3.25rem) min(24.5vw, 30rem);
+    padding: clamp(0.26rem, 0.75vw, 0.85rem);
+    border: 0.24rem double var(--diesel-rail);
+    background:
+      repeating-linear-gradient(0deg, transparent 0 3px, rgb(207 185 145 / 0.04) 3px 4px),
+      linear-gradient(105deg, #39413b, #202b28 72%, #141d1b) #212b29;
+    box-shadow: inset 0 0 0 2px #140f0d, 0 0.85rem 2.1rem #080e0c;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .workspace-tabs {
+    padding: 0.55rem 0.44rem;
+    border: 1px solid #846749;
+    background:
+      radial-gradient(circle at 0.42rem 0.36rem, #baa07b 0 1px, #211810 2px 3px, transparent 4px),
+      radial-gradient(circle at calc(100% - 0.42rem) calc(100% - 0.36rem), #baa07b 0 1px, #211810 2px 3px, transparent 4px),
+      linear-gradient(95deg, #39372e, #201e19) #201e19;
+    box-shadow: inset 0 0 0 2px #1c211d;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .workspace-tabs [role="tab"] {
+    border-color: #897456;
+    color: #f0e2cb;
+    background: linear-gradient(180deg, #4b5146, #252d28) #252d28;
+    box-shadow: inset 0 1px #868675, inset 0 -0.24rem #18211c;
+    letter-spacing: 0.07em;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .workspace-tabs [role="tab"][aria-selected="true"] {
+    border-color: #edbf85;
+    color: #2e2117;
+    background: linear-gradient(180deg, #f4cf94, #ce9963) #dab17b;
+    box-shadow: inset 0 1px #fff0c2, inset 0 -0.24rem #8b5a37;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"]
+    .workspace-tabs [role="tab"]:hover:not([aria-selected="true"]) {
+    color: #fff2dc;
+    background: #526053;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .workspace-deck {
+    background: #0d1411;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] #radio-activity-panel {
+    border: 0.18rem double #9a7b59;
+    background:
+      linear-gradient(170deg, rgb(80 88 70 / 0.34), transparent 70%),
+      var(--diesel-enamel);
+    box-shadow: inset 0 0 0 1px #5a4f3d, inset 0 0 1.4rem #101613;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] #radio-activity-panel .panel-header {
+    position: relative;
+    padding: 0.3rem 0.62rem 0.93rem;
+    border: 1px solid #907456;
+    background: linear-gradient(90deg, #45483a, #2d332b 64%) #2d332b;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] #activity-title {
+    color: #f6dcb2;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] #radio-activity-panel .panel-header::before,
+  :root[data-theme="cinematic-dieselpunk-command"] #radio-activity-panel .panel-header::after {
+    position: absolute;
+    bottom: 0.3rem;
+    left: 0.62rem;
+    height: 0.22rem;
+    content: "";
+    pointer-events: none;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] #radio-activity-panel .panel-header::before {
+    right: 0.62rem;
+    background: repeating-linear-gradient(90deg, #8c7757 0 5px, transparent 5px 8px);
+    opacity: 0.63;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] #radio-activity-panel .panel-header::after {
+    width: calc(var(--theme-signal-normalized, 0) * (100% - 1.24rem));
+    background: repeating-linear-gradient(90deg, var(--diesel-signal) 0 5px, transparent 5px 8px);
+    opacity: 0;
+    transition: width 470ms ease-out, opacity 200ms ease-out;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"]:is([data-theme-effects="subtle"], [data-theme-effects="full"])[data-theme-signal-state="available"]
+    #radio-activity-panel .panel-header::after {
+    opacity: 0.65;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"][data-theme-effects="full"][data-theme-signal-state="available"]
+    #radio-activity-panel .panel-header::after {
+    opacity: 1;
+    filter: drop-shadow(0 0 calc(0.08rem + var(--theme-rssi-normalized, 0) * 0.32rem) #e5a050);
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .radio-summary {
+    padding: 0.18rem 0.34rem;
+    border: 1px solid #94764e;
+    background: #211c16;
+    box-shadow: inset 0 0 0 2px #171610;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .radio-summary > div {
+    border-color: #604e36;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .radio-summary dd {
+    color: var(--diesel-signal);
+    font-family: "IBM Plex Mono", monospace;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .scanner-display-context {
+    padding: 0.4rem;
+    border: 1px solid #887054;
+    background: #121f1c;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .scanner-display-hierarchy {
+    border-color: #847053;
+    background: #293731;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .scanner-display-hierarchy > div:not([data-hold-state="held"]) {
+    border-color: #675c47;
+    background: linear-gradient(115deg, #34433a, #25342e) #293731;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .scanner-display-favorites dd {
+    color: #fae7c6;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .radio-view-controls {
+    padding: 0.27rem 0.36rem;
+    border: 1px solid #8c7153;
+    background: #26302a;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .radio-view-controls button[aria-pressed="true"] {
+    color: #241c13;
+    border-color: #ebbf86;
+    background: #efc58d;
+    box-shadow: inset 0 1px #f9e5bf;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .radio-field-groups {
+    border: 1px solid #857457;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 2.2rem, rgb(146 110 72 / 0.09) 2.2rem calc(2.2rem + 1px)),
+      #202a24;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .radio-field-group h3 {
+    padding: 0.3rem 0.45rem;
+    color: #f0d6ae;
+    border-block-end: 1px solid #957753;
+    background: #332d21;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .radio-field-list > div {
+    align-content: center;
+    min-height: clamp(2.2rem, 7.2vh, 5rem);
+    padding: 0.25rem 0.45rem;
+    border: 1px solid #6d614b;
+    background: #2f3a31;
+  }
+
+  :root[data-theme="cinematic-dieselpunk-command"] .radio-field-list dd {
+    color: #fff0d3;
+    font-family: "IBM Plex Mono", monospace;
+  }
+}
+
+@layer sdsctl-viewport-contract {
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-dieselpunk-command"] .workspace-shell {
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(7rem, 8vw, 10.5rem) !important;
+    }
+
+    :root[data-theme="cinematic-dieselpunk-command"] .workspace-tabs {
+      grid-area: 1 / 2 !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+      grid-auto-rows: minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-dieselpunk-command"] .workspace-tabs [role="tab"] {
+      padding-inline: 0.22rem !important;
+      white-space: normal !important;
+    }
+
+    :root[data-theme="cinematic-dieselpunk-command"] .workspace-deck {
+      grid-area: 1 / 1 !important;
+    }
+
+    :root[data-theme="cinematic-dieselpunk-command"] #radio-activity-panel > .panel-header {
+      grid-row: 1 !important;
+    }
+
+    :root[data-theme="cinematic-dieselpunk-command"] #radio-activity-panel > .radio-summary {
+      grid-row: 2 !important;
+    }
+
+    :root[data-theme="cinematic-dieselpunk-command"] #radio-activity-panel > .scanner-display-context {
+      grid-row: 3 !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-dieselpunk-command"] .scanner-display-favorites > div {
+      grid-template-columns: max-content minmax(0, 1fr);
+      align-items: baseline;
+      column-gap: 0.75rem !important;
+      border-inline-end: 0;
+    }
+
+    :root[data-theme="cinematic-dieselpunk-command"] #radio-activity-panel > .radio-view-controls {
+      grid-row: 4 !important;
+    }
+
+    :root[data-theme="cinematic-dieselpunk-command"] #radio-activity-panel > .radio-field-groups {
+      grid-row: 5 !important;
+    }
+
+    :root[data-theme="cinematic-dieselpunk-command"]
+      #radio-group-hierarchy .radio-field-list {
+      grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+      gap: 0.32rem !important;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) { :root[data-theme="cinematic-dieselpunk-command"] *, :root[data-theme="cinematic-dieselpunk-command"] *::before, :root[data-theme="cinematic-dieselpunk-command"] *::after { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) { :root[data-theme="cinematic-dieselpunk-command"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; } :root[data-theme="cinematic-dieselpunk-command"] :is(.site-header, .workspace-shell, .workspace-tabs, .workspace-deck, [data-workspace-pane], .panel, .radio-view-controls, .radio-field-groups) { background: Canvas; box-shadow: none; } :root[data-theme="cinematic-dieselpunk-command"] .site-header::after { display: none; } }

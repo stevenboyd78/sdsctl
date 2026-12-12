@@ -10,6 +10,8 @@
 @font-face { font-family: "Atkinson Hyperlegible Mono"; src: url("fonts/atkinson-mono-variable.ttf") format("truetype"); font-weight: 200 800; font-display: swap; }
 @font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono-variable.ttf") format("truetype"); font-weight: 100 800; font-display: swap; }
 @font-face { font-family: "Source Code Pro"; src: url("fonts/source-code-pro-variable.ttf") format("truetype"); font-weight: 200 900; font-display: swap; }
+@font-face { font-family: "IM FELL English"; src: url("fonts/im-fell-english-regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Patrick Hand"; src: url("fonts/patrick-hand-regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
 
 :root[data-theme-typography] {
   --type-native: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;

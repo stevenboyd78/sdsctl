@@ -10,7 +10,6 @@
 }
 :root[data-theme="cinematic-national-parks"] body { background: repeating-radial-gradient(ellipse at 70% 30%, rgb(46 104 73 / 0.07) 0 1px, transparent 1px 3.4rem), linear-gradient(135deg, rgb(161 81 46 / 0.09), transparent 34%), #efe1bd; }
 :root[data-theme="cinematic-national-parks"] .site-header { position: relative; border: 2px solid #6e785c; border-left: 0.5rem solid #a1512e; border-radius: 0.4rem; background: linear-gradient(110deg, #faf0d2, #d7c18f 72%); box-shadow: var(--shadow); }
-:root[data-theme="cinematic-national-parks"] .site-header::after { position: absolute; right: 1rem; bottom: 0.5rem; width: min(27rem, 35vw); height: 0.22rem; background: linear-gradient(90deg, #2e6849, #78a067 56%, #a1512e); content: ""; }
 :root[data-theme="cinematic-national-parks"] :is(.brand h1, .panel h2, .panel h3, .workspace-tabs [role="tab"]) { font-family: "Barlow Condensed", sans-serif; letter-spacing: 0.08em; text-transform: uppercase; }
 :root[data-theme="cinematic-national-parks"] .workspace-shell { border: 2px solid #6e785c; background: #eadbb5; box-shadow: var(--shadow); }
 :root[data-theme="cinematic-national-parks"] .workspace-tabs { border-bottom: 2px solid #6e785c; background: #dfcca0; }
@@ -23,7 +22,336 @@
 :root[data-theme="cinematic-national-parks"] .radio-view-controls { border: 2px solid #6e785c; background: #dfcca0; }
 :root[data-theme="cinematic-national-parks"] .radio-field-groups { border-color: #858d6d; background: rgb(46 104 73 / 0.035); }
 :root[data-theme="cinematic-national-parks"] :is(button, .recording-action, select, input, textarea) { border-color: #6e785c; background: linear-gradient(#fff6dc, #dbc795); color: var(--text); }
-:root[data-theme="cinematic-national-parks"] :is(button, .recording-action):hover:not(:disabled):not([aria-selected="true"]) { color: var(--text); border-color: #1b4e34; background: #d1dfb9; }
+:root[data-theme="cinematic-national-parks"] :is(button, .recording-action):hover:not(:disabled):not([aria-selected="true"]):not([aria-pressed="true"]) { color: var(--text); border-color: #1b4e34; background: #d1dfb9; }
+:root[data-theme="cinematic-national-parks"] .radio-view-controls button[aria-pressed="true"] { border-color: #1b4e34; color: #fff; background: #2e6849; }
 :root[data-theme="cinematic-national-parks"] .status-badge { border-radius: 999px; letter-spacing: 0.07em; text-transform: uppercase; }
 @media (prefers-reduced-motion: reduce) { :root[data-theme="cinematic-national-parks"] *, :root[data-theme="cinematic-national-parks"] *::before, :root[data-theme="cinematic-national-parks"] *::after { animation: none !important; transition: none !important; } }
-@media (forced-colors: active) { :root[data-theme="cinematic-national-parks"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; } :root[data-theme="cinematic-national-parks"] :is(.site-header, .workspace-shell, .workspace-tabs, .workspace-deck, [data-workspace-pane], .panel, .radio-view-controls, .radio-field-groups) { background: Canvas; box-shadow: none; } :root[data-theme="cinematic-national-parks"] .site-header::after { display: none; } }
+@media (forced-colors: active) { :root[data-theme="cinematic-national-parks"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; } :root[data-theme="cinematic-national-parks"] :is(.site-header, .workspace-shell, .workspace-tabs, .workspace-deck, [data-workspace-pane], .panel, .radio-view-controls, .radio-field-groups) { background: Canvas; box-shadow: none; } }
+
+/* A trailhead notice board holds the scanner log above its navigation signs. */
+@media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+  :root[data-theme="cinematic-national-parks"] {
+    --ranger-station: url("../national-parks-ranger-station.webp");
+    --ranger-parchment: #faf0d7;
+    --ranger-ivory: #fff6df;
+    --ranger-ink: #26382b;
+    --ranger-pine: #345844;
+    --ranger-edge: #988663;
+    --ranger-rust: #9c4d36;
+    --ranger-log-paper:
+      repeating-linear-gradient(0deg, transparent 0 1.6rem, rgb(124 115 79 / 0.13) 1.6rem calc(1.6rem + 1px)),
+      #f1e6c7;
+  }
+
+  :root[data-theme="cinematic-national-parks"][data-theme-artwork="vector"] {
+    --ranger-station: url("../national-parks-ranger-station.svg");
+  }
+
+  :root[data-theme="cinematic-national-parks"] body {
+    background: var(--ranger-station) center / cover fixed no-repeat #667662;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .site-header {
+    border: 1px solid #877658;
+    border-inline-start: 0.39rem solid var(--ranger-rust);
+    border-radius: 0.26rem;
+    background: linear-gradient(105deg, #f6e9c9, #e9d9b2 70%, #dfc89e) #ece0bc;
+    box-shadow: inset 0 0 0 0.19rem #f6ecd1, 0 0.46rem 1.15rem rgb(44 43 28 / 0.42);
+  }
+
+  :root[data-theme="cinematic-national-parks"] .brand h1 {
+    color: var(--ranger-ink);
+    letter-spacing: 0.08em;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .workspace-shell {
+    margin-inline: clamp(4.4rem, 13vw, 19.5rem);
+    padding: clamp(0.27rem, 0.66vmin, 0.66rem);
+    border: 1px solid #9a8764;
+    border-radius: 0.38rem;
+    background:
+      repeating-linear-gradient(177deg, transparent 0 7px, rgb(100 73 42 / 0.18) 7px 8px, transparent 8px 19px),
+      linear-gradient(105deg, #ac895b, #d1b584 42%, #ac885a) #c2a476;
+    box-shadow: inset 0 0 0 0.2rem #dbc399, 0 0.76rem 1.72rem rgb(33 39 25 / 0.50);
+  }
+
+  :root[data-theme="cinematic-national-parks"] .workspace-deck {
+    border: 1px solid #8b7759;
+    border-radius: 0.27rem;
+    background: #ebdfbf;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .workspace-tabs {
+    padding: clamp(0.24rem, 0.62vmin, 0.62rem);
+    border: 1px solid #796749;
+    border-radius: 0.21rem;
+    background: #ded0ad;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .workspace-tabs [role="tab"] {
+    border-color: #907654;
+    border-inline-start: 0.2rem solid #8a5b43;
+    border-radius: 0.13rem 0.46rem 0.46rem 0.13rem;
+    color: #44341f;
+    background:
+      linear-gradient(137deg, transparent 57%, rgb(157 126 87 / 0.18) 58% 62%, transparent 63%) right center / 0.7rem 100% no-repeat,
+      #f3e7c7;
+    box-shadow: inset 0 0 0 0.14rem #f7efd7;
+    letter-spacing: 0.045em;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .workspace-tabs [role="tab"][aria-selected="true"] {
+    border-color: #46664b;
+    border-inline-start-color: #d0a66a;
+    color: #fff8e3;
+    background: var(--ranger-pine);
+    box-shadow: inset 0 0 0 0.14rem #66836b;
+  }
+
+  :root[data-theme="cinematic-national-parks"] :is(#pane-scanner, #radio-activity-panel) {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-theme="cinematic-national-parks"] #radio-activity-panel > .panel-header {
+    align-items: center;
+    padding: 0.23rem clamp(0.5rem, 1vw, 0.97rem);
+    border: 1px solid #8b7456;
+    border-inline-start: 0.26rem solid var(--ranger-rust);
+    border-radius: 0.11rem;
+    background: var(--ranger-parchment);
+  }
+
+  :root[data-theme="cinematic-national-parks"] #radio-activity-panel .panel-kicker {
+    color: #6a4732;
+  }
+
+  :root[data-theme="cinematic-national-parks"] #activity-title {
+    color: var(--ranger-ink);
+  }
+
+  :root[data-theme="cinematic-national-parks"] .scanner-display-context {
+    position: relative;
+    padding: clamp(0.35rem, 0.81vmin, 0.83rem);
+    border: 1px solid #7f7654;
+    border-radius: 0.21rem;
+    background: var(--ranger-log-paper);
+    box-shadow: inset 0 0 0 0.19rem rgb(100 83 55 / 0.24);
+  }
+
+  :root[data-theme="cinematic-national-parks"][data-theme-artwork="vector"] .scanner-display-context {
+    background:
+      linear-gradient(180deg, rgb(241 225 185 / 0.94), rgb(241 225 185 / 0.80) 38%, transparent 67%),
+      var(--ranger-station) center bottom / cover no-repeat #e7d5a8;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .scanner-display-favorites {
+    border: 1px solid #3a5743;
+    border-inline-start: 0.28rem solid #dfbc7c;
+    border-radius: 0.11rem 0.45rem 0.45rem 0.11rem;
+    background: var(--ranger-pine);
+    box-shadow: 0 0.22rem 0.38rem rgb(48 50 29 / 0.31), inset 0 0 0 0.13rem #60745a;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .scanner-display-favorites > div {
+    padding: clamp(0.32rem, 0.72vmin, 0.67rem) clamp(0.47rem, 0.89vw, 0.96rem);
+    border: 0;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .scanner-display-favorites :is(dt, dd) {
+    color: #fff3d4;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .scanner-display-hierarchy:not(.scanner-display-favorites) {
+    align-content: start;
+    gap: clamp(0.28rem, 0.77vmin, 0.73rem);
+    border: 0;
+    background: transparent;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .scanner-display-context [data-hold-scope] {
+    align-items: baseline;
+    padding: clamp(0.28rem, 0.6vmin, 0.62rem) clamp(0.45rem, 0.91vw, 0.92rem);
+    border: 1px solid #8c7e5a;
+    border-inline-start: 0.26rem solid #668267;
+    border-radius: 0.12rem 0.43rem 0.43rem 0.12rem;
+    color: var(--ranger-ink);
+    background: var(--ranger-ivory);
+    box-shadow: 0 0.16rem 0.35rem rgb(57 52 34 / 0.29);
+  }
+
+  :root[data-theme="cinematic-national-parks"] .scanner-display-context [data-hold-state="held"] {
+    border-inline-start-color: #875b0b;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .scanner-display-context [data-hold-scope] dt {
+    color: #51583f;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .radio-summary {
+    padding: clamp(0.21rem, 0.56vmin, 0.54rem);
+    border: 1px solid #718167;
+    border-radius: 0.26rem;
+    background: #d9e0c3;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .radio-summary > div {
+    padding-inline: clamp(0.26rem, 0.56vmin, 0.53rem);
+    border: 1px solid #859473;
+    border-radius: 0.15rem;
+    background: #f0edd7;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .radio-summary dt {
+    color: #4d5f4b;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .radio-view-controls {
+    padding: clamp(0.26rem, 0.59vmin, 0.58rem);
+    border: 1px solid #a48d68;
+    border-inline-start: 0.23rem solid var(--ranger-rust);
+    border-radius: 0.22rem;
+    background: #e8dab3;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .radio-view-controls button {
+    border-color: #a38e68;
+    background: #f6eccf;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .radio-view-controls button[aria-pressed="true"] {
+    border-color: #345844;
+    color: #fff7df;
+    background: var(--ranger-pine);
+  }
+
+  :root[data-theme="cinematic-national-parks"] .radio-scan-fallback select {
+    min-width: 0;
+    width: 100%;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .radio-field-groups {
+    padding: clamp(0.26rem, 0.66vmin, 0.66rem);
+    border: 1px solid #998763;
+    border-radius: 0.23rem;
+    background: var(--ranger-log-paper);
+  }
+
+  :root[data-theme="cinematic-national-parks"] .radio-field-group:not([hidden]) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    border: 0;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .radio-field-group h3 {
+    padding: 0.18rem 0.4rem;
+    border-block-end: 2px double var(--ranger-edge);
+    color: #3c4d36;
+  }
+
+  :root[data-theme="cinematic-national-parks"] .radio-field-list > div {
+    align-content: center;
+    padding: clamp(0.15rem, 0.45vmin, 0.44rem) clamp(0.25rem, 0.63vmin, 0.6rem);
+    border-color: #c4b58f;
+    background: #f8eed2;
+  }
+}
+
+@layer sdsctl-viewport-contract {
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-national-parks"] .workspace-shell {
+      grid-template-rows: minmax(0, 1fr) auto !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] .workspace-deck {
+      grid-row: 1 !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] .workspace-tabs {
+      grid-row: 2 !important;
+      grid-template-columns: none !important;
+      grid-auto-columns: minmax(0, 1fr) !important;
+      grid-auto-flow: column !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] #radio-activity-panel {
+      grid-template-columns: minmax(0, 1.27fr) minmax(0, 1fr) !important;
+      grid-template-rows: auto auto auto minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] #radio-activity-panel > .panel-header {
+      grid-column: 1 / -1 !important;
+      grid-row: 1 !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] #radio-activity-panel > .scanner-display-context {
+      grid-column: 1 !important;
+      grid-row: 2 / 5 !important;
+      grid-template-rows: auto minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] .scanner-display-hierarchy:not(.scanner-display-favorites) {
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] .scanner-display-context [data-hold-scope] {
+      grid-template-columns: minmax(4.45rem, 0.28fr) minmax(0, 1fr) !important;
+      gap: clamp(0.3rem, 0.68vmin, 0.66rem) !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] .scanner-display-context [data-hold-scope] dd {
+      font-size: clamp(0.99rem, 2.26vmin, 1.75rem) !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] #radio-activity-panel > .radio-summary {
+      grid-column: 2 !important;
+      grid-row: 2 !important;
+      gap: clamp(0.13rem, 0.44vmin, 0.43rem) !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] #radio-activity-panel > .radio-view-controls {
+      display: grid !important;
+      grid-column: 2 !important;
+      grid-row: 3 !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] .radio-view-controls [role="group"] {
+      grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] .radio-view-controls button {
+      grid-column: span 2 !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] .radio-view-controls button:nth-last-child(-n+2) {
+      grid-column: span 3 !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] .radio-scan-fallback {
+      display: grid !important;
+      align-items: center !important;
+      grid-template-columns: minmax(0, 1fr) minmax(5rem, 0.64fr) !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] #radio-activity-panel > .radio-field-groups {
+      grid-column: 2 !important;
+      grid-row: 4 !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] #radio-activity-panel[data-active-radio-group="none"] > .radio-field-groups {
+      display: none !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] #radio-activity-panel .radio-field-list dd {
+      font-size: clamp(0.72rem, 1.46vmin, 1.1rem) !important;
+    }
+
+    :root[data-theme="cinematic-national-parks"] .radio-field-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      grid-auto-rows: minmax(min-content, 1fr) !important;
+      gap: clamp(0.16rem, 0.47vmin, 0.47rem) !important;
+    }
+  }
+}

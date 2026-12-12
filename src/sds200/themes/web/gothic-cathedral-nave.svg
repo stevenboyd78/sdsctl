@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="stone" x2="0" y2="1">
+      <stop stop-color="#292535"/><stop offset=".47" stop-color="#141723"/><stop offset="1" stop-color="#080a11"/>
+    </linearGradient>
+    <linearGradient id="column">
+      <stop stop-color="#16141d"/><stop offset=".39" stop-color="#444052"/>
+      <stop offset=".53" stop-color="#2d2939"/><stop offset="1" stop-color="#0c0e16"/>
+    </linearGradient>
+    <linearGradient id="blue">
+      <stop stop-color="#232678"/><stop offset=".6" stop-color="#3765c7"/><stop offset="1" stop-color="#162144"/>
+    </linearGradient>
+    <linearGradient id="purple">
+      <stop stop-color="#302056"/><stop offset=".66" stop-color="#8656ba"/><stop offset="1" stop-color="#30256d"/>
+    </linearGradient>
+    <linearGradient id="amber">
+      <stop stop-color="#552d4a"/><stop offset=".62" stop-color="#c48c5c"/><stop offset="1" stop-color="#8b4e57"/>
+    </linearGradient>
+    <radialGradient id="blue-wash">
+      <stop stop-color="#4889f3" stop-opacity=".54"/><stop offset="1" stop-color="#4268ec" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="purple-wash">
+      <stop stop-color="#a761f7" stop-opacity=".48"/><stop offset="1" stop-color="#a761f7" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="amber-wash">
+      <stop stop-color="#e9a555" stop-opacity=".46"/><stop offset="1" stop-color="#e9a555" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="stone-courses" width="80" height="48" patternUnits="userSpaceOnUse">
+      <path d="M0 0h80M0 24h80M40 0v24m40 0v24" fill="none" stroke="#9287a2" stroke-opacity=".19"/>
+    </pattern>
+    <path id="ogive" d="M0 580V137C0 84 27 28 65 0c39 28 65 84 65 137v443Z"/>
+    <clipPath id="window-clip"><use href="#ogive"/></clipPath>
+    <pattern id="tracery-grid" width="44" height="46" patternUnits="userSpaceOnUse">
+      <path d="M0 23 22 0l22 23-22 23Z" fill="none" stroke="#171421" stroke-width="2"/>
+      <path d="m22 11 11 12-11 12-11-12Z" fill="#ede8f6" fill-opacity=".25"/>
+    </pattern>
+    <g id="window-lead" fill="none" stroke="#191521" stroke-width="5">
+      <use href="#ogive" stroke="#514158" stroke-width="13"/>
+      <path d="M14 570V144q0-46 51-119 51 72 51 119v426zM65 144v433M14 300h102m-102 142h102"/>
+      <path d="M65 144C18 137 25 91 49 96c-13-25 16-42 16-42s29 17 16 42c24-5 31 41-16 48Z" fill="#191521"/>
+      <path d="M65 129c-27-6-24-25-7-19-8-14 7-34 7-34s15 20 7 34c17-6 20 13-7 19Z" fill="#faf1fc" fill-opacity=".49" stroke="none"/>
+    </g>
+    <g id="pier">
+      <path d="M0 0h42v817H0z" fill="url(#column)"/>
+      <path d="M3 0h36v817H3z" fill="url(#stone-courses)"/>
+      <path d="M-9 806h62v21H-9zm-5 26h72v312h-72zM-5 438h54v12H-5zm-4-15h62v10H-9z" fill="url(#column)" stroke="#13121d" stroke-width="3"/>
+      <path d="M12 0v805m8-353v353M3 822h47" fill="none" stroke="#584b63" stroke-opacity=".62" stroke-width="2"/>
+    </g>
+  </defs>
+  <path d="M0 0h1600v900H0z" fill="url(#stone)"/>
+  <path d="M0 0h308l230 753H0zm1600 0h-308l-230 753h538z" fill="url(#stone-courses)" opacity=".46"/>
+  <g fill="none" stroke="#555061" stroke-opacity=".53">
+    <path d="M257 830V560C257 360 397 136 800 1c403 135 543 359 543 559v270" stroke-width="27"/>
+    <path d="M282 798V562C282 381 413 159 800 26c387 133 518 355 518 536v236" stroke-width="8"/>
+    <path d="M391 791V583c0-169 112-353 409-474 297 121 409 305 409 474v208" stroke-width="18"/>
+    <path d="M510 795V613c0-118 81-272 290-383 209 111 290 265 290 383v182" stroke-width="11"/>
+    <path d="M610 804V634c0-89 48-192 190-289 142 97 190 200 190 289v170" stroke-width="8"/>
+  </g>
+  <g transform="translate(35 77)">
+    <use href="#ogive" fill="url(#purple)"/>
+    <path d="M58 0h73v580H58z" fill="url(#blue)" clip-path="url(#window-clip)"/>
+    <use href="#ogive" fill="url(#tracery-grid)"/><use href="#window-lead"/>
+  </g>
+  <g transform="translate(1435 77)">
+    <use href="#ogive" fill="url(#blue)"/>
+    <path d="M58 0h73v580H58z" fill="url(#amber)" clip-path="url(#window-clip)"/>
+    <use href="#ogive" fill="url(#tracery-grid)"/><use href="#window-lead"/>
+  </g>
+  <g opacity=".53">
+    <g transform="translate(220 174) scale(.74 .91)"><use href="#ogive" fill="url(#blue)"/><use href="#ogive" fill="url(#tracery-grid)"/><use href="#window-lead"/></g>
+    <g transform="translate(1284 174) scale(.74 .91)"><use href="#ogive" fill="url(#purple)"/><use href="#ogive" fill="url(#tracery-grid)"/><use href="#window-lead"/></g>
+  </g>
+  <path d="M0 678 574 778h452l574-100v222H0z" fill="url(#stone)"/>
+  <g fill="none" stroke="#494258" stroke-width="2" opacity=".53">
+    <path d="M0 880h1600M0 822h1600M0 782h1600M0 753h1600M72 900l581-147M375 900l339-147m-54 147 112-147m168 147L828 753m397 147L886 753m642 147L947 753"/>
+  </g>
+  <use href="#pier" x="-15"/><use href="#pier" x="172"/><use href="#pier" x="326" opacity=".61"/>
+  <use href="#pier" x="1573"/><use href="#pier" x="1386"/><use href="#pier" x="1232" opacity=".61"/>
+  <ellipse cx="127" cy="785" rx="187" ry="111" fill="url(#purple-wash)"/>
+  <ellipse cx="287" cy="832" rx="192" ry="50" fill="url(#blue-wash)"/>
+  <ellipse cx="1413" cy="778" rx="175" ry="77" fill="url(#blue-wash)"/>
+  <ellipse cx="1517" cy="845" rx="178" ry="55" fill="url(#amber-wash)"/>
+</svg>

@@ -16,8 +16,25 @@
     "cinematic-galactic-operations": "Galactic Operations",
     "cinematic-mission-control": "Mission Control",
     "cinematic-cyberpunk-night": "Cyberpunk Night",
+    "cinematic-synthwave": "Synthwave Outrun",
+    "cinematic-noir-detective": "Noir Detective",
+    "cinematic-art-deco-radio": "Art Deco Radio",
+    "cinematic-cold-war-radar": "Cold War Radar",
+    "cinematic-comic-book": "Comic Book",
+    "cinematic-desert-empire": "Desert Empire",
+    "cinematic-dieselpunk-command": "Dieselpunk Command",
+    "cinematic-fantasy-cartographer": "Fantasy Cartographer",
+    "cinematic-gothic-cathedral": "Gothic Cathedral",
+    "cinematic-steampunk-telegraph": "Steampunk Telegraph",
+    "cinematic-retro-arcade": "Retro Arcade",
+    "cinematic-y2k-media": "Y2K Media Center",
+    "cinematic-mecha-operations": "Mecha Operations",
+    "cinematic-motorsport-pit-wall": "Motorsport Pit Wall",
+    "cinematic-national-parks": "National Parks Ranger",
+    "cinematic-solarpunk": "Solarpunk Communications",
   });
-  const requested = new URLSearchParams(globalThis.location.search).get("theme");
+  const previewParameters = new URLSearchParams(globalThis.location.search);
+  const requested = previewParameters.get("theme");
   const theme = Object.hasOwn(themes, requested)
     ? requested
     : "cinematic-carrier-air-wing";
@@ -33,6 +50,19 @@
   document.documentElement.dataset.themeRssiState = "available";
   document.documentElement.style.setProperty("--theme-signal-normalized", "1");
   document.documentElement.style.setProperty("--theme-rssi-normalized", "0.6625");
+
+  // Apply a saved Vector choice before the skin can request its default Photo.
+  try {
+    if (window.localStorage.getItem(`sdsctl.web.theme-artwork.${theme}`) === "vector") {
+      document.documentElement.dataset.themeArtwork = "vector";
+    }
+  } catch {
+    // A private file preview can use the default when storage is blocked.
+  }
+
+  const artworkScript = document.createElement("script");
+  artworkScript.src = "theme-artwork.js";
+  document.head.append(artworkScript);
 
   for (const href of [
     "dashboard.css",
@@ -78,6 +108,13 @@
     "radio-channel-number": "101",
     "radio-channel-kind": "TGID",
     "radio-channel-hold": "On",
+  });
+  const longScannerNames = Object.freeze({
+    "radio-favorites-list": "Demo Regional Public Safety and Incident Response Favorites List",
+    "radio-system": "Demo Metropolitan Regional Interoperable Communications Networks",
+    "radio-department": "Central District Fire Rescue and Emergency Management Operations",
+    "radio-channel": "Primary Fire Dispatch and Regional Incident Coordination Channel",
+    "radio-site": "Northern Mountain Region Simulcast and Interoperability P25 Site",
   });
 
   function initializeStaticPreviewMenu() {
@@ -131,6 +168,7 @@
       document.getElementById("system-palette-picker"),
       document.getElementById("lcars-v2-appearance-pickers"),
       document.getElementById("theme-typography-pickers"),
+      document.getElementById("theme-artwork-picker"),
       document.getElementById("theme-effects-controls"),
       document.getElementById("matrix-rain-controls"),
     ]) {
@@ -153,11 +191,11 @@
       if (dialog.open) dialog.close();
       if (trigger.getClientRects().length > 0) trigger.focus();
     };
-    const open = () => {
+    const open = (control) => {
       if (dialog.open) return;
       dialog.showModal();
       trigger.setAttribute("aria-expanded", "true");
-      (focusableControls()[0] ?? dialog).focus();
+      (control ?? focusableControls()[0] ?? dialog).focus();
     };
     trigger.addEventListener("click", () => dialog.open ? close() : open());
     closeButton.addEventListener("click", close);
@@ -186,6 +224,45 @@
         first.focus();
       }
     });
+
+    const picker = document.getElementById("theme-select");
+    const sortedThemes = Object.entries(themes)
+      .sort(([, left], [, right]) => left.localeCompare(right, "en"));
+    picker.replaceChildren(
+      ...sortedThemes.map(([value, label]) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        option.selected = value === theme;
+        return option;
+      }),
+    );
+    const visibleValue = document.getElementById("theme-select-value");
+    const updateVisibleValue = () => {
+      if (visibleValue !== null) visibleValue.textContent = picker.selectedOptions[0]?.label ?? "";
+    };
+    updateVisibleValue();
+    const themePickerFocusPrefix = "#static-preview-theme-picker:";
+    picker.addEventListener("change", () => {
+      updateVisibleValue();
+      const target = new URL(globalThis.location.href);
+      target.searchParams.set("theme", picker.value);
+      if (dialog.open) target.hash = `${themePickerFocusPrefix}${target.hash.slice(1)}`;
+      globalThis.location.assign(target.href);
+    });
+    const currentUrl = new URL(globalThis.location.href);
+    if (currentUrl.hash.startsWith(themePickerFocusPrefix)) {
+      // Restore the original fragment before reopening so a reload starts closed.
+      currentUrl.hash = currentUrl.hash.slice(themePickerFocusPrefix.length);
+      globalThis.history.replaceState(globalThis.history.state, "", currentUrl.href);
+      globalThis.addEventListener("load", () => {
+        picker.setAttribute("data-preview-focus", "");
+        picker.addEventListener("blur", () => {
+          picker.removeAttribute("data-preview-focus");
+        }, { once: true });
+        open(picker);
+      }, { once: true });
+    }
   }
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -202,7 +279,10 @@
     const activityTitle = document.getElementById("activity-title");
     activityTitle.textContent = "Sample scanner activity";
 
-    for (const [identifier, value] of Object.entries(sample)) {
+    const previewSample = previewParameters.get("names") === "long"
+      ? { ...sample, ...longScannerNames }
+      : sample;
+    for (const [identifier, value] of Object.entries(previewSample)) {
       const node = document.getElementById(identifier);
       if (node !== null) node.textContent = value;
     }
@@ -214,21 +294,6 @@
     updated.removeAttribute("datetime");
     updated.textContent = "Static sample — not live";
 
-    const picker = document.getElementById("theme-select");
-    picker.replaceChildren(
-      ...Object.entries(themes).map(([value, label]) => {
-        const option = document.createElement("option");
-        option.value = value;
-        option.textContent = label;
-        option.selected = value === theme;
-        return option;
-      }),
-    );
-    picker.addEventListener("change", () => {
-      const target = new URL(globalThis.location.href);
-      target.searchParams.set("theme", picker.value);
-      globalThis.location.assign(target.href);
-    });
     const effects = document.getElementById("theme-effects-select");
     effects.value = "full";
     effects.addEventListener("change", () => {

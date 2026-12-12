@@ -25,5 +25,291 @@
 :root[data-theme="cinematic-steampunk-telegraph"] :is(button, .recording-action, select, input, textarea) { border-color: #a77a46; border-radius: 0.4rem; background: linear-gradient(#704928, #3b2618); color: var(--text); }
 :root[data-theme="cinematic-steampunk-telegraph"] :is(button, .recording-action):hover:not(:disabled) { color: var(--text); border-color: var(--accent-strong); background: #805b32; }
 :root[data-theme="cinematic-steampunk-telegraph"] .status-badge { border-radius: 999px; font-family: Georgia, "Times New Roman", serif; }
+/* The central paper transcript leaves both desk instruments in view. */
+@media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+  :root[data-theme="cinematic-steampunk-telegraph"] {
+    --telegraph-art: url("../steampunk-telegraph-desk.webp");
+    --telegraph-gutter: min(14.4vw, 17.5rem);
+    --telegraph-brass: #b28a50;
+    --telegraph-ink: #3b271d;
+    --telegraph-paper: #e9d0a5;
+    --telegraph-paper-rule: #a98960;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"][data-theme-artwork="vector"] {
+    --telegraph-art: url("../steampunk-telegraph-desk.svg");
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] body {
+    background: var(--telegraph-art) center / cover fixed no-repeat #301c17;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .site-header {
+    border: 0.2rem double #ae874f;
+    border-radius: 0.32rem;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 3px, rgb(221 168 99 / 0.05) 3px 4px),
+      linear-gradient(135deg, #553525, #321d15 78%) #341f15;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .site-header::after {
+    right: 0.7rem;
+    bottom: 0.3rem;
+    height: 0.12rem;
+    opacity: 0.65;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .workspace-shell {
+    margin-inline: var(--telegraph-gutter);
+    padding: clamp(0.26rem, 0.6vw, 0.7rem);
+    border: 0.25rem double #b48a50;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 5px, rgb(242 167 95 / 0.05) 5px 6px),
+      linear-gradient(155deg, #563722, #382317 70%) #382317;
+    box-shadow: inset 0 0 0 2px #27150e, 0 0.75rem 2rem #160d0a;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .workspace-tabs {
+    padding: 0.33rem;
+    border: 0.16rem double #9a7247;
+    background: #301d16;
+    box-shadow: inset 0 1px 3px #190e0b;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .workspace-tabs [role="tab"] {
+    border: 1px solid #ba965f;
+    border-radius: 0.38rem;
+    background: linear-gradient(#734e34, #4a3023) #523828;
+    box-shadow: inset 0 1px #b58a61, inset 0 -0.15rem #2f1d13;
+    font-family: Georgia, "Times New Roman", serif;
+    color: #f7e1bd;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .workspace-tabs [role="tab"][aria-selected="true"] {
+    border-color: #e8c887;
+    background: linear-gradient(#f1d598, #c99b61) #e7c88d;
+    color: #322017;
+    box-shadow: inset 0 1px #ffe9bd, inset 0 -0.15rem #a4703f;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"]
+    .workspace-tabs [role="tab"]:hover:not([aria-selected="true"]) {
+    color: #fff4db;
+    background: #805a40;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .workspace-deck {
+    background: #21140f;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] #radio-activity-panel {
+    border: 0.2rem double var(--telegraph-brass);
+    background: linear-gradient(145deg, #392417, #24160f 78%) #2d1c13;
+    box-shadow: inset 0 0 0 1px #704b2e, inset 0 0 1.4rem #1d120d;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] #radio-activity-panel .panel-header {
+    position: relative;
+    padding: 0.27rem 0.7rem 1rem;
+    border: 1px solid #b08a54;
+    background: linear-gradient(90deg, #5c402a, #39291d 78%) #39291d;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] #activity-title {
+    color: #f9ddac;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] #radio-activity-panel .panel-header::before,
+  :root[data-theme="cinematic-steampunk-telegraph"] #radio-activity-panel .panel-header::after {
+    position: absolute;
+    content: "";
+    pointer-events: none;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] #radio-activity-panel .panel-header::before {
+    inset: auto 0.7rem 0.3rem;
+    height: 0.33rem;
+    border-block-end: 1px solid #d7b685;
+    background: repeating-linear-gradient(90deg, #debc8b 0 1px, transparent 1px 5%);
+    opacity: 0.68;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] #radio-activity-panel .panel-header::after {
+    inset-inline-start: calc(0.7rem + var(--theme-signal-normalized, 0) * (100% - 1.4rem));
+    bottom: 0.27rem;
+    width: 0.43rem;
+    height: 0.43rem;
+    border: 1px solid #ffe7ad;
+    border-radius: 1px;
+    background: #d6a65e;
+    box-shadow: 1px 1px 0.22rem #24170f;
+    transform: translateX(-50%) rotate(45deg);
+    opacity: 0;
+    transition: inset-inline-start 420ms ease-out, opacity 200ms ease-out;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"]:is([data-theme-effects="subtle"], [data-theme-effects="full"])[data-theme-signal-state="available"]
+    #radio-activity-panel .panel-header::after {
+    opacity: 0.85;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"][data-theme-effects="full"][data-theme-signal-state="available"]
+    #radio-activity-panel .panel-header::after {
+    opacity: 1;
+    box-shadow: 0 0 calc(0.16rem + var(--theme-rssi-normalized, 0) * 0.3rem) #e6b769;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .radio-view-controls {
+    padding: 0.22rem 0.33rem;
+    border: 1px solid #ad854e;
+    background: #3e281d;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .radio-view-controls button[aria-pressed="true"] {
+    color: #332218;
+    border-color: #eac386;
+    background: #e8c58f;
+    box-shadow: inset 0 1px #ffdfac;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .scanner-display-context {
+    padding: 0.37rem;
+    border: 1px solid #96724a;
+    background: #40291d;
+    box-shadow: inset 0 0 0 2px #2b1913;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .scanner-display-hierarchy {
+    border-color: var(--telegraph-paper-rule);
+    background: var(--telegraph-paper);
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .scanner-display-hierarchy > div:not([data-hold-state="held"]) {
+    border-color: var(--telegraph-paper-rule);
+    background: linear-gradient(105deg, #eddbb8, #dfc59a) var(--telegraph-paper);
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"]
+    .scanner-display-hierarchy > div:not([data-hold-state="held"]) :is(dt, dd) {
+    color: var(--telegraph-ink);
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .scanner-display-favorites dd,
+  :root[data-theme="cinematic-steampunk-telegraph"] .scanner-display-hierarchy dd {
+    font-family: "IBM Plex Mono", monospace;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .radio-summary {
+    padding: 0.32rem 0.4rem;
+    border: 0.17rem double #c09558;
+    background: linear-gradient(110deg, #4f3525, #331f18) #442b20;
+    box-shadow: inset 0 0 0 1px #2c1b15;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .radio-summary > div {
+    border: 1px solid #8f6b48;
+    border-radius: 0.2rem;
+    background: #3c291e;
+    box-shadow: inset 0 0 0 1px #2e1d17;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .radio-summary dd {
+    color: #f5dca5;
+    font-family: "IBM Plex Mono", monospace;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .radio-field-groups {
+    border: 1px solid #b69562;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 1.6rem, rgb(116 77 42 / 0.13) 1.6rem calc(1.6rem + 1px)),
+      linear-gradient(110deg, #efdbb7, #dec293) var(--telegraph-paper);
+    box-shadow: inset 0 0 0 1px #d4b483;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .radio-field-group h3 {
+    padding: 0.3rem 0.43rem;
+    color: #f8e7c7;
+    border-block-end: 1px solid #b1926a;
+    background: #63452e;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .radio-field-list > div {
+    padding: 0.35rem 0.44rem;
+    border-bottom: 1px solid #bc9c73;
+    color: var(--telegraph-ink);
+    background: #f0dcb5;
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .radio-field-list :is(dt, dd) {
+    color: var(--telegraph-ink);
+  }
+
+  :root[data-theme="cinematic-steampunk-telegraph"] .radio-field-list dd {
+    font-family: "IBM Plex Mono", monospace;
+  }
+}
+
+@layer sdsctl-viewport-contract {
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-steampunk-telegraph"] .workspace-tabs {
+      grid-template-columns: none !important;
+      grid-auto-columns: minmax(0, 1fr) !important;
+      grid-auto-flow: column !important;
+    }
+
+    :root[data-theme="cinematic-steampunk-telegraph"] #radio-activity-panel {
+      grid-template-columns: minmax(0, 1fr) minmax(11rem, 0.39fr) !important;
+      grid-template-rows: auto auto auto minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-steampunk-telegraph"] #radio-activity-panel
+      > :is(.panel-header, .radio-view-controls, .scanner-display-context) {
+      grid-column: 1 / -1 !important;
+    }
+
+    :root[data-theme="cinematic-steampunk-telegraph"] #radio-activity-panel > .radio-field-groups {
+      grid-column: 1 !important;
+      grid-row: 4 !important;
+    }
+
+    :root[data-theme="cinematic-steampunk-telegraph"] #radio-activity-panel > .radio-summary {
+      grid-column: 2 !important;
+      grid-row: 4 !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+      align-content: space-evenly !important;
+    }
+
+    :root[data-theme="cinematic-steampunk-telegraph"] #radio-activity-panel[data-active-radio-group="none"]
+      > .radio-summary {
+      grid-column: 1 / -1 !important;
+      grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    }
+
+    :root[data-theme="cinematic-steampunk-telegraph"] .radio-summary > div {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+      min-height: 2.25rem !important;
+      align-items: center !important;
+    }
+
+    :root[data-theme="cinematic-steampunk-telegraph"] .scanner-display-hierarchy:not(.scanner-display-favorites) {
+      grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    }
+
+    :root[data-theme="cinematic-steampunk-telegraph"] .scanner-display-hierarchy:not(.scanner-display-favorites) > div {
+      border-bottom: 0 !important;
+      border-right: 1px solid var(--telegraph-paper-rule) !important;
+    }
+
+    :root[data-theme="cinematic-steampunk-telegraph"] .scanner-display-hierarchy:not(.scanner-display-favorites) > div:last-child {
+      border-right: 0 !important;
+    }
+
+    :root[data-theme="cinematic-steampunk-telegraph"] .radio-field-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      gap: 0.23rem 0.4rem !important;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) { :root[data-theme="cinematic-steampunk-telegraph"] *, :root[data-theme="cinematic-steampunk-telegraph"] *::before, :root[data-theme="cinematic-steampunk-telegraph"] *::after { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) { :root[data-theme="cinematic-steampunk-telegraph"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; } :root[data-theme="cinematic-steampunk-telegraph"] :is(.site-header, .workspace-shell, .workspace-tabs, .workspace-deck, [data-workspace-pane], .panel, .radio-view-controls, .radio-field-groups) { background: Canvas; box-shadow: none; } :root[data-theme="cinematic-steampunk-telegraph"] .site-header::after { display: none; } }

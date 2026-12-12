@@ -70,7 +70,7 @@ _DISPLAY_READ_PATHS = frozenset({
     "/assets/fonts/antonio-variable.ttf", "/assets/fonts/antonio-OFL.txt",
     "/api/v1/events", "/api/v1/waterfall", WEB_DASHBOARD_SESSION_PATH,
     "/assets/dashboard.css", "/assets/dashboard-viewport.css",
-    "/assets/system-palettes.css", "/assets/theme-bootstrap.js",
+    "/assets/system-palettes.css", "/assets/theme-bootstrap.js", "/assets/theme-artwork.js",
     "/assets/dashboard.js", "/assets/favicon.svg",
 })
 _DISPLAY_AUDIO_READ_PATHS = frozenset({

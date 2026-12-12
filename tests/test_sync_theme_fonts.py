@@ -46,7 +46,7 @@ def _snapshot(root: Path) -> dict[str, bytes]:
 def test_check_verifies_the_packaged_pinned_font_set(capsys: pytest.CaptureFixture[str]) -> None:
     assert sync_theme_fonts.main(["--check", "--root", str(ROOT)]) == 0
     output = capsys.readouterr()
-    assert "Verified 20 pinned Google Fonts assets" in output.out
+    assert "Verified 24 pinned Google Fonts assets" in output.out
     assert output.err == ""
 
 
@@ -58,7 +58,7 @@ def test_check_mode_never_uses_the_network(
 
     monkeypatch.setattr(sync_theme_fonts, "fetch_asset", forbidden_fetch)
     assert sync_theme_fonts.main(["--root", str(ROOT)]) == 0
-    assert "Verified 20 pinned Google Fonts assets" in capsys.readouterr().out
+    assert "Verified 24 pinned Google Fonts assets" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -168,15 +168,15 @@ def test_synchronize_stages_and_rehashes_every_declared_asset(tmp_path: Path) ->
     count = sync_theme_fonts.synchronize_assets(root, revision, timeout=7.0, fetcher=fetcher)
     manifest = sync_theme_fonts.load_manifest(root)
 
-    assert count == 20
+    assert count == len(manifest["files"])
     assert manifest["googleFontsRevision"] == revision
-    assert len(seen) == 20
+    assert len(seen) == count
     for entry in manifest["files"]:
         content = (root / entry["path"]).read_bytes()
         assert revision in entry["source"]
         assert len(content) == entry["bytes"]
         assert hashlib.sha256(content).hexdigest() == entry["sha256"]
-    assert sync_theme_fonts.verify_local_assets(root, manifest) == 20
+    assert sync_theme_fonts.verify_local_assets(root, manifest) == count
 
 
 def test_download_failure_leaves_the_existing_set_unchanged(tmp_path: Path) -> None:

@@ -78,8 +78,232 @@
     saturate(calc(0.88 + var(--theme-rssi-normalized, 0.5) * 0.34));
 }
 
+/* The wide receiver face keeps the two brass grilles clear of the workspace. */
+@media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+  :root[data-theme="cinematic-art-deco-radio"] {
+    /* The shared dashboard stops growing at 120rem. Preserve room for the
+       controls once the cabinet has reached its full desktop width. */
+    --deco-cabinet-gutter: clamp(4rem, calc(24vw - 9rem), min(17vw, 20rem));
+    --deco-cabinet-art: url("../art-deco-radio-cabinet.webp");
+    --deco-cabinet-size: 100% 100%;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"][data-theme-artwork="vector"] {
+    --deco-cabinet-art: url("../art-deco-radio-cabinet.svg");
+    --deco-cabinet-size: contain;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] body {
+    background: var(--deco-cabinet-art) center / var(--deco-cabinet-size) fixed no-repeat #08120e;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .site-header {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .site-header::before {
+    position: absolute;
+    inset: 0 var(--deco-cabinet-gutter);
+    border: 0.26rem double #bb9457;
+    background: linear-gradient(90deg, #101a17, #1f3a2e 49%, #101a17);
+    box-shadow: inset 0 0 0 1px #402e18, 0 0.4rem 1.2rem rgb(0 0 0 / 0.65);
+    z-index: -1;
+    pointer-events: none;
+    content: "";
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .site-header::after {
+    inset-inline: calc(var(--deco-cabinet-gutter) + 0.65rem);
+    bottom: 0.23rem;
+    width: auto;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, #d7ba6d 16% 38%, transparent 38% 62%, #d7ba6d 62% 84%, transparent);
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .brand h1 {
+    color: #fff1bd;
+    letter-spacing: 0.09em;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .workspace-shell {
+    margin-inline: var(--deco-cabinet-gutter);
+    padding: 0.3rem 0.45rem 0.45rem;
+    border: 0.24rem double #a78651;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 3px, rgb(225 190 108 / 0.04) 3px 4px),
+      #101a17;
+    box-shadow: inset 0 0 0 1px #3f311b, 0 0.65rem 1.4rem rgb(0 0 0 / 0.68);
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .workspace-tabs {
+    border: 0.18rem double #80653b;
+    padding: 0.35rem;
+    background: #14221a;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .workspace-tabs [role="tab"] {
+    color: #f4e2b4;
+    border-color: #a38753;
+    background: linear-gradient(#304837, #1a2b21) #1a2b21;
+    box-shadow: inset 0 1px #5e6549, inset 0 -0.18rem #111d17;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .workspace-tabs [role="tab"][aria-selected="true"] {
+    color: #282117;
+    border-color: #ffe1a1;
+    background: linear-gradient(#f3dba6, #cf9f5c) #cf9f5c;
+    box-shadow: inset 0 1px #fff0c5, inset 0 -0.16rem #a37843;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .workspace-tabs [role="tab"]:hover:not([aria-selected="true"]) {
+    color: #fff0c2;
+    background: #385742;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .workspace-deck {
+    background: #08100c;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] #radio-activity-panel {
+    border: 0.22rem double #bd9956;
+    background:
+      radial-gradient(ellipse at 50% 0, rgb(137 154 80 / 0.22), transparent 58%),
+      repeating-linear-gradient(90deg, transparent 0 4px, rgb(205 186 91 / 0.022) 4px 5px),
+      #101d16;
+    box-shadow: inset 0 0 0 1px #655333, inset 0 0 2rem #0a130e;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] #radio-activity-panel .panel-header {
+    padding: 0.14rem 0.55rem 0.92rem;
+    border: 1px solid #927446;
+    background:
+      linear-gradient(105deg, #263e2d, #17291e 48%, #263e2d) #17291e;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] #radio-activity-panel .panel-header::before {
+    inset-inline: 0.55rem;
+    bottom: 0.24rem;
+    height: 0.42rem;
+    background:
+      repeating-linear-gradient(90deg, #c6a167 0 1px, transparent 1px 3.125%),
+      linear-gradient(transparent 65%, #846e43 65% 83%, transparent 83%);
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] #radio-activity-panel .panel-header::after {
+    bottom: 0.24rem;
+    left: 0.55rem;
+    width: calc(var(--theme-signal-normalized, 0.5) * (100% - 1.1rem));
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .radio-view-controls {
+    padding: 0.2rem 0.35rem;
+    border-color: #705c36;
+    background: #141f17;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .radio-view-controls button[aria-pressed="true"] {
+    color: #282117;
+    border-color: #f5d18b;
+    background: linear-gradient(#edcf91, #c69b59) #c69b59;
+    box-shadow: inset 0 1px #fce9b2;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .scanner-display-context {
+    border: 0.18rem double #8c7548;
+    padding: 0.23rem;
+    background: #0b1810;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .scanner-display-hierarchy > div:not([data-hold-state="held"]) {
+    border-color: #78633b;
+    background: linear-gradient(100deg, #243a29, #1e3124) #1e3124;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .radio-summary {
+    padding: 0.18rem 0.4rem;
+    border: 0.18rem double #947347;
+    background: #15251b;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .radio-summary dd {
+    color: #ffe3a0;
+    font-family: "IBM Plex Mono", monospace;
+    text-align: end;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .radio-field-groups {
+    border: 0.18rem double #846f48;
+    background:
+      repeating-linear-gradient(90deg, transparent 0 7rem, rgb(203 167 97 / 0.07) 7rem 7.06rem),
+      #17251b;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .radio-field-group[data-radio-group="hierarchy"] .radio-field-list > div {
+    min-height: clamp(2.5rem, 6vh, 4.8rem);
+    align-content: center;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid #7a6847;
+    background: linear-gradient(145deg, #26362a, #19291e) #19291e;
+    box-shadow: inset 0 0 0 1px #29372a;
+  }
+
+  :root[data-theme="cinematic-art-deco-radio"] .radio-field-list dd {
+    color: #ffe2a0;
+    font-family: "IBM Plex Mono", monospace;
+  }
+}
+
+@layer sdsctl-viewport-contract {
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-art-deco-radio"] .site-header {
+      isolation: isolate;
+      padding-inline: calc(var(--deco-cabinet-gutter) + 0.85rem) !important;
+    }
+
+    :root[data-theme="cinematic-art-deco-radio"] .workspace-tabs {
+      grid-template-columns: none !important;
+      grid-auto-columns: minmax(0, 1fr) !important;
+      grid-auto-flow: column !important;
+    }
+
+    :root[data-theme="cinematic-art-deco-radio"] #radio-activity-panel {
+      grid-template-columns: minmax(0, 1fr) minmax(10rem, 0.34fr) !important;
+      grid-template-rows: auto auto auto minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-art-deco-radio"] #radio-activity-panel
+      > :is(.panel-header, .radio-view-controls, .radio-field-groups) {
+      grid-column: 1 / -1 !important;
+    }
+
+    :root[data-theme="cinematic-art-deco-radio"] #radio-activity-panel > .scanner-display-context {
+      grid-column: 1 !important;
+      grid-row: 3 !important;
+    }
+
+    :root[data-theme="cinematic-art-deco-radio"] #radio-activity-panel > .radio-summary {
+      grid-column: 2 !important;
+      grid-row: 3 !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+      align-content: center !important;
+    }
+
+    :root[data-theme="cinematic-art-deco-radio"] .radio-summary > div {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+      align-items: baseline !important;
+    }
+
+    :root[data-theme="cinematic-art-deco-radio"] .radio-field-group[data-radio-group="hierarchy"] .radio-field-list {
+      grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+      gap: 0.4rem !important;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  :root[data-theme="cinematic-art-deco-radio"][data-theme-effects="full"][data-theme-activity="active"]
+  :root[data-theme="cinematic-art-deco-radio"][data-connection-state="online"][data-theme-telemetry="live"][data-theme-effects="full"][data-theme-activity="active"]
     #radio-activity-panel .panel-header::after {
     animation: art-deco-radio-on-air
       calc(2.8s - var(--theme-activity-level, 0.5) * 1.2s) ease-in-out infinite;
