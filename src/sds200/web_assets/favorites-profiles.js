@@ -27,6 +27,7 @@
   const CHANNEL_ALERT_COLOR_VALUES = new Set([
     "Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White",
   ]);
+  const CHANNEL_ALERT_PATTERN_VALUES = new Set(["On", "Slow Blink", "Fast Blink"]);
   const CHANNEL_SELECT_FIELDS = Object.freeze({
     "channel-avoid": "channel_avoid",
     "channel-attenuation": "channel_attenuation",
@@ -37,6 +38,7 @@
     "channel-alert-tone": "channel_alert_tone",
     "channel-alert-volume": "channel_alert_volume",
     "channel-alert-color": "channel_alert_color",
+    "channel-alert-pattern": "channel_alert_pattern",
   });
   const DRAFT_OPERATIONS = Object.freeze({
     rename: {verb: "Rename", apply: "Apply rename", fields: ["Before", "After"]},
@@ -52,6 +54,7 @@
     "channel-alert-tone": {verb: "Change alert tone", apply: "Apply change", fields: ["Before", "After"]},
     "channel-alert-volume": {verb: "Change alert volume", apply: "Apply change", fields: ["Before", "After"]},
     "channel-alert-color": {verb: "Change alert color", apply: "Apply change", fields: ["Before", "After"]},
+    "channel-alert-pattern": {verb: "Change alert pattern", apply: "Apply change", fields: ["Before", "After"]},
     delete: {verb: "Remove", apply: "Remove from draft", fields: ["Removed channel"]},
   });
   const PROFILE_KEYS = Object.freeze([
@@ -94,7 +97,7 @@
   ]);
   const DRAFT_NODE_KEYS = Object.freeze([
     "can_receive_channel_copy", "can_supply_channel_copy",
-    "channel_alert_color", "channel_alert_tone", "channel_alert_volume",
+    "channel_alert_color", "channel_alert_pattern", "channel_alert_tone", "channel_alert_volume",
     "channel_attenuation", "channel_avoid",
     "channel_delay", "channel_modulation", "channel_priority", "channel_saved_settings",
     "channel_value", "channel_volume_offset",
@@ -161,6 +164,7 @@
     "channel-modulation", "channel-modulation-field",
     "channel-volume-offset", "channel-volume-offset-field", "channel-alert-tone", "channel-alert-tone-field",
     "channel-alert-volume", "channel-alert-volume-field", "channel-alert-color", "channel-alert-color-field",
+    "channel-alert-pattern", "channel-alert-pattern-field",
     "copy-source", "copy-source-field",
     "review-help", "review-draft", "save-draft", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
@@ -303,6 +307,9 @@
     }
     if (operation === "channel-alert-color") {
       return kind === "conventional_channel" && CHANNEL_ALERT_COLOR_VALUES.has(value);
+    }
+    if (operation === "channel-alert-pattern") {
+      return kind === "conventional_channel" && CHANNEL_ALERT_PATTERN_VALUES.has(value);
     }
     const supportedKind = operation === "channel-attenuation"
       ? kind === "conventional_channel" : CHANNEL_KINDS.has(kind);
