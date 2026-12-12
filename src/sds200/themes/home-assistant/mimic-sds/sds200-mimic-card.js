@@ -651,9 +651,34 @@ class Sds200MimicCard extends HTMLElement {
       ha-card { display:flex; flex-direction:column; gap:8px; padding:12px; min-width:0;
         background:var(--ha-card-background,var(--card-background-color,#111820)); color:var(--primary-text-color,#edf4fc); }
       :host([data-fixed="true"]) ha-card { height:100%; overflow:auto; }
-      h2 { margin:0; font:500 20px/1.2 var(--paper-font-headline_-_font-family,system-ui); overflow-wrap:anywhere; }
-      .mimic-status { margin:0; border-left:4px solid #f29b9b; padding:5px 8px; font:600 13px/1.3 system-ui; }
-      ha-card[data-state="current"] .mimic-status { border-color:#37b88f; }
+      h2 {
+        margin: 0;
+        color: var(--ha-card-header-color, inherit);
+        font-family: var(--ha-card-header-font-family,
+          var(--paper-font-headline_-_font-family, var(--ha-font-family-body, system-ui)));
+        font-size: var(--ha-card-header-font-size, 20px);
+        font-weight: 500;
+        line-height: 1.2;
+        overflow-wrap: anywhere;
+      }
+      .mimic-status {
+        margin: 0;
+        border-inline-start: 4px solid var(--warning-color, var(--ha-color-border-warning-loud, #b8680b));
+        padding: 5px 8px;
+        font-family: var(--ha-font-family-body, system-ui);
+        font-size: var(--ha-font-size-s, 13px);
+        font-weight: 600;
+        line-height: 1.3;
+      }
+      ha-card[data-state="current"] .mimic-status {
+        border-inline-start-color: var(--success-color, var(--ha-color-border-success-loud, #278a69));
+      }
+      ha-card[data-state="waiting"] .mimic-status {
+        border-inline-start-color: var(--info-color, #3b78af);
+      }
+      ha-card[data-state="disconnected"] .mimic-status {
+        border-inline-start-color: var(--error-color, var(--ha-color-border-danger-loud, #bf5256));
+      }
       .mimic-surround { --mimic-led:#3b4654; --mimic-led-block-width:3cqmin;
         --mimic-led-inline-width:calc(100cqw / 15);
         height:360px; flex:0 0 auto; min-width:0; background:#000;
@@ -681,6 +706,9 @@ class Sds200MimicCard extends HTMLElement {
       details { font:12px/1.4 system-ui; overflow-wrap:anywhere; }
       pre { max-width:100%; margin:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.4 monospace; }
       summary { cursor:pointer; min-height:28px; }
+      @media (forced-colors: active) {
+        summary:focus-visible { outline:2px solid CanvasText; outline-offset:1px; }
+      }
       .front-panel { border-top:1px solid rgba(148,163,184,.35); padding-top:4px; }
       .front-panel-status { margin:4px 0 8px; }
       .front-panel-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:6px; min-width:0; }

@@ -78,6 +78,8 @@ to follow [Semantic Versioning](https://semver.org/) as the public API matures.
 
 - Keep the latest Favorites profile preview selected when users switch
   profiles before an earlier preview finishes opening.
+- Let the Home Assistant Waterfall chart follow the card's theme colors while
+  live, paused, or idle when using the default palette.
 
 ## [0.34.0] - 2026-11-24
 
