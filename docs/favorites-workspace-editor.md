@@ -56,6 +56,22 @@ and automatic baseline rollback. See
 [favorites-ftp-research.md](favorites-ftp-research.md) for the complete
 contract and remaining FTP limitations.
 
+## Preview a downloaded SDS100 transfer
+
+On the Linux computer with the already-mounted SDS100, point the
+preview at the downloaded transfer ZIP and the scanner's mount:
+
+```bash
+sdsctl favorites preview-transfer --archive /absolute/path/to/transfer.zip \
+  --usb /absolute/path/to/scanner-mount
+```
+
+The command validates the transfer before checking the selected USB
+mount. It verifies that the mounted Favorites match the transfer
+baseline and displays the target directory, tree fingerprint, and
+exact Name Tag change. Use `--copied-tree` in place of `--usb` to
+review an offline copy. Both forms are read-only.
+
 ## Browse and edit
 
 The left side contains the eight-kind hierarchy navigation and a complete exact
