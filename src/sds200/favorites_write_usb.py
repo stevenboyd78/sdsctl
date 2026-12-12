@@ -11765,8 +11765,13 @@ def execute_favorites_usb_write(
     *,
     sys_dev_block_directory: Path = DEFAULT_LINUX_SYS_DEV_BLOCK_DIRECTORY,
     host_state_directory: Path,
+    expected_preflight: FavoritesUsbWritePreflight | None = None,
 ) -> FavoritesUsbWriteExecutionResult:
-    # Execute one exact verified write against qualified mounted USB storage.
+    """Execute a verified write against freshly qualified USB storage.
+
+    When supplied, expected_preflight binds execution to the exact plan and
+    target evidence captured during local review, before host operation setup.
+    """
     if not isinstance(
         host_state_directory,
         Path,
@@ -11778,6 +11783,13 @@ def execute_favorites_usb_write(
         raise ValueError(
             "Favorites USB execution host-state directory must be absolute."
         )
+    if expected_preflight is not None and not isinstance(
+        expected_preflight, FavoritesUsbWritePreflight
+    ):
+        raise TypeError(
+            "Favorites USB execution expected preflight must be "
+            "FavoritesUsbWritePreflight or None."
+        )
 
     preflight = preflight_favorites_usb_write(
         plan,
@@ -11785,6 +11797,13 @@ def execute_favorites_usb_write(
         mountinfo_path,
         sys_dev_block_directory=sys_dev_block_directory,
     )
+    if expected_preflight is not None and preflight != expected_preflight:
+        raise FavoritesUsbWritePreflightError(
+            FavoritesUsbWritePreflightReason.TARGET_STALE,
+            preflight.qualification.favorites_directory,
+            "Fresh USB write preflight does not match the reviewed plan and "
+            "target evidence. Review the current target before executing.",
+        )
 
     if preflight.is_noop:
         return FavoritesUsbWriteExecutionResult(
