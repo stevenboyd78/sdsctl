@@ -94,7 +94,13 @@ jobs:
 
       - name: Pytest
         if: needs.classify.outputs.full_suite == 'true'
-        run: pytest --cov=sds200 --cov-report=term-missing
+        env:
+          MATRIX_PYTHON_VERSION: ${{ matrix.python-version }}
+        run: |
+          if [ "$MATRIX_PYTHON_VERSION" = "3.13" ]; then
+            export COVERAGE_CORE=sysmon
+          fi
+          pytest --cov=sds200 --cov-report=term-missing
 
       - name: Pytest Favorites subsystem
         if: needs.classify.outputs.scope == 'favorites-web'
