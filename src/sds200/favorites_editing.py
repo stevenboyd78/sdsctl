@@ -115,8 +115,14 @@ _CHANNEL_DELAY_FIELD_INDEX = 9
 _CHANNEL_VOLUME_OFFSET_FIELD_INDEX = 10
 _CHANNEL_ALERT_TONE_FIELD_INDEX = 11
 _CHANNEL_ALERT_VOLUME_FIELD_INDEX = 12
+_CHANNEL_ALERT_COLOR_FIELD_INDEX = 13
+_CHANNEL_ALERT_PATTERN_FIELD_INDEX = 14
 _CONVENTIONAL_CHANNEL_ALERT_TONE = re.compile(r"Off|[1-9]")
 _CONVENTIONAL_CHANNEL_ALERT_VOLUME = re.compile(r"Auto|[1-9]|1[0-5]")
+_CONVENTIONAL_CHANNEL_ALERT_COLORS = frozenset(
+    {"Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"},
+)
+_CONVENTIONAL_CHANNEL_ALERT_PATTERNS = frozenset({"On", "Slow Blink", "Fast Blink"})
 _CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES = frozenset({"-3", "-2", "-1", "0", "1", "2", "3"})
 _CONVENTIONAL_CHANNEL_DELAY_VALUES = frozenset(
     {"-10", "-5", "0", "1", "2", "3", "4", "5", "10", "30"},
@@ -812,6 +818,40 @@ def replace_favorites_channel_alert_volume(
         raise FavoritesRecordEditError("Choose a different supported alert volume.")
     intended = _replace_favorites_record_field(
         snapshot, target, _CHANNEL_ALERT_VOLUME_FIELD_INDEX, value,
+    )
+    return intended, before, value
+
+
+def favorites_channel_alert_color(record: FavoritesSourceRecord) -> str | None:
+    """Return an editable named alert color when the saved pattern is recognized."""
+
+    if not _is_standard_conventional_channel(record) or favorites_channel_value(record) is None:
+        return None
+    fields = record.fields
+    if fields[_CHANNEL_ALERT_PATTERN_FIELD_INDEX] not in _CONVENTIONAL_CHANNEL_ALERT_PATTERNS:
+        return None
+    value = fields[_CHANNEL_ALERT_COLOR_FIELD_INDEX]
+    return value if value in _CONVENTIONAL_CHANNEL_ALERT_COLORS else None
+
+
+def replace_favorites_channel_alert_color(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace one named alert color while preserving the saved pattern."""
+
+    before = favorites_channel_alert_color(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported alert color.")
+    if (
+        type(value) is not str
+        or value not in _CONVENTIONAL_CHANNEL_ALERT_COLORS
+        or value == before
+    ):
+        raise FavoritesRecordEditError("Choose a different supported alert color.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_ALERT_COLOR_FIELD_INDEX, value,
     )
     return intended, before, value
 

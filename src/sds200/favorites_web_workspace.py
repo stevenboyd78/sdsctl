@@ -26,6 +26,7 @@ from .favorites_comparison import (
 )
 from .favorites_editing import (
     can_copy_into_favorites_department,
+    favorites_channel_alert_color,
     favorites_channel_alert_tone,
     favorites_channel_alert_volume,
     favorites_channel_attenuation,
@@ -86,6 +87,7 @@ _Clock = Callable[[], float]
 FavoritesChannelSettingOperation = Literal[
     "channel-value", "channel-avoid", "channel-attenuation", "channel-delay", "channel-priority",
     "channel-modulation", "channel-volume-offset", "channel-alert-tone", "channel-alert-volume",
+    "channel-alert-color",
 ]
 _ProfileOperation = Literal[
     "rename", "duplicate", "delete", "copy-channel", FavoritesChannelSettingOperation,
@@ -216,6 +218,7 @@ class FavoritesWebNode:
     channel_volume_offset: str | None = None
     channel_alert_tone: str | None = None
     channel_alert_volume: str | None = None
+    channel_alert_color: str | None = None
     channel_saved_settings: tuple[tuple[str, str], ...] = ()
 
 
@@ -811,6 +814,9 @@ class FavoritesWebWorkspaces:
                     channel_alert_volume=(
                         favorites_channel_alert_volume(channel) if channel is not None else None
                     ),
+                    channel_alert_color=(
+                        favorites_channel_alert_color(channel) if channel is not None else None
+                    ),
                     can_supply_channel_copy=copy_settings is not None,
                     channel_saved_settings=tuple(
                         (label, value) for label, value in copy_settings or ()
@@ -949,6 +955,7 @@ class FavoritesWebWorkspaces:
                 "channel-volume-offset": workspace.editor.set_channel_volume_offset,
                 "channel-alert-tone": workspace.editor.set_channel_alert_tone,
                 "channel-alert-volume": workspace.editor.set_channel_alert_volume,
+                "channel-alert-color": workspace.editor.set_channel_alert_color,
             }
             before, after = setters[operation](path, value)
             return self._after_mutation_locked(
