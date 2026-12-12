@@ -474,8 +474,11 @@ audio clears invalid continuity state. Deterministic configuration, TLS,
 authentication, authorization, service, and protocol failures do not retry.
 Neither daemon mode opens scanner hardware or another RTSP/RTP session.
 
-The default 500 ms update interval and 3 second freshness threshold may be
-adjusted independently:
+The standalone PSI update interval defaults to 500 ms. The freshness threshold
+defaults to 3 seconds for both standalone and daemon-backed displays. Set
+`tui_interval_ms` and `tui_stale_after` in the
+[application configuration](configuration.md#supported-settings) to persist
+either preference. The following flags override the settings for one launch.
 
 ```bash
 sdsctl --host 192.168.0.251 tui --interval 250 --stale-after 2
@@ -497,11 +500,13 @@ sdsctl --host 192.168.0.251 tui \
   --psi-recovery-cooldown 60
 ```
 
-Use `--no-psi-auto-recover` to retain warning-only behavior. The recovery
-never begins before `--stale-after`; a smaller recovery value is
-raised to the stale threshold. Operational recovery
-entries can be persisted with the options described in
-[Operational logging](logging.md).
+To save standalone recovery preferences, use `tui_psi_auto_recover`,
+`tui_psi_recover_after`, and `tui_psi_recovery_cooldown` in
+[application configuration](configuration.md#supported-settings). Set
+`tui_psi_auto_recover = false` for warning-only behavior, or use
+`--no-psi-auto-recover` for one launch. Recovery waits until both the stale
+and recovery thresholds have elapsed. Recovery events can be saved with the
+options in [Operational logging](logging.md).
 
 The interface shows:
 

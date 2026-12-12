@@ -53,10 +53,10 @@ def markdown_files() -> tuple[Path, ...]:
         sorted(
             path
             for path in ROOT.rglob("*.md")
-            if not any(part.startswith(".") and part != ".github" for part in path.parts)
-            and ".venv" not in path.parts
-            and "build" not in path.parts
-            and "dist" not in path.parts
+            if not any(
+                part in {"build", "dist"} or (part.startswith(".") and part != ".github")
+                for part in path.relative_to(ROOT).parts
+            )
         )
     )
 

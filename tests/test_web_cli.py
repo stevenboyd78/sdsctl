@@ -2,17 +2,60 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Protocol
 
 import pytest
 from fastapi.testclient import TestClient
 
-from sds200 import DaemonSocketLocation, cli, web_auth, web_dashboard
+from sds200 import (
+    ConfigurationPaths,
+    DaemonSocketLocation,
+    cli,
+    resolve_configuration_paths,
+    web_auth,
+    web_dashboard,
+)
 from sds200.web_auth import WebDashboardAuthentication
 from sds200.web_server import (
     WEB_DASHBOARD_CONTAINER_EXPOSURE_HOST,
+    WEB_DASHBOARD_DEFAULT_HOST,
     WEB_DASHBOARD_DEFAULT_PORT,
     WEB_DASHBOARD_HOME_ASSISTANT_INGRESS_HOST,
 )
+
+
+def _web_configuration_paths(
+    tmp_path: Path, *, system: str, user: str | None = None,
+) -> ConfigurationPaths:
+    paths = resolve_configuration_paths(
+        environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "system",
+    )
+    for path, settings in ((paths.system_config_file, system), (paths.user_config_file, user)):
+        if settings is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"version = 1\n[application]\n{settings}\n", encoding="utf-8")
+    return paths
+
+
+_LOOPBACK_PREFERENCES = (
+    "web_loopback_port = 8123\n"
+    "web_loopback_access_log = false\n"
+    "web_loopback_daemon_timeout = 3.5\n"
+    "web_loopback_daemon_max_response_bytes = 65536\n"
+    "web_loopback_daemon_max_event_bytes = 32768\n"
+    "web_loopback_daemon_pcmu_max_endpoint_bytes = 3072\n"
+    "web_loopback_daemon_pcmu_max_frame_bytes = 65536\n"
+    "web_loopback_daemon_waterfall_max_record_bytes = 32768\n"
+    "web_loopback_daemon_recording_file_max_content_bytes = 64"
+)
+
+
+class _ClientWithTimeout(Protocol):
+    timeout: float
+
+
+def _client_timeouts(*factories: Callable[[], _ClientWithTimeout]) -> tuple[float, ...]:
+    return tuple(factory().timeout for factory in factories)
 
 
 class FakeDaemonApiClient:
@@ -147,6 +190,311 @@ def test_web_parser_uses_loopback_defaults() -> None:
     assert args.listen_address is None
     assert args.listen_port == WEB_DASHBOARD_DEFAULT_PORT
     assert args.access_log is True
+
+
+@pytest.mark.parametrize(
+    (
+        "system", "user", "flags", "expected_port", "expected_log", "expected_timeout",
+        "expected_limits",
+    ),
+    [
+        (
+            _LOOPBACK_PREFERENCES, "web_loopback_daemon_max_response_bytes = 131072",
+            [], 8123, False, 3.5, (131_072, 32_768, 3_072, 65_536),
+        ),
+        (
+            _LOOPBACK_PREFERENCES, "web_loopback_daemon_max_event_bytes = 262144",
+            [], 8123, False, 3.5, (65_536, 262_144, 3_072, 65_536),
+        ),
+        (
+            _LOOPBACK_PREFERENCES, "web_loopback_daemon_pcmu_max_frame_bytes = 98304",
+            [], 8123, False, 3.5, (65_536, 32_768, 3_072, 98_304),
+        ),
+        (
+            'theme = "dark"', None,
+            [], WEB_DASHBOARD_DEFAULT_PORT, True, 5.0, (1_048_576, 1_048_576, 4_096, 131_072),
+        ),
+        (_LOOPBACK_PREFERENCES, None, [], 8123, False, 3.5, (65_536, 32_768, 3_072, 65_536)),
+        (
+            _LOOPBACK_PREFERENCES, "web_loopback_port = 8124",
+            [], 8124, False, 3.5, (65_536, 32_768, 3_072, 65_536),
+        ),
+        (
+            _LOOPBACK_PREFERENCES, "web_loopback_access_log = true",
+            [], 8123, True, 3.5, (65_536, 32_768, 3_072, 65_536),
+        ),
+        (
+            _LOOPBACK_PREFERENCES, "web_loopback_daemon_timeout = 2",
+            [], 8123, False, 2.0, (65_536, 32_768, 3_072, 65_536),
+        ),
+        (
+            _LOOPBACK_PREFERENCES, None,
+            [
+                "--listen-port", "8000", "--access-log", "--daemon-timeout", "5",
+                "--daemon-max-response-bytes", "32768", "--daemon-max-event-bytes", "16384",
+                "--daemon-pcmu-max-endpoint-bytes", "8192",
+                "--daemon-pcmu-max-frame-bytes", "32768",
+            ],
+            8000, True, 5.0, (32_768, 16_384, 8_192, 32_768),
+        ),
+        (
+            _LOOPBACK_PREFERENCES, "web_loopback_access_log = true",
+            ["--no-access-log"], 8123, False, 3.5, (65_536, 32_768, 3_072, 65_536),
+        ),
+    ],
+)
+def test_web_cli_applies_layered_preferences_to_loopback(
+    system: str,
+    user: str | None,
+    flags: list[str],
+    expected_port: int,
+    expected_log: bool,
+    expected_timeout: float,
+    expected_limits: tuple[int, int, int, int],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    paths = _web_configuration_paths(tmp_path, system=system, user=user)
+    bound: list[tuple[str, int, bool]] = []
+
+    def fake_create_app(*factories: Callable[[], _ClientWithTimeout], **_options: object) -> object:
+        assert _client_timeouts(*factories) == (expected_timeout,) * 5
+        api_client = factories[0]()
+        assert isinstance(api_client, cli.DaemonApiClient)
+        event_client = factories[1]()
+        assert isinstance(event_client, cli.DaemonEventClient)
+        pcmu_client = factories[2]()
+        assert isinstance(pcmu_client, cli.DaemonPcmuClient)
+        assert (
+            api_client.max_response_bytes, event_client.max_event_bytes,
+            pcmu_client.max_endpoint_bytes, pcmu_client.max_frame_bytes,
+        ) == expected_limits
+        return object()
+
+    def capture_server(
+        _app: object, *, host: str, port: int, access_log: bool, **options: object,
+    ) -> int:
+        for mode in ("home_assistant_ingress", "container_exposure", "authenticated_lan"):
+            assert options[mode] is False
+        assert options["ssl_certfile"] is None
+        assert options["ssl_keyfile"] is None
+        bound.append((host, port, access_log))
+        return 0
+
+    monkeypatch.setattr(web_dashboard, "create_web_dashboard_app", fake_create_app)
+    monkeypatch.setattr(cli, "run_web_dashboard_server", capture_server)
+
+    assert cli.main(
+        ["web", *flags],
+        configuration_paths=paths,
+        environ={"SDSCTL_WEB_LOOPBACK_DAEMON_TIMEOUT": "99"},
+    ) == 0
+    assert bound == [(WEB_DASHBOARD_DEFAULT_HOST, expected_port, expected_log)]
+
+
+@pytest.mark.parametrize(
+    ("system", "user", "flags", "expected_limit"),
+    [
+        ('theme = "dark"', None, [], 65_536),
+        (_LOOPBACK_PREFERENCES, None, [], 32_768),
+        (
+            _LOOPBACK_PREFERENCES,
+            "web_loopback_daemon_waterfall_max_record_bytes = 16384",
+            [],
+            16_384,
+        ),
+        (
+            _LOOPBACK_PREFERENCES,
+            "web_loopback_daemon_waterfall_max_record_bytes = 16384",
+            ["--daemon-waterfall-max-record-bytes", "65536"],
+            65_536,
+        ),
+        ("web_loopback_daemon_waterfall_max_record_bytes = 1", None, [], 1),
+    ],
+)
+def test_web_cli_applies_layered_waterfall_record_limit(
+    system: str,
+    user: str | None,
+    flags: list[str],
+    expected_limit: int,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    paths = _web_configuration_paths(tmp_path, system=system, user=user)
+    limits: list[int] = []
+
+    def capture_app(
+        _api_factory: object,
+        _event_factory: object,
+        _audio_factory: object,
+        _recording_factory: Callable[[], cli.DaemonRecordingFileClient],
+        waterfall_factory: Callable[[], cli.DaemonWaterfallClient],
+        **_options: object,
+    ) -> object:
+        limits.append(waterfall_factory().max_record_bytes)
+        assert _recording_factory().max_content_bytes == (
+            64 if system == _LOOPBACK_PREFERENCES else 8 * 1024**3
+        )
+        return object()
+
+    monkeypatch.setattr(web_dashboard, "create_web_dashboard_app", capture_app)
+    monkeypatch.setattr(cli, "run_web_dashboard_server", lambda *_args, **_options: 0)
+    assert cli.main(
+        ["web", *flags],
+        configuration_paths=paths,
+        environ={"SDSCTL_WEB_LOOPBACK_DAEMON_WATERFALL_MAX_RECORD_BYTES": "123"},
+    ) == 0
+    assert limits == [expected_limit]
+
+
+@pytest.mark.parametrize(
+    ("system", "user", "flags", "expected_limit"),
+    [
+        ('theme = "dark"', None, [], 8 * 1024**3),
+        (_LOOPBACK_PREFERENCES, None, [], 64),
+        (
+            _LOOPBACK_PREFERENCES,
+            "web_loopback_daemon_recording_file_max_content_bytes = 32",
+            [],
+            32,
+        ),
+        (
+            _LOOPBACK_PREFERENCES,
+            "web_loopback_daemon_recording_file_max_content_bytes = 32",
+            ["--daemon-recording-file-max-content-bytes", "8589934592"],
+            8 * 1024**3,
+        ),
+        ("web_loopback_daemon_recording_file_max_content_bytes = 1", None, [], 1),
+        ("web_loopback_daemon_recording_file_max_content_bytes = 8589934593", None, [], 8589934593),
+    ],
+)
+def test_web_cli_applies_layered_recording_file_content_limit(
+    system: str,
+    user: str | None,
+    flags: list[str],
+    expected_limit: int,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    paths = _web_configuration_paths(tmp_path, system=system, user=user)
+    limits: list[int] = []
+
+    def capture_app(
+        _api_factory: object,
+        _event_factory: object,
+        _audio_factory: object,
+        recording_factory: Callable[[], cli.DaemonRecordingFileClient],
+        waterfall_factory: Callable[[], cli.DaemonWaterfallClient],
+        **_options: object,
+    ) -> object:
+        limits.append(recording_factory().max_content_bytes)
+        assert waterfall_factory().max_record_bytes == (
+            32_768 if system == _LOOPBACK_PREFERENCES else 65_536
+        )
+        return object()
+
+    monkeypatch.setattr(web_dashboard, "create_web_dashboard_app", capture_app)
+    monkeypatch.setattr(cli, "run_web_dashboard_server", lambda *_args, **_options: 0)
+    assert cli.main(
+        ["web", *flags],
+        configuration_paths=paths,
+        environ={"SDSCTL_WEB_LOOPBACK_DAEMON_RECORDING_FILE_MAX_CONTENT_BYTES": "123"},
+    ) == 0
+    assert limits == [expected_limit]
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ("web_loopback_port = 65536", "Web dashboard listen port must be between 1 and 65535"),
+        ("web_loopback_port = false", "Web dashboard listen port must be an integer"),
+        ("web_loopback_access_log = 0", "Web dashboard access-log setting must be boolean"),
+        ("web_loopback_daemon_timeout = 0", "Web loopback daemon timeout must be greater than 0"),
+        ("web_loopback_daemon_timeout = false", "Web loopback daemon timeout must be a number"),
+        ("web_loopback_daemon_timeout = inf", "Web loopback daemon timeout must be finite"),
+        (
+            "web_loopback_daemon_max_response_bytes = 0",
+            "Web loopback daemon response byte limit must be at least 1",
+        ),
+        (
+            "web_loopback_daemon_max_response_bytes = true",
+            "Web loopback daemon response byte limit must be an integer",
+        ),
+        (
+            "web_loopback_daemon_max_event_bytes = -1",
+            "Web loopback daemon event byte limit must be at least 1",
+        ),
+        (
+            "web_loopback_daemon_max_event_bytes = true",
+            "Web loopback daemon event byte limit must be an integer",
+        ),
+        (
+            "web_loopback_daemon_pcmu_max_endpoint_bytes = true",
+            "Web loopback daemon PCMU endpoint byte limit must be an integer",
+        ),
+        (
+            "web_loopback_daemon_pcmu_max_frame_bytes = 81",
+            "Web loopback daemon PCMU frame byte limit must be at least 82",
+        ),
+        (
+            "web_loopback_daemon_pcmu_max_frame_bytes = 131073",
+            "must not exceed the browser stream limit of 131072",
+        ),
+        (
+            "web_loopback_daemon_waterfall_max_record_bytes = 0",
+            "Web loopback daemon Waterfall record byte limit must be at least 1",
+        ),
+        (
+            "web_loopback_daemon_waterfall_max_record_bytes = true",
+            "Web loopback daemon Waterfall record byte limit must be an integer",
+        ),
+        (
+            "web_loopback_daemon_waterfall_max_record_bytes = 32768.0",
+            "Web loopback daemon Waterfall record byte limit must be an integer",
+        ),
+        (
+            "web_loopback_daemon_waterfall_max_record_bytes = 65537",
+            "must not exceed the browser stream limit of 65536",
+        ),
+        (
+            "web_loopback_daemon_recording_file_max_content_bytes = 0",
+            "Web loopback daemon recording-file content byte limit must be at least 1",
+        ),
+        (
+            "web_loopback_daemon_recording_file_max_content_bytes = true",
+            "Web loopback daemon recording-file content byte limit must be an integer",
+        ),
+        (
+            "web_loopback_daemon_recording_file_max_content_bytes = 32.0",
+            "Web loopback daemon recording-file content byte limit must be an integer",
+        ),
+        ('web_loopback_host = "0.0.0.0"', "unsupported field(s): 'web_loopback_host'"),
+    ],
+)
+def test_web_cli_refuses_invalid_loopback_preferences_before_startup(
+    settings: str,
+    message: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    paths = _web_configuration_paths(tmp_path, system=settings)
+
+    def unexpected_startup(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Invalid preferences reached service startup")
+
+    monkeypatch.setattr(cli, "configure_logging", unexpected_startup)
+    monkeypatch.setattr(web_dashboard, "create_web_dashboard_app", unexpected_startup)
+    monkeypatch.setattr(cli, "run_web_dashboard_server", unexpected_startup)
+
+    assert cli.main(
+        ["web", "--listen-port", "8000", "--access-log"],
+        configuration_paths=paths,
+        environ={},
+    ) == 2
+    error = capsys.readouterr().err
+    assert str(paths.system_config_file) in error
+    assert message in error
 
 
 def test_web_parser_accepts_home_assistant_ingress() -> None:
@@ -533,23 +881,38 @@ def test_web_cli_home_assistant_ingress_binds_wildcard_and_enables_guard(
     server_calls: list[tuple[object, str, int, bool, bool]] = []
 
     def fake_create_app(
-        api_client_factory: Callable[[], object],
-        event_client_factory: Callable[[], object],
-        pcmu_client_factory: Callable[[], object],
-        recording_file_client_factory: Callable[[], object],
-        waterfall_client_factory: Callable[[], object],
+        api_client_factory: Callable[[], _ClientWithTimeout],
+        event_client_factory: Callable[[], _ClientWithTimeout],
+        pcmu_client_factory: Callable[[], _ClientWithTimeout],
+        recording_file_client_factory: Callable[[], _ClientWithTimeout],
+        waterfall_client_factory: Callable[[], _ClientWithTimeout],
         *,
         home_assistant_ingress: bool = False,
         lan_authentication: WebDashboardAuthentication | None = None,
         managed_theme_root: Path | None = None,
     ) -> object:
-        del (
+        assert _client_timeouts(
             api_client_factory,
             event_client_factory,
             pcmu_client_factory,
             recording_file_client_factory,
             waterfall_client_factory,
-        )
+        ) == (5.0,) * 5
+        api_client = api_client_factory()
+        assert isinstance(api_client, cli.DaemonApiClient)
+        assert api_client.max_response_bytes == 1_048_576
+        event_client = event_client_factory()
+        assert isinstance(event_client, cli.DaemonEventClient)
+        assert event_client.max_event_bytes == 1_048_576
+        pcmu_client = pcmu_client_factory()
+        assert isinstance(pcmu_client, cli.DaemonPcmuClient)
+        assert (pcmu_client.max_endpoint_bytes, pcmu_client.max_frame_bytes) == (4_096, 131_072)
+        waterfall_client = waterfall_client_factory()
+        assert isinstance(waterfall_client, cli.DaemonWaterfallClient)
+        assert waterfall_client.max_record_bytes == 65_536
+        recording_client = recording_file_client_factory()
+        assert isinstance(recording_client, cli.DaemonRecordingFileClient)
+        assert recording_client.max_content_bytes == 8 * 1024**3
         assert lan_authentication is None
         assert managed_theme_root is not None
         create_calls.append(home_assistant_ingress)
@@ -604,6 +967,7 @@ def test_web_cli_home_assistant_ingress_binds_wildcard_and_enables_guard(
             "--listen-port",
             "8099",
         ],
+        configuration_paths=_web_configuration_paths(tmp_path, system=_LOOPBACK_PREFERENCES),
         environ={},
     )
 
@@ -650,15 +1014,30 @@ def test_web_cli_container_exposure_uses_wildcard_without_ingress(
     tmp_path: Path,
 ) -> None:
     create_calls: list[bool] = []
-    server_calls: list[tuple[str, bool, bool]] = []
+    server_calls: list[tuple[str, int, bool, bool, bool]] = []
 
     def fake_create_app(
-        *args: object,
+        *factories: Callable[[], _ClientWithTimeout],
         home_assistant_ingress: bool = False,
         lan_authentication: WebDashboardAuthentication | None = None,
         managed_theme_root: Path | None = None,
     ) -> object:
-        del args
+        assert _client_timeouts(*factories) == (5.0,) * 5
+        api_client = factories[0]()
+        assert isinstance(api_client, cli.DaemonApiClient)
+        assert api_client.max_response_bytes == 1_048_576
+        event_client = factories[1]()
+        assert isinstance(event_client, cli.DaemonEventClient)
+        assert event_client.max_event_bytes == 1_048_576
+        pcmu_client = factories[2]()
+        assert isinstance(pcmu_client, cli.DaemonPcmuClient)
+        assert (pcmu_client.max_endpoint_bytes, pcmu_client.max_frame_bytes) == (4_096, 131_072)
+        waterfall_client = factories[4]()
+        assert isinstance(waterfall_client, cli.DaemonWaterfallClient)
+        assert waterfall_client.max_record_bytes == 65_536
+        recording_client = factories[3]()
+        assert isinstance(recording_client, cli.DaemonRecordingFileClient)
+        assert recording_client.max_content_bytes == 8 * 1024**3
         assert lan_authentication is None
         assert managed_theme_root is not None
         create_calls.append(home_assistant_ingress)
@@ -676,11 +1055,11 @@ def test_web_cli_container_exposure_uses_wildcard_without_ingress(
         ssl_certfile: Path | None = None,
         ssl_keyfile: Path | None = None,
     ) -> int:
-        del app, port, access_log
+        del app
         assert authenticated_lan is False
         assert ssl_certfile is None
         assert ssl_keyfile is None
-        server_calls.append((host, home_assistant_ingress, container_exposure))
+        server_calls.append((host, port, access_log, home_assistant_ingress, container_exposure))
         return 0
 
     monkeypatch.setattr(
@@ -702,15 +1081,41 @@ def test_web_cli_container_exposure_uses_wildcard_without_ingress(
             "--daemon-recording-file-socket-path",
             str(tmp_path / "recordings.sock"),
         ],
+        configuration_paths=_web_configuration_paths(tmp_path, system=_LOOPBACK_PREFERENCES),
         environ={},
     )
 
     assert result == 0
     assert create_calls == [False]
-    assert server_calls == [(WEB_DASHBOARD_CONTAINER_EXPOSURE_HOST, False, True)]
+    assert server_calls == [
+        (WEB_DASHBOARD_CONTAINER_EXPOSURE_HOST, WEB_DASHBOARD_DEFAULT_PORT, True, False, True),
+    ]
 
 
+@pytest.mark.parametrize(
+    (
+        "flags", "expected_port", "expected_log", "expected_timeout",
+        "expected_waterfall_limit", "expected_recording_limit",
+    ),
+    [
+        ([], WEB_DASHBOARD_DEFAULT_PORT, True, 5.0, 65_536, 8 * 1024**3),
+        (
+            [
+                "--listen-port", "8443", "--no-access-log", "--daemon-timeout", "2.25",
+                "--daemon-waterfall-max-record-bytes", "16384",
+                "--daemon-recording-file-max-content-bytes", "24",
+            ],
+            8443, False, 2.25, 16_384, 24,
+        ),
+    ],
+)
 def test_web_cli_authenticated_lan_resolves_secret_and_configures_tls(
+    flags: list[str],
+    expected_port: int,
+    expected_log: bool,
+    expected_timeout: float,
+    expected_waterfall_limit: int,
+    expected_recording_limit: int,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -721,12 +1126,27 @@ def test_web_cli_authenticated_lan_resolves_secret_and_configures_tls(
     ] = []
 
     def fake_create_app(
-        *args: object,
+        *factories: Callable[[], _ClientWithTimeout],
         home_assistant_ingress: bool = False,
         lan_authentication: WebDashboardAuthentication | None = None,
         managed_theme_root: Path | None = None,
     ) -> object:
-        del args
+        assert _client_timeouts(*factories) == (expected_timeout,) * 5
+        api_client = factories[0]()
+        assert isinstance(api_client, cli.DaemonApiClient)
+        assert api_client.max_response_bytes == 1_048_576
+        event_client = factories[1]()
+        assert isinstance(event_client, cli.DaemonEventClient)
+        assert event_client.max_event_bytes == 1_048_576
+        pcmu_client = factories[2]()
+        assert isinstance(pcmu_client, cli.DaemonPcmuClient)
+        assert (pcmu_client.max_endpoint_bytes, pcmu_client.max_frame_bytes) == (4_096, 131_072)
+        waterfall_client = factories[4]()
+        assert isinstance(waterfall_client, cli.DaemonWaterfallClient)
+        assert waterfall_client.max_record_bytes == expected_waterfall_limit
+        recording_client = factories[3]()
+        assert isinstance(recording_client, cli.DaemonRecordingFileClient)
+        assert recording_client.max_content_bytes == expected_recording_limit
         assert home_assistant_ingress is False
         assert lan_authentication is not None
         assert managed_theme_root is not None
@@ -778,33 +1198,32 @@ def test_web_cli_authenticated_lan_resolves_secret_and_configures_tls(
             "--lan-listen-address",
             "192.168.0.25",
             "--lan-origin",
-            "https://scanner.example:8443",
+            f"https://scanner.example:{expected_port}",
             "--lan-password-env",
             "SDSCTL_WEB_PASSWORD",
             "--lan-tls-certfile",
             str(certificate),
             "--lan-tls-keyfile",
             str(private_key),
-            "--listen-port",
-            "8443",
-            "--no-access-log",
+            *flags,
         ],
+        configuration_paths=_web_configuration_paths(tmp_path, system=_LOOPBACK_PREFERENCES),
         environ={"SDSCTL_WEB_PASSWORD": "correct horse battery staple"},
     )
 
     assert result == 0
     assert len(authentications) == 1
     authentication = authentications[0]
-    assert authentication.origin == "https://scanner.example:8443"
+    assert authentication.origin == f"https://scanner.example:{expected_port}"
     assert authentication.password_matches("correct horse battery staple")
     assert "correct horse battery staple" not in repr(authentication)
     assert server_calls == [
         (
             app,
             "192.168.0.25",
-            8443,
+            expected_port,
             True,
-            False,
+            expected_log,
             certificate,
             private_key,
         )

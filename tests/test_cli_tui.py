@@ -50,6 +50,7 @@ class FakeTuiRadio:
 
 def test_tui_cli_uses_replay_radio_and_selected_theme(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     captured: dict[str, object] = {}
 
@@ -70,7 +71,11 @@ def test_tui_cli_uses_replay_radio_and_selected_theme(
                 "250",
                 "--stale-after",
                 "1.5",
-            ]
+            ],
+            configuration_paths=resolve_configuration_paths(
+                environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc",
+            ),
+            environ={},
         )
         == 0
     )
@@ -85,6 +90,9 @@ def test_tui_cli_uses_replay_radio_and_selected_theme(
     assert captured["palette"] is DEFAULT_LIGHT_THEME
     assert captured["interval_ms"] == 250
     assert captured["stale_after"] == 1.5
+    assert captured["psi_auto_recover"] is True
+    assert captured["psi_recover_after"] == 10.0
+    assert captured["psi_recovery_cooldown"] == 60.0
     assert captured["startup_view"] == "dashboard"
     assert captured["audio_session"] is None
     radio = captured["radio"]
@@ -94,6 +102,103 @@ def test_tui_cli_uses_replay_radio_and_selected_theme(
     assert isinstance(snapshot, RadioStateSnapshot)
     assert snapshot.system == "Example P25 System"
     assert snapshot.channel == "Example Dispatch"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "interval_ms", "stale_after"),
+    [([], 250, 2.5), (["--interval", "500", "--stale-after", "3"], 500, 3.0)],
+)
+def test_tui_timing_configuration_reaches_replay_entry_point(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    overrides: list[str],
+    interval_ms: int,
+    stale_after: float,
+) -> None:
+    paths = resolve_configuration_paths(
+        environ={},
+        home=tmp_path / "home",
+        system_config_dir=tmp_path / "etc",
+    )
+    paths.system_config_dir.mkdir(parents=True)
+    paths.user_config_dir.mkdir(parents=True)
+    paths.system_config_file.write_text(
+        "version = 1\n[application]\ntui_interval_ms = 750\ntui_stale_after = 2.5\n",
+        encoding="utf-8",
+    )
+    paths.user_config_file.write_text(
+        "version = 1\n[application]\ntui_interval_ms = 250\n",
+        encoding="utf-8",
+    )
+    captured: dict[str, object] = {}
+    monkeypatch.setattr("sds200.tui.run_tui", lambda **kwargs: captured.update(kwargs))
+
+    assert cli.main(
+        ["--replay", str(FIXTURE), "tui", *overrides],
+        configuration_paths=paths,
+        environ={},
+    ) == 0
+
+    assert captured["interval_ms"] == interval_ms
+    assert captured["stale_after"] == stale_after
+
+
+@pytest.mark.parametrize(
+    ("file_enabled", "overrides", "expected"),
+    [
+        (False, [], (False, 25.0, 90.0)),
+        (
+            False,
+            [
+                "--psi-auto-recover",
+                "--psi-recover-after", "10",
+                "--psi-recovery-cooldown", "60",
+            ],
+            (True, 10.0, 60.0),
+        ),
+        (
+            True,
+            ["--no-psi-auto-recover", "--psi-recovery-cooldown", "0"],
+            (False, 25.0, 0.0),
+        ),
+    ],
+)
+def test_standalone_tui_psi_recovery_uses_file_and_explicit_flag_precedence(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    file_enabled: bool,
+    overrides: list[str],
+    expected: tuple[bool, float, float],
+) -> None:
+    paths = resolve_configuration_paths(
+        environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc",
+    )
+    paths.system_config_dir.mkdir(parents=True)
+    paths.user_config_dir.mkdir(parents=True)
+    paths.system_config_file.write_text(
+        "version = 1\n[application]\ntui_psi_recover_after = 15\n"
+        "tui_psi_recovery_cooldown = 90\n",
+        encoding="utf-8",
+    )
+    paths.user_config_file.write_text(
+        "version = 1\n[application]\ntui_psi_recover_after = 25\n"
+        f"tui_psi_auto_recover = {str(file_enabled).lower()}\n",
+        encoding="utf-8",
+    )
+    captured: dict[str, object] = {}
+    monkeypatch.setattr("sds200.tui.run_tui", lambda **kwargs: captured.update(kwargs))
+
+    assert cli.main(
+        ["--replay", str(FIXTURE), "tui", *overrides],
+        configuration_paths=paths,
+        environ={"SDSCTL_TUI_PSI_RECOVER_AFTER": "100"},
+    ) == 0
+
+    assert (
+        captured["psi_auto_recover"],
+        captured["psi_recover_after"],
+        captured["psi_recovery_cooldown"],
+    ) == expected
 
 
 def test_tui_startup_view_cli_override_wins_over_application_file(
@@ -433,6 +538,8 @@ def test_tui_cli_uses_daemon_without_opening_scanner_or_rtsp(
     assert captured["firmware"] == "Version 1.26.01"
     assert captured["connected"] is True
     assert captured["startup_view"] == "dashboard"
+    assert captured["interval_ms"] == 500
+    assert captured["stale_after"] == 3.0
     assert captured["connection_target"] is None
     assert captured["front_panel_inventory"] == (
         front_panel_inventory_snapshot("SDS200") if display_capable else None
@@ -506,9 +613,25 @@ def test_tui_cli_uses_daemon_without_opening_scanner_or_rtsp(
     assert not waterfall_client.connected
 
 
+@pytest.mark.parametrize(
+    ("overrides", "expected_recovery"),
+    [
+        ([], (True, 10.0, 60.0)),
+        (
+            [
+                "--no-psi-auto-recover",
+                "--psi-recover-after", "20",
+                "--psi-recovery-cooldown", "0",
+            ],
+            (False, 20.0, 0.0),
+        ),
+    ],
+)
 def test_tui_cli_remote_profile_builds_independent_authenticated_services(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    overrides: list[str],
+    expected_recovery: tuple[bool, float, float],
 ) -> None:
     captured: dict[str, object] = {}
     paths = resolve_configuration_paths(
@@ -531,7 +654,12 @@ def test_tui_cli_remote_profile_builds_independent_authenticated_services(
     paths.user_config_file.write_text(
         "version = 1\n\n"
         "[application]\n"
-        'tui_startup_view = "mimic"\n',
+        'tui_startup_view = "mimic"\n'
+        "tui_interval_ms = 750\n"
+        "tui_stale_after = 4.5\n"
+        "tui_psi_auto_recover = false\n"
+        "tui_psi_recover_after = 40\n"
+        "tui_psi_recovery_cooldown = 120\n",
         encoding="utf-8",
     )
 
@@ -611,6 +739,7 @@ def test_tui_cli_remote_profile_builds_independent_authenticated_services(
             "--remote-profile",
             "pi-display",
             "--managed-display",
+            *overrides,
         ],
         configuration_paths=paths,
         environ={},
@@ -624,6 +753,13 @@ def test_tui_cli_remote_profile_builds_independent_authenticated_services(
     assert captured["endpoint"] == DAEMON_REMOTE_CLIENT_ENDPOINT
     assert captured["connection_target"] == "192.168.20.41:50443"
     assert captured["startup_view"] == "mimic"
+    assert captured["interval_ms"] == 750
+    assert captured["stale_after"] == 4.5
+    assert (
+        captured["psi_auto_recover"],
+        captured["psi_recover_after"],
+        captured["psi_recovery_cooldown"],
+    ) == expected_recovery
     assert captured["display_source"] is not None
     assert captured["front_panel_inventory"] is None
     assert captured["snapshot"].channel == "Remote Dispatch"

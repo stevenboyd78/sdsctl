@@ -49,6 +49,10 @@ DAEMON_API_DEFAULT_CONTROL_TIMEOUT = 2.0
 DAEMON_API_MAX_CONTROL_TIMEOUT = 2.0
 DAEMON_API_DEFAULT_HOLD_STATE_TIMEOUT = 4.0
 DAEMON_API_MAX_HOLD_STATE_TIMEOUT = 4.0
+DAEMON_API_MAX_REQUEST_DURATION = max(
+    DAEMON_API_MAX_CONTROL_TIMEOUT,
+    DAEMON_API_MAX_HOLD_STATE_TIMEOUT,
+)
 _HOLD_STATE_SCOPES = ("system", "department", "site", "channel")
 
 
@@ -531,10 +535,7 @@ class DaemonReadOnlyApi:
 
     @property
     def maximum_request_seconds(self) -> float:
-        return max(
-            DAEMON_API_MAX_CONTROL_TIMEOUT,
-            DAEMON_API_MAX_HOLD_STATE_TIMEOUT,
-        )
+        return DAEMON_API_MAX_REQUEST_DURATION
 
     def handle_payload(self, payload: object) -> DaemonApiResponse:
         return self._handle_payload(

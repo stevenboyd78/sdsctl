@@ -102,6 +102,20 @@ theme = "dark"
 log_level = "INFO"
 log_file = "/var/log/sdsctl.log"
 tui_startup_view = "dashboard"
+tui_interval_ms = 500
+tui_stale_after = 3.0
+tui_psi_auto_recover = true
+tui_psi_recover_after = 10.0
+tui_psi_recovery_cooldown = 60.0
+web_loopback_port = 8123
+web_loopback_access_log = false
+web_loopback_daemon_timeout = 3.5
+web_loopback_daemon_max_response_bytes = 1048576
+web_loopback_daemon_max_event_bytes = 1048576
+web_loopback_daemon_pcmu_max_endpoint_bytes = 4096
+web_loopback_daemon_pcmu_max_frame_bytes = 131072
+web_loopback_daemon_waterfall_max_record_bytes = 65536
+web_loopback_daemon_recording_file_max_content_bytes = 8589934592
 ```
 
 Unknown top-level fields, unsupported application fields, malformed TOML,
@@ -124,6 +138,20 @@ path without including unsupported field values.
 | `log_level` | unset | `SDSCTL_LOG_LEVEL` | `--log-level`, `-v`, `-vv` |
 | `log_file` | unset | `SDSCTL_LOG_FILE` | `--log-file` |
 | `tui_startup_view` | `dashboard` | none | `tui --startup-view` |
+| `tui_interval_ms` | `500` ms | none | `tui --interval` |
+| `tui_stale_after` | `3.0` seconds | none | `tui --stale-after` |
+| `tui_psi_auto_recover` | `true` | none | `tui --psi-auto-recover`, `tui --no-psi-auto-recover` |
+| `tui_psi_recover_after` | `10.0` seconds | none | `tui --psi-recover-after` |
+| `tui_psi_recovery_cooldown` | `60.0` seconds | none | `tui --psi-recovery-cooldown` |
+| `web_loopback_port` | `8000` | none | `web --listen-port` |
+| `web_loopback_access_log` | `true` | none | `web --access-log`, `web --no-access-log` |
+| `web_loopback_daemon_timeout` | 5.0 seconds if omitted | none | `web --daemon-timeout` |
+| `web_loopback_daemon_max_response_bytes` | 1048576 bytes if omitted | none | `web --daemon-max-response-bytes` |
+| `web_loopback_daemon_max_event_bytes` | 1048576 bytes if omitted | none | `web --daemon-max-event-bytes` |
+| `web_loopback_daemon_pcmu_max_endpoint_bytes` | 4096 bytes if omitted | none | `web --daemon-pcmu-max-endpoint-bytes` |
+| `web_loopback_daemon_pcmu_max_frame_bytes` | 131072 bytes if omitted | none | `web --daemon-pcmu-max-frame-bytes` |
+| `web_loopback_daemon_waterfall_max_record_bytes` | 65536 bytes if omitted | none | `web --daemon-waterfall-max-record-bytes` |
+| `web_loopback_daemon_recording_file_max_content_bytes` | 8589934592 bytes (8 GiB) if omitted | none | `web --daemon-recording-file-max-content-bytes` |
 
 `reconnect_attempts = 0` means retry indefinitely. Delay values must be positive,
 the multiplier must be at least `1`, and the maximum delay must be at least the
@@ -163,26 +191,153 @@ returns from Mimic-SDS to the dashboard. The optional `tui --startup-view`
 argument is a temporary highest-precedence override and is not required for a
 managed service.
 
-There is intentionally no environment-variable spelling for this setting.
-Durable selection belongs in the ordinary versioned application file, and a
-temporary selection belongs on the command line.
+`tui_interval_ms` is a positive integer in milliseconds for a standalone TUI's
+scanner PSI updates. A daemon-backed TUI receives updates at the daemon's own
+cadence. `tui_stale_after` is a positive finite number in seconds and sets the
+live-state freshness threshold in either TUI mode. Set the two fields
+independently. An explicit TUI flag overrides the corresponding setting for
+that invocation.
+
+`tui_psi_auto_recover` enables automatic recovery for the standalone TUI. The
+recovery threshold is a positive finite number in seconds since the last
+scanner update. Recovery waits at least as long as `tui_stale_after`. The
+cooldown is a nonnegative finite number in seconds between attempts. Set
+`tui_psi_auto_recover = false` for warning-only behavior. These file settings
+apply to the standalone TUI. Daemon-backed and managed-display TUI launches
+continue to use their built-in recovery defaults and any explicit launch flags.
+
+`web_loopback_port` accepts an integer from 1 through 65535.
+`web_loopback_access_log` accepts the TOML boolean `true` or `false`.
+`web_loopback_daemon_timeout` accepts a positive finite number of seconds and
+supplies the existing daemon client timeout for API, events, PCMU, recording
+files, and Waterfall. The `web_loopback_daemon_max_response_bytes` and
+`web_loopback_daemon_max_event_bytes` settings accept positive integers
+for the respective daemon API response and event limits, in bytes.
+The PCMU endpoint limit accepts a positive whole number. The PCMU frame
+limit must be between the 82-byte protocol header and the 131072-byte
+browser limit. The Waterfall limit accepts whole numbers from 1 through the
+65536-byte browser limit and applies to each received daemon record. The
+recording-file limit accepts positive whole numbers of bytes and applies to
+each completed recording the Web client receives for playback or download.
+These settings apply to ordinary loopback Web launches.
+An explicit CLI option overrides
+the corresponding preference for that invocation, including
+`sdsctl web --listen-port 8000 --access-log` to restore the built-in values once.
+The listen address is selected on the CLI. Authenticated LAN, Home Assistant
+Ingress and container exposure use their own explicit invocation options and
+built-in defaults for port, access logging, daemon timeouts and receive limits.
+
+## Daemon runtime timing settings
+
+Pass `--runtime-config FILE` to `sdsctl daemon` to keep the scanner owner's
+PSI (periodic scanner information), network audio timing, and daemon API
+timeouts in one versioned TOML file.
+For a system service, you can store the file at `/etc/sdsctl/daemon-runtime.toml`
+and use that absolute path in the service command.
+
+```toml
+version = 1
+
+[psi]
+interval_ms = 500
+timeout_seconds = 3.0
+auto_recover = true
+recover_after_seconds = 10.0
+recovery_cooldown_seconds = 60.0
+
+[audio]
+rtsp_timeout_seconds = 5.0
+keepalive_interval_seconds = 15.0
+
+[api]
+client_timeout_seconds = 5.0
+shutdown_timeout_seconds = 5.0
+```
+
+Omit any setting to use its built-in value shown above. The interval is
+a positive whole number of milliseconds. The initial response timeout
+and recovery threshold are positive finite seconds, and the recovery
+cooldown allows zero. Set `auto_recover = false` to disable recovery
+after a period of silence. With a USB scanner, this also disables the
+startup fallback that permits waiting for PSI to recover.
+
+The audio values specify positive finite seconds for RTSP operations and
+the interval between RTSP keepalive requests. They apply when the daemon
+uses network audio.
+
+API timeouts are positive finite seconds. The client timeout limits how
+long an idle API connection can wait for its next request. The shutdown
+timeout limits the wait for API workers to finish and must exceed the
+maximum request duration of four seconds. Both apply to the local API and
+to the API inside a separately enabled remote daemon service.
+
+Command-line flags override individual file values for one launch. Use
+`--rtsp-timeout` or `--keepalive-interval` for audio timing and
+`--api-client-timeout` or `--api-shutdown-timeout` for API timing. Use
+`--interval 750 --psi-auto-recover` to override those two PSI values.
+A selected file must be readable and valid before the daemon selects a
+scanner. This file configures the daemon even when a TUI or Web client
+is viewing it. An independently connected TUI uses its own configuration.
+
+## Asterisk Music on Hold timing
+
+Use these optional `[application]` fields to set timing for
+`sdsctl asterisk-moh`. The system application file is
+`/etc/sdsctl/config.toml`. The service account's user application file
+can override it.
+
+```toml
+version = 1
+
+[application]
+asterisk_moh_rtsp_timeout = 2.0
+asterisk_moh_keepalive_interval = 15.0
+asterisk_moh_buffer_seconds = 1.0
+asterisk_moh_stop_timeout = 1.0
+```
+
+Values are positive finite seconds. The stdout worker's stop timeout
+must exceed its 0.05-second polling interval. Omitted values use the
+defaults shown above. Use `--rtsp-timeout`, `--keepalive-interval`,
+`--buffer-seconds`, or `--stop-timeout` to override a saved value for one
+launch. Select the scanner, RTSP port, and RTP bind address or port
+with their existing options. See [Audio and recording](audio.md) for
+the Asterisk custom process and shutdown behavior.
+
+## TUI playback buffer and recording history
+
+```toml
+version = 1
+
+[application]
+tui_audio_buffer_ms = 250
+tui_audio_history_limit = 100
+```
+
+These optional positive integers set the playback queue in milliseconds and
+the maximum number of compatible recordings shown in a user-launched TUI.
+They apply to direct scanner and ordinary daemon-client launches. The defaults
+are shown above. For one launch, `--audio-buffer-ms` and
+`--audio-history-limit` override the respective saved values.
+
+Set buffer and history limits for managed displays in the
+[service configuration](service-configuration.md).
 
 ## Startup and runtime configuration coverage
 
 Safe, durable, non-secret preferences should ultimately be expressible in a
 versioned configuration document. Command-line forms remain useful as
-temporary higher-precedence overrides. This first slice adds only the bounded
-TUI startup-view preference; it does not convert every runtime option at once.
+temporary higher-precedence overrides. The TUI startup view, timing and
+audio limits, ordinary loopback listener preferences, daemon PSI, RTSP and API timing,
+and Asterisk Music on Hold timing are covered above.
 
 The remaining long-running CLI surface was inventoried for staged follow-up:
 
 | Surface | Configuration-coverage gaps to evaluate | Boundary |
 | --- | --- | --- |
-| TUI timing and recovery | `--interval`, `--stale-after`, `--psi-auto-recover`, `--psi-recover-after`, `--psi-recovery-cooldown` | Safe non-secret preferences; candidates for the application file |
-| TUI audio and recording | playback device, buffer/history limits, recording directory/template/organization/metadata, and RTSP/RTP timing | Split durable preferences from overwrite requests and machine-specific endpoints before adding fields |
-| Daemon runtime | PSI timing/recovery, RTSP/RTP timing, recording directory, and API/event/audio client, queue, size, send, and shutdown limits | Prefer typed daemon configuration; retain conservative bounds and validation |
-| Native web runtime | loopback listener port and access-log policy, plus daemon-client timeouts and size limits | Bind/exposure, TLS, authentication, password, experimental-device, and Home Assistant/container modes remain deliberate security boundaries |
-| Asterisk MOH | RTSP/RTP, buffering, and shutdown timing | Candidate only where it cannot weaken transport or shutdown bounds |
+| TUI audio and recording | playback device, recording directory/template/organization/metadata, and RTSP/RTP timing | Split durable preferences from overwrite requests and machine-specific endpoints before adding fields |
+| Daemon runtime | RTP timing, recording directory, API client counts and request sizes, and event and audio resource limits | Extend typed daemon configuration where it preserves conservative bounds and validation |
+| Native web runtime | ordinary loopback preferences covered above | Bind/exposure, TLS, authentication, password, experimental-device, and Home Assistant/container modes remain deliberate security boundaries |
 
 This inventory does not make credentials, secret values, one-shot actions,
 destructive requests, enrollment/bootstrap operations, or explicit safety and

@@ -8,6 +8,21 @@ to follow [Semantic Versioning](https://semver.org/) as the public API matures.
 
 ### Added
 
+- Configure the standalone TUI PSI interval and the standalone or daemon-backed
+  TUI freshness threshold in the application TOML file. Explicit TUI flags
+  take precedence for a single launch.
+- Save standalone TUI automatic PSI recovery preferences in the application
+  TOML file, including the recovery threshold and cooldown.
+- Persist the daemon client timeout and API, event, PCMU, Waterfall, and
+  completed recording receive limits for ordinary loopback Web in `config.toml`.
+- Load saved daemon PSI timing and recovery settings from an optional
+  versioned runtime configuration file. Existing daemon flags override it.
+- Save the daemon's RTSP timeout and keepalive interval in the runtime
+  configuration file, with individual command-line overrides.
+- Save the daemon API client idle timeout and worker shutdown timeout in
+  the runtime configuration file, with individual command-line overrides.
+- Save Asterisk Music on Hold transport and stdout timing in the application TOML.
+- Save TUI playback-buffer and recording-history limits in the application TOML.
 - Collapse or expand groups in the read-only Favorites hierarchy. Name search
   can reveal matches inside collapsed groups without changing which groups are open.
 - Filter saved Favorites profiles by SDS100 or SDS200 compatibility, including
