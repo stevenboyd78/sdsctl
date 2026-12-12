@@ -676,7 +676,7 @@ def create_web_dashboard_app(
             ftp_source=favorites_profile_ftp_source,
             operator_session_active=(
                 lan_authentication.operator_session_active
-                if favorites_profile_ftp_source is not None and lan_authentication is not None
+                if favorites_profile_editing and lan_authentication is not None
                 else None
             ),
         )
