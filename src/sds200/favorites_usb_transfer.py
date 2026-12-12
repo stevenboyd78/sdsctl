@@ -12,6 +12,8 @@ import unicodedata
 import zipfile
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .favorites_comparison import FavoritesComparisonSource
 from .favorites_editing import (
@@ -30,7 +32,14 @@ from .favorites_profile_store import (
 )
 from .favorites_storage import FavoritesStorageDocument, FavoritesStorageSnapshot
 from .favorites_storage_evidence import favorites_storage_snapshot_sha256
-from .favorites_write_plan import plan_favorites_write
+from .favorites_storage_usb import (
+    DEFAULT_LINUX_MOUNTINFO_PATH,
+    DEFAULT_LINUX_SYS_DEV_BLOCK_DIRECTORY,
+)
+from .favorites_write_plan import FavoritesWritePlan, plan_favorites_write
+
+if TYPE_CHECKING:
+    from .favorites_write_usb import FavoritesUsbWritePreflight
 
 _FORMAT = "sdsctl.favorites-usb-transfer"
 _MANIFEST = "manifest.json"
@@ -277,7 +286,7 @@ def _decode_transfer(
 def _preview_rename(
     current: FavoritesStorageSnapshot,
     intended: FavoritesStorageSnapshot,
-) -> tuple[str, int, str, str]:
+) -> tuple[str, int, str, str, FavoritesWritePlan]:
     if current.catalog_bytes != intended.catalog_bytes or tuple(
         doc.filename for doc in current.documents
     ) != tuple(doc.filename for doc in intended.documents):
@@ -334,7 +343,49 @@ def _preview_rename(
         raise FavoritesUsbTransferError(
             "A Favorites transfer must preserve every byte outside the Name Tag."
         )
-    return source.baseline_document.filename, index, old.fields[2], new.fields[2]
+    return source.baseline_document.filename, index, old.fields[2], new.fields[2], plan
+
+
+def _decode_sds100_transfer(
+    data: bytes,
+    compatibility: FavoritesProfileCompatibility,
+) -> tuple[_Manifest, FavoritesStorageSnapshot, FavoritesStorageSnapshot]:
+    if type(data) is not bytes:
+        raise TypeError("Favorites transfer requires archive bytes.")
+    if compatibility is not FavoritesProfileCompatibility.SDS100:
+        raise FavoritesUsbTransferError(
+            "Favorites transfer preview requires explicit SDS100 compatibility."
+        )
+    return _decode_transfer(data)
+
+
+def _describe_transfer(
+    data: bytes,
+    manifest: _Manifest,
+    baseline: FavoritesStorageSnapshot,
+    intended: FavoritesStorageSnapshot,
+) -> tuple[FavoritesUsbTransferPreview, FavoritesWritePlan]:
+    try:
+        filename, source_index, previous_name, intended_name, plan = _preview_rename(
+            baseline, intended,
+        )
+    except FavoritesUsbTransferError:
+        raise
+    except ValueError:
+        raise FavoritesUsbTransferError(
+            "Favorites transfer source records fail exact rename review."
+        ) from None
+    preview = FavoritesUsbTransferPreview(
+        manifest.profile_id,
+        manifest.baseline_revision,
+        manifest.intended_revision,
+        hashlib.sha256(data).hexdigest(),
+        filename,
+        source_index,
+        previous_name,
+        intended_name,
+    )
+    return preview, plan
 
 
 def preview_favorites_usb_transfer(
@@ -347,33 +398,33 @@ def preview_favorites_usb_transfer(
 
     if type(data) is not bytes or not isinstance(current, FavoritesStorageSnapshot):
         raise TypeError("Favorites transfer preview requires archive bytes and a current snapshot.")
-    if compatibility is not FavoritesProfileCompatibility.SDS100:
-        raise FavoritesUsbTransferError(
-            "Favorites transfer preview requires explicit SDS100 compatibility."
-        )
-    manifest, baseline, intended = _decode_transfer(data)
+    manifest, baseline, intended = _decode_sds100_transfer(data, compatibility)
     if baseline != current:
         raise FavoritesUsbTransferError(
             "Current Favorites do not exactly match the transfer baseline."
         )
-    try:
-        filename, source_index, previous_name, intended_name = _preview_rename(current, intended)
-    except FavoritesUsbTransferError:
-        raise
-    except ValueError:
-        raise FavoritesUsbTransferError(
-            "Favorites transfer source records fail exact rename review."
-        ) from None
-    return FavoritesUsbTransferPreview(
-        manifest.profile_id,
-        manifest.baseline_revision,
-        manifest.intended_revision,
-        hashlib.sha256(data).hexdigest(),
-        filename,
-        source_index,
-        previous_name,
-        intended_name,
+    preview, _ = _describe_transfer(data, manifest, baseline, intended)
+    return preview
+
+
+def review_favorites_usb_transfer(
+    data: bytes,
+    path: Path,
+    *,
+    compatibility: FavoritesProfileCompatibility,
+    mountinfo_path: Path = DEFAULT_LINUX_MOUNTINFO_PATH,
+    sys_dev_block_directory: Path = DEFAULT_LINUX_SYS_DEV_BLOCK_DIRECTORY,
+) -> tuple[FavoritesUsbTransferPreview, FavoritesUsbWritePreflight]:
+    """Match a reviewed transfer to an explicitly selected mounted USB target."""
+
+    from .favorites_write_usb import preflight_favorites_usb_write
+
+    manifest, baseline, intended = _decode_sds100_transfer(data, compatibility)
+    preview, plan = _describe_transfer(data, manifest, baseline, intended)
+    preflight = preflight_favorites_usb_write(
+        plan, path, mountinfo_path, sys_dev_block_directory=sys_dev_block_directory,
     )
+    return preview, preflight
 
 
 def _saved_snapshot_members(
