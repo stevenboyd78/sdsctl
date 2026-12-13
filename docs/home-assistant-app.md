@@ -602,7 +602,8 @@ You can include `uix` or `card_mod` styling settings in the YAML for any
 bundled card. If you already use [UIX](https://github.com/Lint-Free-Technology/uix)
 or [card-mod](https://github.com/thomasloven/lovelace-card-mod), the extension
 applies these settings to the card. The cards inherit Home Assistant theme
-styles without either extension.
+styles without either extension. See [Native card themes](#native-card-themes)
+for the tested setup and an example of per-card styling.
 
 After registering the resource, add **SDS200 Scanner** from the Home Assistant
 card picker. The card uses Home Assistant's built-in graphical form editor.
@@ -643,9 +644,7 @@ With `palette: theme`, the compact Scanner card follows the active Home
 Assistant theme through the native `ha-card` element. This includes the card's
 background, border, and shadow, plus the theme's title and text styling.
 Choose the theme in Home Assistant's dashboard or profile settings.
-[UIX's custom card styling](https://github.com/Lint-Free-Technology/uix/blob/master/docs/source/developers/cards.md)
-can target the native `ha-card` surface. An explicit scanner palette sets the
-scanner colors independently.
+An explicit scanner palette sets the scanner colors independently.
 
 Use the actual entity IDs created by the SDS200 MQTT Discovery device. The card
 remains deliberately read-only. Milestone 20.12.3 scanner controls are separate
@@ -824,6 +823,37 @@ node scripts/audit_web_dashboard_browser.mjs \
   --timeout-ms 30000 \
   --waterfall-screenshot-dir docs/assets/home-assistant
 ```
+
+### Native card themes
+
+Choose a Home Assistant theme for the dashboard view or profile. For example,
+select **LCARS Default** after installing HA-LCARS. The compact **SDS200
+Scanner** card follows native theme variables such as `--ha-card-background`,
+`--ha-card-border-color`, and `--ha-card-header-color` with `palette: theme`.
+The outer **SDS200 Display** card follows the same Home Assistant theme. Its
+scanner face uses the selected palette, such as `black_on_white`.
+
+If you already use UIX, add this top-level block to the YAML of the card you
+want to outline. It targets the outer card surface and leaves the Display
+scanner face in its selected palette.
+
+```yaml
+uix:
+  style: |
+    ha-card, :host(ha-card) {
+      outline: 2px dashed rgb(29, 211, 162);
+      outline-offset: -3px;
+    }
+```
+
+The stock Markdown, SDS200 Scanner, and SDS200 Display cards were compared
+in a disposable Lovelace Sections view on Home Assistant Core `2026.12.2`
+with frontend `20261125.5`. The comparison covered the default theme and
+HA-LCARS `4.1.4` with UIX `9.2.1`, at desktop (1280 × 800) and phone
+(390 × 844) viewports on initial load and refresh. The fixture used fictional
+entities and fallback fonts and focused on native cards in Lovelace.
+[HA-LCARS release](https://github.com/th3jesta/ha-lcars/releases/tag/HA-LCARS-4.1.4)
+· [UIX card styling for the tested version](https://github.com/Lint-Free-Technology/uix/blob/dba5753f481dd2da826811f8a1a17af03d64cc2a/docs/source/using/cards.md)
 
 ## Security boundary
 
