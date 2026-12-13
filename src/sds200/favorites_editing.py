@@ -856,6 +856,36 @@ def replace_favorites_channel_alert_color(
     return intended, before, value
 
 
+def favorites_channel_alert_pattern(record: FavoritesSourceRecord) -> str | None:
+    """Return the editable pattern for a supported named alert light."""
+
+    if favorites_channel_alert_color(record) is None:
+        return None
+    return record.fields[_CHANNEL_ALERT_PATTERN_FIELD_INDEX]
+
+
+def replace_favorites_channel_alert_pattern(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace one saved alert pattern while preserving its named color."""
+
+    before = favorites_channel_alert_pattern(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported alert pattern.")
+    if (
+        type(value) is not str
+        or value not in _CONVENTIONAL_CHANNEL_ALERT_PATTERNS
+        or value == before
+    ):
+        raise FavoritesRecordEditError("Choose a different supported alert pattern.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_ALERT_PATTERN_FIELD_INDEX, value,
+    )
+    return intended, before, value
+
+
 def favorites_channel_priority(record: FavoritesSourceRecord) -> str | None:
     """Return saved Priority for one unbound, standard channel row."""
 

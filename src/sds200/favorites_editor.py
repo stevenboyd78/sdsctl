@@ -18,6 +18,7 @@ from .favorites_editing import (
     favorites_channel_value,
     rename_favorites_record,
     replace_favorites_channel_alert_color,
+    replace_favorites_channel_alert_pattern,
     replace_favorites_channel_alert_tone,
     replace_favorites_channel_alert_volume,
     replace_favorites_channel_attenuation,
@@ -540,6 +541,17 @@ class FavoritesEditorSession:
         """Apply a saved conventional-channel color and return its reviewed values."""
 
         intended, before, after = replace_favorites_channel_alert_color(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
+
+    def set_channel_alert_pattern(
+        self, path: FavoritesNavigationPath, value: str,
+    ) -> tuple[str, str]:
+        """Apply a saved conventional-channel pattern and return its reviewed values."""
+
+        intended, before, after = replace_favorites_channel_alert_pattern(
             self._intended_snapshot, self.target(path), value,
         )
         self._replace_intended(intended)
