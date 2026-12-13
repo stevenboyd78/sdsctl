@@ -17,6 +17,7 @@ from .favorites_editing import (
     favorites_channel_copy_settings,
     favorites_channel_value,
     new_favorites_conventional_channel,
+    new_favorites_p25_talkgroup,
     rename_favorites_record,
     replace_favorites_channel_alert_color,
     replace_favorites_channel_alert_pattern,
@@ -34,7 +35,11 @@ from .favorites_editing import (
     select_favorites_record_target,
 )
 from .favorites_file import FavoritesSourceRecord
-from .favorites_hierarchy import FavoritesConventionalDepartment
+from .favorites_hierarchy import (
+    FavoritesConventionalDepartment,
+    FavoritesTrunkDepartment,
+    FavoritesTrunkSystem,
+)
 from .favorites_navigation import (
     FavoritesNavigation,
     FavoritesNavigationNode,
@@ -260,6 +265,37 @@ def can_create_favorites_conventional_channel(node: FavoritesNavigationNode) -> 
     group = department.source.record
     anchor = department.channels[-1].source.record if department.channels else group
     return can_copy_into_favorites_department(group) and bool(anchor.line_ending)
+
+
+def can_create_favorites_p25_talkgroup(
+    node: FavoritesNavigationNode, parent: FavoritesNavigationNode | None,
+) -> bool:
+    """Recognize a positionally owned standard P25 system and department."""
+
+    department = node.source
+    if (
+        not isinstance(department, FavoritesTrunkDepartment)
+        or parent is None or parent.path != node.path.parent
+        or not isinstance(parent.source, FavoritesTrunkSystem)
+    ):
+        return False
+    system = parent.source.source.record
+    group = department.source.record
+    if (
+        system.field_count != 22 or system.fields[:2] != ("", "")
+        or system.fields[5] != "P25Standard"
+        or not can_copy_into_favorites_department(group) or group.fields[7] != "Circle"
+    ):
+        return False
+    # A standard department's TGIDs immediately follow the group in source order.
+    # Leave explicit bindings, extended records and intervening records untouched.
+    return all(
+        item.source.source_index == department.source.source_index + number
+        and item.source.record.field_count == 17
+        and item.source.record.fields[:2] == ("", "")
+        and item.source.record.line_ending
+        for number, item in enumerate(department.channels, start=1)
+    )
 
 
 def _snapshot_digest(snapshot: FavoritesStorageSnapshot) -> bytes:
@@ -673,6 +709,32 @@ class FavoritesEditorSession:
             create_favorites_record_after(self._intended_snapshot, anchor, record),
         )
         return frequency, settings
+
+    def create_p25_talkgroup(
+        self,
+        path: FavoritesNavigationPath,
+        *,
+        name: str,
+        value: str,
+        service_type: str,
+    ) -> tuple[str, tuple[tuple[str, str], ...]]:
+        """Append an ordinary talkgroup to the exact selected P25 department."""
+
+        node = self.node(path)
+        parent = self.node(path.parent) if path.parent is not None else None
+        if not can_create_favorites_p25_talkgroup(node, parent):
+            raise FavoritesEditorError("Choose a supported unbound P25 talkgroup department.")
+        anchor = self.target(node.children[-1].path if node.children else path)
+        record = new_favorites_p25_talkgroup(
+            name=name, value=value, service_type=service_type,
+            line_ending=anchor.record.line_ending,
+        )
+        settings = favorites_channel_copy_settings(record)
+        assert settings is not None
+        self._replace_intended(
+            create_favorites_record_after(self._intended_snapshot, anchor, record),
+        )
+        return value, settings
 
     def copy_channel_to_empty_department(
         self,

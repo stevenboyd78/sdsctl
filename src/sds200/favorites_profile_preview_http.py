@@ -1016,7 +1016,7 @@ class FavoritesProfilePreviewHTTP:
             value = payload["value"]
             service_type = payload["service_type"]
             if not isinstance(value, str) or not 1 <= len(value) <= 11:
-                raise _error(422, "Enter a supported frequency in MHz.")
+                raise _error(422, "Enter a supported channel frequency or talkgroup ID.")
             if (
                 not isinstance(service_type, str)
                 or service_type not in FAVORITES_CHANNEL_SERVICE_TYPES

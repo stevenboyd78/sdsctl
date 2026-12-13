@@ -280,6 +280,11 @@
         && /^(?:0|[1-9][0-9]{0,9})$/.test(value) && Number(value) <= 2147483647);
   }
 
+  function validCreatedChannelValue(kind, value) {
+    return validChannelValue(kind, value)
+      && (kind !== "trunk_channel" || (Number(value) >= 1 && Number(value) <= 65534));
+  }
+
   function validChannelCopy(kind, copy) {
     return copy !== null && typeof copy === "object"
       && Array.isArray(copy.source_parents)
@@ -292,9 +297,10 @@
   }
 
   function validChannelCreation(kind, creation) {
-    return kind === "conventional_channel" && creation !== null && typeof creation === "object"
-      && validChannelValue(kind, creation.channel_value)
-      && Array.isArray(creation.settings) && creation.settings.length === 13
+    return creation !== null && typeof creation === "object"
+      && validCreatedChannelValue(kind, creation.channel_value)
+      && Array.isArray(creation.settings)
+      && creation.settings.length === (kind === "conventional_channel" ? 13 : 12)
       && creation.settings.every(field => field !== null
         && typeof field.name === "string" && typeof field.value === "string")
       && creation.settings.some(field =>
@@ -368,7 +374,7 @@
         || !exactKeys(value, keys)
         || (draftKeys.some(key => key !== "can_create_channel") && value.child_count !== 0)
         || (value.can_create_channel !== undefined
-          && (value.can_create_channel !== true || value.kind !== "conventional_department"))
+          && (value.can_create_channel !== true || !DEPARTMENT_KINDS.has(value.kind)))
         || (value.can_receive_channel_copy !== undefined
           && (value.can_receive_channel_copy !== true || !DEPARTMENT_KINDS.has(value.kind)))
         || (value.can_supply_channel_copy !== undefined
@@ -962,9 +968,10 @@
       const tuning = change.operation === "channel-value";
       const frequency = change.kind === "conventional_channel";
       const {verb, fields} = DRAFT_OPERATIONS[change.operation];
-      const action = tuning ? (frequency ? "Change frequency" : "Change talkgroup ID") : verb;
       const copy = change.channel_copy;
       const creation = change.channel_creation;
+      const action = tuning ? (frequency ? "Change frequency" : "Change talkgroup ID")
+        : creation && !frequency ? "Add P25 talkgroup" : verb;
       const entry = change.entry ?? change.kind.replaceAll("_", " ");
       const hierarchy = copy || creation ? change.parents : [...change.parents, entry];
       location.textContent = `${action} · ${hierarchy.join(" › ")}`;
@@ -981,7 +988,8 @@
         const preset = creation.settings.filter(field => field !== serviceType).map(field =>
           field.name === "Audio option" && field.value === "" ? {...field, value: "All"} : field);
         appendReviewField(names, "New name", change.after);
-        appendReviewField(names, "Frequency", `${creation.channel_value} MHz`);
+        appendReviewField(names, frequency ? "Frequency" : "Talkgroup ID",
+          frequency ? `${creation.channel_value} MHz` : creation.channel_value);
         appendReviewField(names, "Service type", `${serviceTypes[serviceType.value]} (ID ${serviceType.value})`);
         const settings = renderSettingsDisclosure("Editor preset settings", preset);
         settings.open = true;
@@ -1079,6 +1087,10 @@
         const frequency = entryNode?.kind === "conventional_channel";
         option.textContent = frequency ? "Change frequency" : "Change talkgroup ID";
       }
+      if (option.value === "create-channel") {
+        option.textContent = entryNode?.kind === "trunk_department"
+          ? "Add P25 talkgroup" : "Add conventional channel";
+      }
     }
     const tuning = operation.value === "channel-value";
     const settingField = CHANNEL_SETTING_FIELDS[operation.value];
@@ -1105,10 +1117,12 @@
       edit[settingOperation].disabled = draftBusy || !selected;
     }
     channelValue.inputMode = frequency ? "decimal" : "numeric";
-    channelValue.pattern = frequency ? "[0-9]{1,4}(\\.[0-9]{1,6})?" : "(0|[1-9][0-9]{0,9})";
+    channelValue.pattern = frequency ? "[0-9]{1,4}(\\.[0-9]{1,6})?"
+      : creating ? "[1-9][0-9]{0,4}" : "(0|[1-9][0-9]{0,9})";
     text(edit["channel-value-label"], frequency ? "Frequency (MHz)" : "Talkgroup ID");
     const formatHelp = frequency ? "Enter MHz with up to six decimal places."
-      : "Enter a decimal talkgroup ID from 0 through 2147483647.";
+      : creating ? "Enter a decimal P25 talkgroup ID from 1 through 65534."
+        : "Enter a decimal talkgroup ID from 0 through 2147483647.";
     text(edit["channel-value-help"], copying
       ? `${formatHelp} Leave blank to keep the source value.` : formatHelp);
     edit["entry-apply"].textContent = DRAFT_OPERATIONS[operation.value].apply;
@@ -1593,8 +1607,11 @@
         const input = edit["channel-value"];
         const source = hierarchyPreview?.byId.get(edit["copy-source"].value);
         if (tuning || creating || input.value) {
-          const kind = creating ? "conventional_channel" : tuning ? entryNode.kind : source?.kind;
-          if (!validChannelValue(kind, input.value)) {
+          const kind = creating
+            ? (entryNode.kind === "trunk_department" ? "trunk_channel" : "conventional_channel")
+            : tuning ? entryNode.kind : source?.kind;
+          const validate = creating ? validCreatedChannelValue : validChannelValue;
+          if (!validate(kind, input.value)) {
             text(edit["edit-status"], edit["channel-value-help"].textContent);
             input.focus();
             return;

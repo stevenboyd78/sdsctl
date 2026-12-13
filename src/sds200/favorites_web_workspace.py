@@ -47,6 +47,7 @@ from .favorites_editor import (
     FavoritesEditorSourceKind,
     FavoritesEditorWriteResult,
     can_create_favorites_conventional_channel,
+    can_create_favorites_p25_talkgroup,
     open_favorites_copied_tree_editor,
 )
 from .favorites_file import FavoritesFileParseError
@@ -303,7 +304,7 @@ class FavoritesProfileChannelCopy:
 
 @dataclass(frozen=True, slots=True)
 class FavoritesProfileChannelCreation:
-    """Frequency and exact saved settings for a newly created channel."""
+    """Frequency or talkgroup ID and exact settings for a newly created channel."""
 
     channel_value: str
     settings: tuple[tuple[str, str], ...]
@@ -785,8 +786,14 @@ class FavoritesWebWorkspaces:
         with self._lock:
             workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
             profile_draft = not workspace.read_only and workspace.source_revision is not None
+            editor = workspace.editor
+            visible_nodes = editor.nodes(text)
+            systems = {
+                node.path: node for node in (visible_nodes if text is None else editor.nodes())
+                if node.kind is FavoritesNavigationKind.TRUNK_SYSTEM
+            } if profile_draft else {}
             nodes = []
-            for node in workspace.editor.nodes(text):
+            for node in visible_nodes:
                 channel = (
                     node.source.source.record
                     if profile_draft
@@ -859,7 +866,12 @@ class FavoritesWebWorkspaces:
                         and can_copy_into_favorites_department(node.source.source.record)
                     ),
                     can_create_channel=(
-                        profile_draft and can_create_favorites_conventional_channel(node)
+                        profile_draft and (
+                            can_create_favorites_conventional_channel(node)
+                            or (node.path.parent is not None and can_create_favorites_p25_talkgroup(
+                                node, systems.get(node.path.parent),
+                            ))
+                        )
                     ),
                 ))
             return tuple(nodes)
@@ -1010,7 +1022,7 @@ class FavoritesWebWorkspaces:
         value: str,
         service_type: str,
     ) -> FavoritesWebWorkspaceSummary:
-        """Add one new conventional channel to an existing saved-profile draft."""
+        """Add one new conventional channel or P25 talkgroup to a saved-profile draft."""
 
         owner = _owner_digest(owner_secret)
         with self._lock:
@@ -1023,19 +1035,26 @@ class FavoritesWebWorkspaces:
                     "Favorites web workspace record limit was reached."
                 )
             target = self._node_path_locked(workspace, node_id)
+            target_node = workspace.editor.node(target)
             parents = (
                 *self._profile_edit_parents(workspace, target),
-                workspace.editor.node(target).name or "Unnamed",
+                target_node.name or "Unnamed",
             )
-            frequency, settings = workspace.editor.create_conventional_channel(
-                target, name=name, value=value, service_type=service_type,
-            )
+            if target_node.kind is FavoritesNavigationKind.TRUNK_DEPARTMENT:
+                channel_value, settings = workspace.editor.create_p25_talkgroup(
+                    target, name=name, value=value, service_type=service_type,
+                )
+                kind = FavoritesNavigationKind.TRUNK_CHANNEL
+            else:
+                channel_value, settings = workspace.editor.create_conventional_channel(
+                    target, name=name, value=value, service_type=service_type,
+                )
+                kind = FavoritesNavigationKind.CONVENTIONAL_CHANNEL
             return self._after_mutation_locked(
                 workspace,
                 FavoritesProfileEdit(
-                    "create-channel", FavoritesNavigationKind.CONVENTIONAL_CHANNEL,
-                    parents, None, name,
-                    channel_creation=FavoritesProfileChannelCreation(frequency, settings),
+                    "create-channel", kind, parents, None, name,
+                    channel_creation=FavoritesProfileChannelCreation(channel_value, settings),
                 ),
             )
 

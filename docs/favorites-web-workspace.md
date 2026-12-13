@@ -239,6 +239,15 @@ previews through its shared admission context.
    delay, no volume offset, and disables Avoid, attenuation, alerts, number tag,
    and priority. It stores Auto alert volume and the On alert pattern as the
    settings to use if an alert is later enabled.
+   In a supported P25 Standard department, choose **Add P25 talkgroup**.
+   Enter a name, an ordinary decimal talkgroup ID from **1** through **65534**,
+   and a service type. The editor uses digital audio, either TDMA slot, a
+   two-second delay, and the same volume, alert, Avoid, number tag, and priority
+   settings as the conventional preset. Review shows all saved settings.
+   This option supports standard Favorites rows with blank source IDs and
+   does not apply to other system types or special call IDs.
+   [Uniden SDS Series HPD specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS100FirmwareUpdate/SDS_Series_File_Specification_V2_00.pdf#page=7) ·
+   [P25 talkgroup assignments](https://oec.wi.gov/state-of-wisconsin-interoperable-communications-field-operations-guide/).
    To populate an empty department, choose **Edit** and **Copy channel here**
    when a compatible source channel is available from another department in the
    same system. Choose the source and enter a new name. A blank frequency or
