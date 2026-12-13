@@ -11395,23 +11395,23 @@ def _execute_usb_write_workflow(
                     _FavoritesUsbVerificationOutcome.NOT_ATTEMPTED
                 )
 
-            try:
-                bounded_artifact_present = _observe_usb_recovery_bounded_artifact_present(
-                    preflight,
-                    paths,
-                    backup,
-                )
-            except _FavoritesUsbWritePreparationError as error:
-                # The owned rollback manifest was verified at MUTATION_STARTED.
-                # Recovery could not re-establish its inputs to proceed.
-                raise FavoritesUsbWriteExecutionError(
-                    "Verified Favorites USB execution could not complete its durable workflow.",
-                    operation_id=rollback.operation_id,
-                    report_path=None,
-                    recovery_status="unverified",
-                    rollback_manifest_path=paths.rollback_manifest_path,
-                    last_verified_rollback_phase=rollback.phase.value,
-                ) from error
+            def _observe_recovery_artifact(*, recovery_error: Exception | None = None) -> bool:
+                try:
+                    return _observe_usb_recovery_bounded_artifact_present(preflight, paths, backup)
+                except _FavoritesUsbWritePreparationError as error:
+                    if recovery_error is not None:
+                        # Preserve the recovery failure as the observation's cause.
+                        error.__cause__ = recovery_error
+                    raise FavoritesUsbWriteExecutionError(
+                        "Verified Favorites USB execution could not complete its durable workflow.",
+                        operation_id=rollback.operation_id,
+                        report_path=None,
+                        recovery_status="unverified",
+                        rollback_manifest_path=paths.rollback_manifest_path,
+                        last_verified_rollback_phase=rollback.phase.value,
+                    ) from error
+
+            bounded_artifact_present = _observe_recovery_artifact()
             rollback = _publish_usb_rollback_transition(
                 preflight,
                 paths,
@@ -11420,13 +11420,7 @@ def _execute_usb_write_workflow(
                 bounded_artifact_present=bounded_artifact_present,
             )
 
-            bounded_artifact_present = (
-                _observe_usb_recovery_bounded_artifact_present(
-                    preflight,
-                    paths,
-                    backup,
-                )
-            )
+            bounded_artifact_present = _observe_recovery_artifact()
             rollback = _publish_usb_rollback_transition(
                 preflight,
                 paths,
@@ -11448,16 +11442,7 @@ def _execute_usb_write_workflow(
                 _FavoritesUsbWritePreparationError,
                 _FavoritesUsbMediaMutationError,
             ) as recovery_error:
-                try:
-                    bounded_artifact_present = (
-                        _observe_usb_recovery_bounded_artifact_present(
-                            preflight,
-                            paths,
-                            backup,
-                        )
-                    )
-                except _FavoritesUsbWritePreparationError as observation_error:
-                    raise observation_error from recovery_error
+                bounded_artifact_present = _observe_recovery_artifact(recovery_error=recovery_error)
 
                 rollback = _publish_usb_rollback_transition(
                     preflight,
