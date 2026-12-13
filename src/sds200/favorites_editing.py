@@ -723,6 +723,37 @@ def _format_frequency_mhz(hertz: int) -> str:
     return f"{whole}.{fractional:06d}".rstrip("0").rstrip(".")
 
 
+def _conventional_frequency_hertz(value: str) -> int:
+    if _FREQUENCY_MHZ.fullmatch(value) is None:
+        raise FavoritesRecordEditError("Enter MHz with up to six decimal places.")
+    whole, _, fractional = value.partition(".")
+    hertz = int(whole) * 1_000_000 + int(fractional.ljust(6, "0"))
+    if hertz == 0:
+        raise FavoritesRecordEditError("Enter a frequency greater than zero.")
+    return hertz
+
+
+def new_favorites_conventional_channel(
+    *, name: str, value: str, service_type: str, line_ending: bytes,
+) -> FavoritesSourceRecord:
+    """Build one unbound C-Freq with reviewed editor preset settings."""
+
+    encoded_name = _validate_name(name)
+    if not name.strip():
+        raise FavoritesRecordEditError("Enter a nonempty channel name.")
+    hertz = _conventional_frequency_hertz(value)
+    if type(service_type) is not str or service_type not in FAVORITES_CHANNEL_SERVICE_TYPES:
+        raise FavoritesRecordEditError("Choose a named service type.")
+    return FavoritesSourceRecord(
+        b"\t".join((
+            b"C-Freq", b"", b"", encoded_name, b"Off", str(hertz).encode("ascii"), b"AUTO",
+            b"", service_type.encode("ascii"), b"Off", b"2", b"0",
+            b"Off", b"Auto", b"Off", b"On", b"Off", b"Off",
+        )),
+        line_ending,
+    )
+
+
 def favorites_channel_value(record: FavoritesSourceRecord) -> str | None:
     """Return the editable MHz or decimal ID value for a reviewed record shape."""
 
@@ -1066,13 +1097,7 @@ def replace_favorites_channel_value(
     if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
         raise FavoritesRecordEditError("This channel does not have a supported tuning value.")
     if target.record.command == "C-Freq":
-        if _FREQUENCY_MHZ.fullmatch(value) is None:
-            raise FavoritesRecordEditError("Enter MHz with up to six decimal places.")
-        whole, _, fractional = value.partition(".")
-        hertz = int(whole) * 1_000_000 + int(fractional.ljust(6, "0"))
-        if hertz == 0:
-            raise FavoritesRecordEditError("Enter a frequency greater than zero.")
-        replacement = str(hertz)
+        replacement = str(_conventional_frequency_hertz(value))
     else:
         if _DECIMAL_CHANNEL_VALUE.fullmatch(value) is None or int(value) > _MAX_TALKGROUP_DECIMAL:
             raise FavoritesRecordEditError(

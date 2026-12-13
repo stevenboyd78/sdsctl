@@ -16,6 +16,7 @@ from .favorites_editing import (
     delete_favorites_record,
     favorites_channel_copy_settings,
     favorites_channel_value,
+    new_favorites_conventional_channel,
     rename_favorites_record,
     replace_favorites_channel_alert_color,
     replace_favorites_channel_alert_pattern,
@@ -33,6 +34,7 @@ from .favorites_editing import (
     select_favorites_record_target,
 )
 from .favorites_file import FavoritesSourceRecord
+from .favorites_hierarchy import FavoritesConventionalDepartment
 from .favorites_navigation import (
     FavoritesNavigation,
     FavoritesNavigationNode,
@@ -247,6 +249,17 @@ def _walk_nodes(
     for root in roots:
         append(root)
     return tuple(nodes)
+
+
+def can_create_favorites_conventional_channel(node: FavoritesNavigationNode) -> bool:
+    """Require an exact unbound conventional department and a terminated insertion anchor."""
+
+    department = node.source
+    if not isinstance(department, FavoritesConventionalDepartment):
+        return False
+    group = department.source.record
+    anchor = department.channels[-1].source.record if department.channels else group
+    return can_copy_into_favorites_department(group) and bool(anchor.line_ending)
 
 
 def _snapshot_digest(snapshot: FavoritesStorageSnapshot) -> bytes:
@@ -634,6 +647,32 @@ class FavoritesEditorSession:
                 name=name,
             )
         )
+
+    def create_conventional_channel(
+        self,
+        path: FavoritesNavigationPath,
+        *,
+        name: str,
+        value: str,
+        service_type: str,
+    ) -> tuple[str, tuple[tuple[str, str], ...]]:
+        """Append a standard channel to the selected conventional department."""
+
+        node = self.node(path)
+        if not can_create_favorites_conventional_channel(node):
+            raise FavoritesEditorError("Choose a supported conventional department.")
+        anchor = self.target(node.children[-1].path if node.children else path)
+        record = new_favorites_conventional_channel(
+            name=name, value=value, service_type=service_type,
+            line_ending=anchor.record.line_ending,
+        )
+        frequency = favorites_channel_value(record)
+        settings = favorites_channel_copy_settings(record)
+        assert frequency is not None and settings is not None
+        self._replace_intended(
+            create_favorites_record_after(self._intended_snapshot, anchor, record),
+        )
+        return frequency, settings
 
     def copy_channel_to_empty_department(
         self,

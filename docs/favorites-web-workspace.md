@@ -230,6 +230,15 @@ previews through its shared admission context.
    talkgroups with a named saved ID. Choose a category by name and review the
    old and new names and IDs before saving. Entries with reserved or unknown
    IDs retain their current values. [Uniden Service Type Table](https://info.uniden.com/twiki/pub/UnidenMan4/SDS200FirmwareUpdate/SDSx00_File_Specification_V1_08.pdf#page=54).
+   To add a new channel to a supported conventional department, choose **Edit**
+   and **Add conventional channel**. Enter a name and a positive frequency in
+   MHz with up to six decimal places, then choose a service type. The new
+   channel follows the existing channels in that department. Review shows the
+   destination, frequency, selected service type, and all the saved settings.
+   The editor preset uses AUTO modulation, all audio types, a two-second
+   delay, no volume offset, and disables Avoid, attenuation, alerts, number tag,
+   and priority. It stores Auto alert volume and the On alert pattern as the
+   settings to use if an alert is later enabled.
    To populate an empty department, choose **Edit** and **Copy channel here**
    when a compatible source channel is available from another department in the
    same system. Choose the source and enter a new name. A blank frequency or
