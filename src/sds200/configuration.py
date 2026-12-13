@@ -95,6 +95,7 @@ APPLICATION_CONFIGURATION_FIELDS: tuple[str, ...] = (
     "tui_audio_history_limit",
     "web_loopback_daemon_waterfall_max_record_bytes",
     "web_loopback_daemon_recording_file_max_content_bytes",
+    "tui_audio_metadata",
 )
 ENVIRONMENT_CONFIGURATION_VARIABLES: tuple[tuple[str, str], ...] = (
     ("max_xml_retries", "SDSCTL_MAX_XML_RETRIES"),
@@ -231,6 +232,7 @@ class ApplicationConfiguration:
     tui_audio_history_limit: int = DEFAULT_TUI_AUDIO_HISTORY_LIMIT
     web_loopback_daemon_waterfall_max_record_bytes: int | None = None
     web_loopback_daemon_recording_file_max_content_bytes: int | None = None
+    tui_audio_metadata: bool = False
 
     def __post_init__(self) -> None:
         _require_integer(
@@ -417,6 +419,8 @@ class ApplicationConfiguration:
 
         _require_integer(self.tui_audio_buffer_ms, label="TUI audio buffer", minimum=1)
         _require_integer(self.tui_audio_history_limit, label="TUI audio history limit", minimum=1)
+        if not isinstance(self.tui_audio_metadata, bool):
+            raise TypeError("TUI audio metadata setting must be boolean.")
 
     @property
     def reconnect_policy(self) -> ReconnectPolicy:

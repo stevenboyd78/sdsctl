@@ -2390,8 +2390,15 @@ def build_parser(
     )
     tui.add_argument(
         "--audio-metadata",
-        action="store_true",
-        help="Write an adjacent JSON sidecar for each completed TUI recording",
+        action=argparse.BooleanOptionalAction,
+        default=_configuration_parser_default(
+            False,
+            suppress=suppress_configuration_defaults,
+        ),
+        help=(
+            "Enable or disable adjacent JSON sidecars (enabling requires "
+            "--audio-output or --audio-directory)"
+        ),
     )
     tui.add_argument(
         "--audio-playback",
@@ -3214,6 +3221,8 @@ def _apply_cli_configuration(
             for option, _ in _TUI_AUDIO_PREFERENCE_DEFAULTS
             if hasattr(args, option)
         )
+        if hasattr(args, "audio_metadata"):
+            command_line_values["tui_audio_metadata"] = args.audio_metadata
 
     if hasattr(args, "verbose") and "log_level" not in command_line_values:
         command_line_values["log_level"] = (
@@ -3241,6 +3250,14 @@ def _apply_cli_configuration(
                 else getattr(configuration, f"tui_{option}")
             )
             setattr(args, option, value)
+
+        # Keep explicit enables for launch-time destination validation.
+        if not hasattr(args, "audio_metadata"):
+            args.audio_metadata = (
+                not args.managed_display
+                and (args.audio_output is not None or args.audio_directory is not None)
+                and configuration.tui_audio_metadata
+            )
 
     if not hasattr(args, "verbose"):
         args.verbose = 0
