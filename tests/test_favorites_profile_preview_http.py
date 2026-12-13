@@ -2531,6 +2531,285 @@ def test_draft_reviews_and_exports_channel_number_tags(tmp_path: Path) -> None:
                     assert archive.read("favorites_lists/f_000001.hpd") == hpd_bytes
 
 
+def test_draft_creates_donor_free_conventional_channels_with_exact_exports(tmp_path: Path) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    lines = hpd.splitlines(keepends=True)
+    group = next(line for line in lines if line.startswith(b"C-Group\t"))
+    donor = next(line for line in lines if line.startswith(b"C-Freq\t"))
+    empty = group.replace(b"Synthetic Department", b"Empty Department", 1)
+    bound = group.replace(b"Synthetic Department", b"Bound Department", 1).replace(
+        b"C-Group\t\t\t", b"C-Group\tGroupId=1\t\t", 1,
+    )
+    baseline = hpd.replace(donor, donor + empty + bound + b"FutureField\tOpaque\n", 1)
+    populated_row = (
+        b"C-Freq\t\t\tAdded Populated\tOff\t155125000\tAUTO\t\t3\tOff\t2\t0"
+        b"\tOff\tAuto\tOff\tOn\tOff\tOff\r\n"
+    )
+    empty_row = (
+        b"C-Freq\t\t\tAdded Empty\tOff\t154625000\tAUTO\t\t208\tOff\t2\t0"
+        b"\tOff\tAuto\tOff\tOn\tOff\tOff\r\n"
+    )
+    intended = baseline.replace(donor, donor + populated_row, 1).replace(
+        empty, empty + empty_row, 1,
+    )
+
+    def node(state: dict, name: str) -> dict:
+        return next(node for node in state["nodes"] if node["name"] == name)
+
+    def create(
+        client: TestClient, state: dict, *, department: str = "Synthetic Department", **updates,
+    ):
+        body = {
+            "node_id": node(state, department)["node_id"],
+            "name": "Added Populated", "value": "155.125000", "service_type": "3",
+        }
+        return _draft_post(client, state["draft"], "create-channel", **(body | updates))
+
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        snapshot = FavoritesStorageSnapshot(
+            catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
+        )
+        store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("A draft creation must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with (
+            TestClient(app, base_url=ORIGIN) as client,
+            TestClient(app, base_url=ORIGIN) as display,
+        ):
+            _login(client)
+            _login(display, display=True)
+            initial = _open_draft(client).json()
+            empty_node = node(initial, "Empty Department")
+            populated_node = node(initial, "Synthetic Department")
+            assert empty_node["can_create_channel"] is True
+            assert empty_node["can_receive_channel_copy"] is True
+            assert populated_node["can_create_channel"] is True
+            assert "can_receive_channel_copy" not in populated_node
+            assert "can_create_channel" not in node(initial, "Bound Department")
+            assert create(display, initial).status_code == 403
+            assert create(client, initial, department="Bound Department").status_code == 422
+            assert create(client, initial, department="Synthetic Channel").status_code == 422
+            for value in ("", "0.000000", "-155", "155.1MHz", "155.1234567", 155):
+                assert create(client, initial, value=value).status_code == 422
+            for service_type in ("", "03", "5", "218", "Fire Dispatch", 3):
+                assert create(client, initial, service_type=service_type).status_code == 422
+            for name in (" ", "Bad\tName", "Ü", "a" * 65):
+                assert create(client, initial, name=name).status_code == 422
+            endpoint = f"{_DRAFT_PATH}/{initial['draft']['workspace_id']}/create-channel"
+            assert client.post(
+                endpoint,
+                headers={**_CREATION_HEADERS, "Origin": "https://other.invalid"},
+                json={
+                    "revision": 0, "node_id": populated_node["node_id"],
+                    "name": "Cross origin", "value": "155.125", "service_type": "3",
+                },
+            ).status_code == 403
+
+            added = create(client, initial)
+            assert added.status_code == 200
+            first = added.json()
+            assert node(first, "Added Populated")["parent_node_id"] == (
+                node(first, "Synthetic Department")["node_id"]
+            )
+            assert create(client, initial).status_code == 409
+            assert create(client, first, node_id=populated_node["node_id"]).status_code == 404
+            removal = _draft_post(client, first["draft"], "undo")
+            assert removal.status_code == 200
+            undone = removal.json()
+            assert undone["draft"]["dirty"] is False
+            assert "Added Populated" not in {item["name"] for item in undone["nodes"]}
+
+            populated = create(client, undone).json()
+            second = create(
+                client, populated, department="Empty Department", name="Added Empty",
+                value="154.625", service_type="208",
+            )
+            assert second.status_code == 200
+            final = second.json()
+            assert node(final, "Added Empty")["parent_node_id"] == (
+                node(final, "Empty Department")["node_id"]
+            )
+            assert "can_receive_channel_copy" not in node(final, "Empty Department")
+            review = _draft_post(client, final["draft"], "review").json()["review"]
+            assert review["blocked"] is False
+            for edit, label, parent, frequency, service_type in zip(
+                review["edits"], ("Added Populated", "Added Empty"),
+                ("Synthetic Department", "Empty Department"), ("155.125", "154.625"),
+                ("3", "208"), strict=True,
+            ):
+                assert edit["operation"] == "create-channel" and edit["before"] is None
+                assert edit["after"] == label and edit["parents"][-1] == parent
+                assert edit["channel_creation"]["channel_value"] == frequency
+                assert {
+                    item["name"]: item["value"] for item in edit["channel_creation"]["settings"]
+                } == {
+                    "Avoid": "Off", "Modulation": "AUTO", "Audio option": "",
+                    "Service type ID": service_type, "Attenuator": "Off", "Delay": "2",
+                    "Volume offset": "0", "Alert tone": "Off", "Alert volume": "Auto",
+                    "Alert color": "Off", "Alert pattern": "On", "Number tag": "Off",
+                    "Priority channel": "Off",
+                }
+            assert store.get_profile(PROFILE_ID).snapshot == snapshot
+            assert _draft_post(
+                client, final["draft"], "save", confirmation_token=review["confirmation_token"],
+            ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+            for revision, data in ((1, baseline), (2, intended)):
+                exported = client.post(
+                    _EXPORT_PATH, headers=_CREATION_HEADERS,
+                    json={"profile_id": PROFILE_ID, "profile_revision": revision},
+                )
+                assert exported.status_code == 200
+                with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+                    assert archive.read("favorites_lists/f_list.cfg") == catalog
+                    assert archive.read("favorites_lists/f_000001.hpd") == data
+
+
+def test_draft_creates_only_standard_unbound_p25_talkgroups_with_exact_exports(
+    tmp_path: Path,
+) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    lines = hpd.splitlines(keepends=True)
+    trunk = next(line for line in lines if line.startswith(b"Trunk\t"))
+    department = next(line for line in lines if line.startswith(b"T-Group\t"))
+    donor, extended = (line for line in lines if line.startswith(b"TGID\t"))
+
+    def group(name: bytes) -> bytes:
+        return department.replace(b"Synthetic Talkgroups", name, 1)
+
+    empty = group(b"Empty P25")
+    populated = donor.replace(b"\r\n", b"\n")
+    bound = group(b"Bound department").replace(b"T-Group\t\t\t", b"T-Group\tTGroupId=9\t\t")
+    group_with_parent_id = group(b"Explicit parent").replace(
+        b"T-Group\t\t\t", b"T-Group\t\tTrunkId=1\t",
+    )
+    bound_channel = donor.replace(b"TGID\t\t\t", b"TGID\tTid=1\t\t")
+    unknown_between = b"FutureField\tRetain this exactly\r\n"
+    new_groups = (
+        empty + bound + group_with_parent_id + group(b"Mixed ownership") + bound_channel
+        + group(b"Extended group") + extended
+        + group(b"Intervening row") + unknown_between + donor
+        + group(b"Rectangle group").replace(b"\tCircle\t", b"\tRectangles\t")
+    )
+    dmr = trunk.replace(b"Synthetic P25", b"Synthetic DMR").replace(b"P25Standard", b"MotoTrbo")
+    bound_system = trunk.replace(b"Trunk\t\t\t", b"Trunk\tTrunkId=7\t\t")
+    baseline = hpd.replace(donor + extended, populated + new_groups, 1) + (
+        dmr + group(b"DMR department") + bound_system + group(b"Bound system department")
+    )
+    added_to_populated = (
+        b"TGID\t\t\tAdded Populated P25\tOff\t2201\tDIGITAL\t3\t2\t0"
+        b"\tOff\tAuto\tOff\tOn\tOff\tOff\tAny\n"
+    )
+    added_to_empty = (
+        b"TGID\t\t\tAdded Empty P25\tOff\t65534\tDIGITAL\t208\t2\t0"
+        b"\tOff\tAuto\tOff\tOn\tOff\tOff\tAny\r\n"
+    )
+    intended = baseline.replace(populated, populated + added_to_populated, 1).replace(
+        empty, empty + added_to_empty, 1,
+    )
+
+    def node(state: dict, name: str) -> dict:
+        return next(node for node in state["nodes"] if node["name"] == name)
+
+    def create(client: TestClient, state: dict, *, group: str = "Synthetic Talkgroups", **updates):
+        body = {
+            "node_id": node(state, group)["node_id"],
+            "name": "Added Populated P25", "value": "2201", "service_type": "3",
+        }
+        return _draft_post(client, state["draft"], "create-channel", **(body | updates))
+
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        snapshot = FavoritesStorageSnapshot(
+            catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
+        )
+        store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Draft talkgroup creation must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with (
+            TestClient(app, base_url=ORIGIN) as client,
+            TestClient(app, base_url=ORIGIN) as display,
+        ):
+            _login(client)
+            _login(display, display=True)
+            initial = _open_draft(client).json()
+            assert node(initial, "Synthetic Talkgroups")["can_create_channel"] is True
+            assert node(initial, "Empty P25")["can_create_channel"] is True
+            assert node(initial, "Empty P25")["can_receive_channel_copy"] is True
+            for group_name in (
+                "Bound department", "Explicit parent", "Mixed ownership", "Extended group",
+                "Intervening row", "Rectangle group", "DMR department", "Bound system department",
+            ):
+                assert "can_create_channel" not in node(initial, group_name)
+                assert create(client, initial, group=group_name).status_code == 422
+            for value in (
+                "0", "65535", "65536", "-1", "0001", "1.0", "i2201", "00-01-1", "0-01-001",
+            ):
+                assert create(client, initial, value=value).status_code == 422
+            assert create(client, initial, service_type="218").status_code == 422
+            assert create(display, initial).status_code == 403
+            first = create(client, initial, value="1")
+            assert first.status_code == 200
+            assert node(first.json(), "Added Populated P25")["parent_node_id"] == (
+                node(first.json(), "Synthetic Talkgroups")["node_id"]
+            )
+            assert create(client, initial).status_code == 409
+            undone = _draft_post(client, first.json()["draft"], "undo").json()
+            assert undone["draft"]["dirty"] is False
+            stale_node_id = node(initial, "Empty P25")["node_id"]
+            assert create(client, undone, node_id=stale_node_id).status_code == 404
+            populated_state = create(client, undone).json()
+            second = create(
+                client, populated_state, group="Empty P25", name="Added Empty P25",
+                value="65534", service_type="208",
+            )
+            assert second.status_code == 200
+            final = second.json()
+            assert node(final, "Added Empty P25")["parent_node_id"] == (
+                node(final, "Empty P25")["node_id"]
+            )
+            assert "can_receive_channel_copy" not in node(final, "Empty P25")
+            review = _draft_post(client, final["draft"], "review").json()["review"]
+            assert review["blocked"] is False
+            for edit, group_name, value, service_type in zip(
+                review["edits"], ("Synthetic Talkgroups", "Empty P25"),
+                ("2201", "65534"), ("3", "208"), strict=True,
+            ):
+                assert edit["operation"] == "create-channel"
+                assert edit["kind"] == "trunk_channel" and edit["before"] is None
+                assert edit["parents"][-1] == group_name
+                assert edit["channel_creation"]["channel_value"] == value
+                assert {
+                    item["name"]: item["value"] for item in edit["channel_creation"]["settings"]
+                } == {
+                    "Avoid": "Off", "Audio type": "DIGITAL", "Service type ID": service_type,
+                    "Delay": "2", "Volume offset": "0", "Alert tone": "Off",
+                    "Alert volume": "Auto", "Alert color": "Off", "Alert pattern": "On",
+                    "Number tag": "Off", "Priority channel": "Off", "TDMA slot": "Any",
+                }
+            assert store.get_profile(PROFILE_ID).snapshot == snapshot
+            assert _draft_post(
+                client, final["draft"], "save", confirmation_token=review["confirmation_token"],
+            ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+            for revision, data in ((1, baseline), (2, intended)):
+                exported = client.post(
+                    _EXPORT_PATH, headers=_CREATION_HEADERS,
+                    json={"profile_id": PROFILE_ID, "profile_revision": revision},
+                )
+                assert exported.status_code == 200
+                with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+                    assert archive.read("favorites_lists/f_list.cfg") == catalog
+                    assert archive.read("favorites_lists/f_000001.hpd") == data
+
+
 def test_draft_projects_only_supported_saved_channel_settings(tmp_path: Path) -> None:
     catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
     hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()

@@ -46,6 +46,8 @@ from .favorites_editor import (
     FavoritesEditorSession,
     FavoritesEditorSourceKind,
     FavoritesEditorWriteResult,
+    can_create_favorites_conventional_channel,
+    can_create_favorites_p25_talkgroup,
     open_favorites_copied_tree_editor,
 )
 from .favorites_file import FavoritesFileParseError
@@ -93,7 +95,8 @@ FavoritesChannelSettingOperation = Literal[
     "channel-alert-color", "channel-alert-pattern", "channel-service-type", "channel-number-tag",
 ]
 _ProfileOperation = Literal[
-    "rename", "duplicate", "delete", "copy-channel", FavoritesChannelSettingOperation,
+    "rename", "duplicate", "delete", "copy-channel", "create-channel",
+    FavoritesChannelSettingOperation,
 ]
 _CHANNEL_KINDS = (
     FavoritesNavigationKind.CONVENTIONAL_CHANNEL,
@@ -226,6 +229,7 @@ class FavoritesWebNode:
     channel_alert_pattern: str | None = None
     channel_service_type: str | None = None
     channel_number_tag: str | None = None
+    can_create_channel: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -299,6 +303,14 @@ class FavoritesProfileChannelCopy:
 
 
 @dataclass(frozen=True, slots=True)
+class FavoritesProfileChannelCreation:
+    """Frequency or talkgroup ID and exact settings for a newly created channel."""
+
+    channel_value: str
+    settings: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class FavoritesProfileEdit:
     """One applied draft edit and the labels used to locate its entry."""
 
@@ -309,6 +321,7 @@ class FavoritesProfileEdit:
     after: str | None
     entry: str | None = None
     channel_copy: FavoritesProfileChannelCopy | None = None
+    channel_creation: FavoritesProfileChannelCreation | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -773,8 +786,14 @@ class FavoritesWebWorkspaces:
         with self._lock:
             workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
             profile_draft = not workspace.read_only and workspace.source_revision is not None
+            editor = workspace.editor
+            visible_nodes = editor.nodes(text)
+            systems = {
+                node.path: node for node in (visible_nodes if text is None else editor.nodes())
+                if node.kind is FavoritesNavigationKind.TRUNK_SYSTEM
+            } if profile_draft else {}
             nodes = []
-            for node in workspace.editor.nodes(text):
+            for node in visible_nodes:
                 channel = (
                     node.source.source.record
                     if profile_draft
@@ -845,6 +864,14 @@ class FavoritesWebWorkspaces:
                             FavoritesConventionalDepartment | FavoritesTrunkDepartment,
                         )
                         and can_copy_into_favorites_department(node.source.source.record)
+                    ),
+                    can_create_channel=(
+                        profile_draft and (
+                            can_create_favorites_conventional_channel(node)
+                            or (node.path.parent is not None and can_create_favorites_p25_talkgroup(
+                                node, systems.get(node.path.parent),
+                            ))
+                        )
                     ),
                 ))
             return tuple(nodes)
@@ -981,6 +1008,53 @@ class FavoritesWebWorkspaces:
                 FavoritesProfileEdit(
                     operation, node.kind, parents, before, after,
                     entry=node.name or "Unnamed",
+                ),
+            )
+
+    def create_channel(
+        self,
+        owner_secret: bytes,
+        workspace_id: str,
+        *,
+        expected_revision: int,
+        node_id: str,
+        name: str,
+        value: str,
+        service_type: str,
+    ) -> FavoritesWebWorkspaceSummary:
+        """Add one new conventional channel or P25 talkgroup to a saved-profile draft."""
+
+        owner = _owner_digest(owner_secret)
+        with self._lock:
+            workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
+            self._before_mutation_locked(workspace)
+            if workspace.source_revision is None:
+                raise FavoritesWebWorkspaceNotFoundError()
+            if workspace.record_count >= self._limits.max_records:
+                raise FavoritesWebWorkspaceLimitError(
+                    "Favorites web workspace record limit was reached."
+                )
+            target = self._node_path_locked(workspace, node_id)
+            target_node = workspace.editor.node(target)
+            parents = (
+                *self._profile_edit_parents(workspace, target),
+                target_node.name or "Unnamed",
+            )
+            if target_node.kind is FavoritesNavigationKind.TRUNK_DEPARTMENT:
+                channel_value, settings = workspace.editor.create_p25_talkgroup(
+                    target, name=name, value=value, service_type=service_type,
+                )
+                kind = FavoritesNavigationKind.TRUNK_CHANNEL
+            else:
+                channel_value, settings = workspace.editor.create_conventional_channel(
+                    target, name=name, value=value, service_type=service_type,
+                )
+                kind = FavoritesNavigationKind.CONVENTIONAL_CHANNEL
+            return self._after_mutation_locked(
+                workspace,
+                FavoritesProfileEdit(
+                    "create-channel", kind, parents, None, name,
+                    channel_creation=FavoritesProfileChannelCreation(channel_value, settings),
                 ),
             )
 
