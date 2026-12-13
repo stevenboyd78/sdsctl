@@ -25,7 +25,7 @@
     "Auto", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15",
   ]);
   const CHANNEL_ALERT_COLOR_VALUES = new Set([
-    "Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White",
+    "Off", "Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White",
   ]);
   const CHANNEL_ALERT_PATTERN_VALUES = new Set(["On", "Slow Blink", "Fast Blink"]);
   const CHANNEL_SETTING_FIELDS = Object.freeze({

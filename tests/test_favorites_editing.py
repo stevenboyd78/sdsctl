@@ -958,7 +958,9 @@ def test_alert_volume_ignores_unproven_conventional_rows(old: bytes, new: bytes)
 
 
 @pytest.mark.parametrize("pattern", (b"On", b"Slow Blink", b"Fast Blink"))
-@pytest.mark.parametrize("after", ("Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"))
+@pytest.mark.parametrize(
+    "after", ("Off", "Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"),
+)
 def test_alert_color_updates_only_its_field(pattern: bytes, after: str) -> None:
     before = "Blue" if after == "Cyan" else "Cyan"
     stock_light = b"\tOff\tAuto\tOff\tOn\t"
@@ -981,10 +983,32 @@ def test_alert_color_updates_only_its_field(pattern: bytes, after: str) -> None:
         replace_favorites_channel_alert_color(intended, target, after)
 
 
+@pytest.mark.parametrize("pattern", ("On", "Slow Blink", "Fast Blink"))
+def test_alert_light_can_be_enabled_and_disabled_without_changing_the_pattern(pattern: str) -> None:
+    pattern_bytes = pattern.encode("ascii")
+    source = _HPD.replace(b"\tOff\tAuto\tOff\tOn\t", b"\t8\t7\tOff\t" + pattern_bytes + b"\t", 1)
+    original = _snapshot(documents=(("f_000001.hpd", source),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert favorites_channel_alert_color(target.record) == "Off"
+    assert favorites_channel_alert_pattern(target.record) is None
+
+    enabled, before, after = replace_favorites_channel_alert_color(original, target, "Blue")
+    current = select_favorites_record_target(enabled, 5, document_index=0)
+    assert (before, after) == ("Off", "Blue")
+    assert favorites_channel_alert_pattern(current.record) == pattern
+    assert enabled.documents[0].content == source.replace(
+        b"\t8\t7\tOff\t", b"\t8\t7\tBlue\t", 1,
+    )
+
+    restored, before, after = replace_favorites_channel_alert_color(enabled, current, "Off")
+    assert (before, after) == ("Blue", "Off")
+    assert restored == original
+
+
 @pytest.mark.parametrize(
     ("old", "new"),
     (
-        (b"\tCyan\t", b"\tOff\t"),
+        (b"\tCyan\tFast Blink\t", b"\tOff\tFuture\t"),
         (b"\tCyan\t", b"\tcYAn\t"),
         (b"\tCyan\t", b"\t\t"),
         (b"\tFast Blink\t", b"\tFuture\t"),

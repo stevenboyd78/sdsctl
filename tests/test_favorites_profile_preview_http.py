@@ -2123,8 +2123,13 @@ def test_draft_reviews_and_exports_exact_channel_alert_color(tmp_path: Path) -> 
     )
     off = conventional.replace(b"Synthetic Channel", b"Off channel")
     named = conventional.replace(b"\tOff\tAuto\tOff\tOn\t", b"\t8\t7\tCyan\tFast Blink\t")
-    baseline = hpd.replace(conventional, named + off, 1)
-    expected = baseline.replace(named, named.replace(b"\tCyan\t", b"\tRed\t"), 1)
+    opaque = off.replace(b"Off channel", b"Unknown pattern").replace(
+        b"\tOff\tOn\t", b"\tOff\tFuture\t", 1,
+    )
+    baseline = hpd.replace(conventional, named + off + opaque, 1)
+    expected = baseline.replace(named, named.replace(b"\tCyan\t", b"\tOff\t"), 1).replace(
+        off, off.replace(b"\tAuto\tOff\t", b"\tAuto\tRed\t", 1), 1,
+    )
     snapshot = FavoritesStorageSnapshot(
         catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
     )
@@ -2160,26 +2165,31 @@ def test_draft_reviews_and_exports_exact_channel_alert_color(tmp_path: Path) -> 
             assert [
                 (node["name"], node["channel_alert_color"])
                 for node in initial["nodes"] if "channel_alert_color" in node
-            ] == [("Synthetic Channel", "Cyan")]
+            ] == [("Synthetic Channel", "Cyan"), ("Off channel", "Off")]
             assert edit(display, initial, "Red").status_code == 403
-            for entry in ("Off channel", "Synthetic Dispatch"):
+            for entry in ("Unknown pattern", "Synthetic Dispatch"):
                 assert edit(client, initial, "Red", entry=entry).status_code == 422
-            for value in ("Cyan", "Off", "blue", "blue ", "#00f", 1, False, None):
+            for value in ("Cyan", "blue", "blue ", "#00f", 1, False, None):
                 assert edit(client, initial, value).status_code == 422
 
-            first = edit(client, initial, "Red")
+            first = edit(client, initial, "Off")
             assert first.status_code == 200
             assert edit(client, initial, "Blue").status_code == 409
             temporary = edit(client, first.json(), "Blue").json()
             undone = _draft_post(client, temporary["draft"], "undo").json()
             channel = next(node for node in undone["nodes"] if node["name"] == "Synthetic Channel")
-            assert channel["channel_alert_color"] == "Red"
+            assert channel["channel_alert_color"] == "Off"
+            assert "channel_alert_pattern" not in channel
             assert channel["channel_saved_settings"]["Alert pattern"] == "Fast Blink"
-            assert channel["channel_saved_settings"]["Alert color"] == "Red"
+            assert channel["channel_saved_settings"]["Alert color"] == "Off"
             assert channel["channel_alert_tone"] == "8"
             assert channel["channel_alert_volume"] == "7"
 
-            review = _draft_post(client, undone["draft"], "review").json()["review"]
+            enabled = edit(client, undone, "Red", entry="Off channel").json()
+            lit = next(node for node in enabled["nodes"] if node["name"] == "Off channel")
+            assert lit["channel_alert_color"] == "Red"
+            assert lit["channel_alert_pattern"] == "On"
+            review = _draft_post(client, enabled["draft"], "review").json()["review"]
             assert review["edits"] == [{
                 "operation": "channel-alert-color",
                 "kind": "conventional_channel",
@@ -2188,11 +2198,20 @@ def test_draft_reviews_and_exports_exact_channel_alert_color(tmp_path: Path) -> 
                 ],
                 "entry": "Synthetic Channel",
                 "before": "Cyan",
+                "after": "Off",
+            }, {
+                "operation": "channel-alert-color",
+                "kind": "conventional_channel",
+                "parents": [
+                    "Synthetic Favorites", "Synthetic Conventional", "Synthetic Department",
+                ],
+                "entry": "Off channel",
+                "before": "Off",
                 "after": "Red",
             }]
             assert store.get_profile(PROFILE_ID) == original
             assert _draft_post(
-                client, undone["draft"], "save", confirmation_token=review["confirmation_token"],
+                client, enabled["draft"], "save", confirmation_token=review["confirmation_token"],
             ).json() == {"profile_id": PROFILE_ID, "revision": 2}
             for revision, content in ((1, baseline), (2, expected)):
                 response = client.post(

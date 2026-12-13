@@ -164,7 +164,7 @@ _CHANNEL_ALERT_PATTERN_FIELD_INDEX = 14
 _CONVENTIONAL_CHANNEL_ALERT_TONE = re.compile(r"Off|[1-9]")
 _CONVENTIONAL_CHANNEL_ALERT_VOLUME = re.compile(r"Auto|[1-9]|1[0-5]")
 _CONVENTIONAL_CHANNEL_ALERT_COLORS = frozenset(
-    {"Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"},
+    {"Off", "Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"},
 )
 _CONVENTIONAL_CHANNEL_ALERT_PATTERNS = frozenset({"On", "Slow Blink", "Fast Blink"})
 _CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES = frozenset({"-3", "-2", "-1", "0", "1", "2", "3"})
@@ -867,7 +867,7 @@ def replace_favorites_channel_alert_volume(
 
 
 def favorites_channel_alert_color(record: FavoritesSourceRecord) -> str | None:
-    """Return an editable named alert color when the saved pattern is recognized."""
+    """Return an editable alert light setting when the saved pattern is recognized."""
 
     if not _is_standard_conventional_channel(record) or favorites_channel_value(record) is None:
         return None
@@ -883,7 +883,7 @@ def replace_favorites_channel_alert_color(
     target: FavoritesRecordTarget,
     value: str,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
-    """Replace one named alert color while preserving the saved pattern."""
+    """Replace one saved alert light setting while preserving the pattern."""
 
     before = favorites_channel_alert_color(target.record)
     if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
@@ -903,7 +903,8 @@ def replace_favorites_channel_alert_color(
 def favorites_channel_alert_pattern(record: FavoritesSourceRecord) -> str | None:
     """Return the editable pattern for a supported named alert light."""
 
-    if favorites_channel_alert_color(record) is None:
+    color = favorites_channel_alert_color(record)
+    if color is None or color == "Off":
         return None
     return record.fields[_CHANNEL_ALERT_PATTERN_FIELD_INDEX]
 
