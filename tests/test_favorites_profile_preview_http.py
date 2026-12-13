@@ -2123,8 +2123,13 @@ def test_draft_reviews_and_exports_exact_channel_alert_color(tmp_path: Path) -> 
     )
     off = conventional.replace(b"Synthetic Channel", b"Off channel")
     named = conventional.replace(b"\tOff\tAuto\tOff\tOn\t", b"\t8\t7\tCyan\tFast Blink\t")
-    baseline = hpd.replace(conventional, named + off, 1)
-    expected = baseline.replace(named, named.replace(b"\tCyan\t", b"\tRed\t"), 1)
+    opaque = off.replace(b"Off channel", b"Unknown pattern").replace(
+        b"\tOff\tOn\t", b"\tOff\tFuture\t", 1,
+    )
+    baseline = hpd.replace(conventional, named + off + opaque, 1)
+    expected = baseline.replace(named, named.replace(b"\tCyan\t", b"\tOff\t"), 1).replace(
+        off, off.replace(b"\tAuto\tOff\t", b"\tAuto\tRed\t", 1), 1,
+    )
     snapshot = FavoritesStorageSnapshot(
         catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
     )
@@ -2160,26 +2165,31 @@ def test_draft_reviews_and_exports_exact_channel_alert_color(tmp_path: Path) -> 
             assert [
                 (node["name"], node["channel_alert_color"])
                 for node in initial["nodes"] if "channel_alert_color" in node
-            ] == [("Synthetic Channel", "Cyan")]
+            ] == [("Synthetic Channel", "Cyan"), ("Off channel", "Off")]
             assert edit(display, initial, "Red").status_code == 403
-            for entry in ("Off channel", "Synthetic Dispatch"):
+            for entry in ("Unknown pattern", "Synthetic Dispatch"):
                 assert edit(client, initial, "Red", entry=entry).status_code == 422
-            for value in ("Cyan", "Off", "blue", "blue ", "#00f", 1, False, None):
+            for value in ("Cyan", "blue", "blue ", "#00f", 1, False, None):
                 assert edit(client, initial, value).status_code == 422
 
-            first = edit(client, initial, "Red")
+            first = edit(client, initial, "Off")
             assert first.status_code == 200
             assert edit(client, initial, "Blue").status_code == 409
             temporary = edit(client, first.json(), "Blue").json()
             undone = _draft_post(client, temporary["draft"], "undo").json()
             channel = next(node for node in undone["nodes"] if node["name"] == "Synthetic Channel")
-            assert channel["channel_alert_color"] == "Red"
+            assert channel["channel_alert_color"] == "Off"
+            assert "channel_alert_pattern" not in channel
             assert channel["channel_saved_settings"]["Alert pattern"] == "Fast Blink"
-            assert channel["channel_saved_settings"]["Alert color"] == "Red"
+            assert channel["channel_saved_settings"]["Alert color"] == "Off"
             assert channel["channel_alert_tone"] == "8"
             assert channel["channel_alert_volume"] == "7"
 
-            review = _draft_post(client, undone["draft"], "review").json()["review"]
+            enabled = edit(client, undone, "Red", entry="Off channel").json()
+            lit = next(node for node in enabled["nodes"] if node["name"] == "Off channel")
+            assert lit["channel_alert_color"] == "Red"
+            assert lit["channel_alert_pattern"] == "On"
+            review = _draft_post(client, enabled["draft"], "review").json()["review"]
             assert review["edits"] == [{
                 "operation": "channel-alert-color",
                 "kind": "conventional_channel",
@@ -2188,11 +2198,20 @@ def test_draft_reviews_and_exports_exact_channel_alert_color(tmp_path: Path) -> 
                 ],
                 "entry": "Synthetic Channel",
                 "before": "Cyan",
+                "after": "Off",
+            }, {
+                "operation": "channel-alert-color",
+                "kind": "conventional_channel",
+                "parents": [
+                    "Synthetic Favorites", "Synthetic Conventional", "Synthetic Department",
+                ],
+                "entry": "Off channel",
+                "before": "Off",
                 "after": "Red",
             }]
             assert store.get_profile(PROFILE_ID) == original
             assert _draft_post(
-                client, undone["draft"], "save", confirmation_token=review["confirmation_token"],
+                client, enabled["draft"], "save", confirmation_token=review["confirmation_token"],
             ).json() == {"profile_id": PROFILE_ID, "revision": 2}
             for revision, content in ((1, baseline), (2, expected)):
                 response = client.post(
@@ -2310,6 +2329,206 @@ def test_draft_reviews_and_exports_exact_channel_alert_pattern(tmp_path: Path) -
     with FavoritesProfileStore(root) as reopened:
         assert reopened.get_profile(PROFILE_ID, revision=1) == original
         assert reopened.get_profile(PROFILE_ID).snapshot.documents[0].content == expected
+
+
+def test_draft_reviews_and_exports_named_service_types(tmp_path: Path) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    rows = hpd.splitlines(keepends=True)
+    conventional = next(line for line in rows if line.startswith(b"C-Freq\t"))
+    trunked = next(line for line in rows if line.startswith(b"TGID\t"))
+    reserved = conventional.replace(b"Synthetic Channel", b"Reserved channel").replace(
+        b"\tNFM\t\t2\t", b"\tNFM\t\t5\t",
+    )
+    unknown = trunked.replace(b"Synthetic Dispatch", b"Unknown talkgroup").replace(
+        b"\tDIGITAL\t2\t", b"\tDIGITAL\t999\t",
+    )
+    baseline = hpd.replace(conventional, conventional + reserved, 1).replace(
+        trunked, trunked + unknown, 1,
+    )
+    expected = baseline.replace(
+        conventional, conventional.replace(b"\tNFM\t\t2\t", b"\tNFM\t\t3\t"), 1,
+    ).replace(trunked, trunked.replace(b"\tDIGITAL\t2\t", b"\tDIGITAL\t217\t"), 1)
+    snapshot = FavoritesStorageSnapshot(
+        catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
+    )
+    root = tmp_path / "profiles"
+    with FavoritesProfileStore(root, token_factory=lambda: PROFILE_ID) as store:
+        original = store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Draft service type edits must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+
+        def edit(client: TestClient, state: dict, name: str, value: object):
+            node = next(node for node in state["nodes"] if node["name"] == name)
+            return _draft_post(
+                client, state["draft"], "channel-service-type",
+                node_id=node["node_id"], value=value,
+            )
+
+        with (
+            TestClient(app, base_url=ORIGIN) as client,
+            TestClient(app, base_url=ORIGIN) as other,
+        ):
+            _login(client)
+            _login(other, display=True)
+            preview = _open(client).json()
+            assert "channel_service_types" not in preview
+            workspace_id = preview["preview"]["workspace_id"]
+            preview_nodes = client.get(
+                f"{FAVORITES_PROFILE_PREVIEW_PATH}/{workspace_id}/revisions/0/nodes",
+            ).json()
+            assert "channel_service_types" not in preview_nodes
+            assert all("channel_service_type" not in node for node in preview_nodes["nodes"])
+
+            initial = _open_draft(client).json()
+            choices = initial["channel_service_types"]
+            reserved_ids = {5, 10, 18, 19, 27, 28, 35, 36}
+            named_ids = (set(range(1, 38)) - reserved_ids) | set(range(208, 218))
+            assert set(map(int, choices)) == named_ids
+            assert (choices["2"], choices["3"], choices["217"]) == (
+                "Law Dispatch", "Fire Dispatch", "Racing Teams",
+            )
+            nodes = {node["name"]: node for node in initial["nodes"]}
+            assert nodes["Synthetic Channel"]["channel_service_type"] == "2"
+            assert nodes["Synthetic Dispatch"]["channel_service_type"] == "2"
+            for name, value in (("Reserved channel", "5"), ("Unknown talkgroup", "999")):
+                assert "channel_service_type" not in nodes[name]
+                assert nodes[name]["channel_saved_settings"]["Service type ID"] == value
+                assert edit(client, initial, name, "3").status_code == 422
+
+            forbidden = client.post(
+                f"{_DRAFT_PATH}/{initial['draft']['workspace_id']}/channel-service-type",
+                headers={**_CREATION_HEADERS, "Origin": "https://other.invalid"},
+                json={
+                    "revision": 0, "node_id": nodes["Synthetic Channel"]["node_id"], "value": "3",
+                },
+            )
+            assert forbidden.status_code == 403
+            assert edit(other, initial, "Synthetic Channel", "3").status_code == 403
+            for value in ("2", "03", "3 ", "218", "999", "Fire Dispatch", 3, False, None):
+                assert edit(client, initial, "Synthetic Channel", value).status_code == 422
+            for value in map(str, sorted(reserved_ids)):
+                assert edit(client, initial, "Synthetic Dispatch", value).status_code == 422
+
+            first = edit(client, initial, "Synthetic Channel", "3")
+            assert first.status_code == 200
+            assert edit(client, initial, "Synthetic Dispatch", "217").status_code == 409
+            temporary = edit(client, first.json(), "Synthetic Dispatch", "4").json()
+            undone = _draft_post(client, temporary["draft"], "undo").json()
+            restored = next(
+                node for node in undone["nodes"] if node["name"] == "Synthetic Dispatch"
+            )
+            assert restored["channel_service_type"] == "2"
+            final = edit(client, undone, "Synthetic Dispatch", "217").json()
+            review = _draft_post(client, final["draft"], "review").json()["review"]
+            assert [
+                (item["operation"], item["kind"], item["before"], item["after"])
+                for item in review["edits"]
+            ] == [
+                ("channel-service-type", "conventional_channel", "2", "3"),
+                ("channel-service-type", "trunk_channel", "2", "217"),
+            ]
+            assert store.get_profile(PROFILE_ID) == original
+            assert _draft_post(
+                client, final["draft"], "save", confirmation_token=review["confirmation_token"],
+            ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+            for revision, content in ((1, baseline), (2, expected)):
+                response = client.post(
+                    _EXPORT_PATH, headers=_CREATION_HEADERS,
+                    json={"profile_id": PROFILE_ID, "profile_revision": revision},
+                )
+                assert response.status_code == 200
+                with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                    assert archive.read("favorites_lists/f_list.cfg") == catalog
+                    assert archive.read("favorites_lists/f_000001.hpd") == content
+
+    with FavoritesProfileStore(root) as reopened:
+        assert reopened.get_profile(PROFILE_ID, revision=1) == original
+        assert reopened.get_profile(PROFILE_ID).snapshot.documents[0].content == expected
+
+
+def test_draft_reviews_and_exports_channel_number_tags(tmp_path: Path) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    lines = hpd.splitlines(keepends=True)
+    tag_changes = (
+        (5, 16, "Synthetic Channel", "conventional_channel", "0"),
+        (14, 14, "Synthetic Dispatch", "trunk_channel", "999"),
+    )
+    for index, field, _, _, value in tag_changes:
+        fields = lines[index].split(b"\t")
+        assert fields[field] == b"Off"
+        fields[field] = value.encode("ascii")
+        lines[index] = b"\t".join(fields)
+    expected = b"".join(lines)
+    snapshot = FavoritesStorageSnapshot(catalog, (FavoritesStorageDocument("f_000001.hpd", hpd),))
+
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        original = store.create_profile("Numbered", FavoritesProfileCompatibility.SDS200, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Draft number tags must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+
+        def edit(client: TestClient, state: dict, name: str, value: object):
+            node = next(node for node in state["nodes"] if node["name"] == name)
+            return _draft_post(
+                client, state["draft"], "channel-number-tag", node_id=node["node_id"], value=value,
+            )
+
+        with (
+            TestClient(app, base_url=ORIGIN) as client,
+            TestClient(app, base_url=ORIGIN) as display,
+        ):
+            _login(client)
+            _login(display, display=True)
+            preview = _open(client).json()["preview"]
+            nodes = client.get(
+                f"{FAVORITES_PROFILE_PREVIEW_PATH}/{preview['workspace_id']}/revisions/0/nodes",
+            ).json()["nodes"]
+            assert all("channel_number_tag" not in node for node in nodes)
+            initial = _open_draft(client).json()
+            projected = {row["name"]: row["channel_number_tag"] for row in initial["nodes"]
+                         if "channel_number_tag" in row}
+            assert projected == {"Synthetic Channel": "Off", "Synthetic Dispatch": "Off"}
+            assert edit(display, initial, "Synthetic Dispatch", "999").status_code == 403
+            for malformed in (0, None, False, "off", "1000", "1\t2"):
+                assert edit(client, initial, "Synthetic Channel", malformed).status_code == 422
+
+            first = edit(client, initial, "Synthetic Channel", "0")
+            assert first.status_code == 200
+            assert edit(client, initial, "Synthetic Dispatch", "999").status_code == 409
+            pending = edit(client, first.json(), "Synthetic Dispatch", "8").json()
+            undone = _draft_post(client, pending["draft"], "undo").json()
+            final = edit(client, undone, "Synthetic Dispatch", "999").json()
+            review = _draft_post(client, final["draft"], "review").json()["review"]
+            expected_edits = [
+                ("channel-number-tag", kind, "Off", value)
+                for _, _, _, kind, value in tag_changes
+            ]
+            assert [
+                (item["operation"], item["kind"], item["before"], item["after"])
+                for item in review["edits"]
+            ] == expected_edits
+            assert store.get_profile(PROFILE_ID) == original
+            assert _draft_post(
+                client, final["draft"], "save", confirmation_token=review["confirmation_token"],
+            ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+            for revision, hpd_bytes in ((1, hpd), (2, expected)):
+                response = client.post(
+                    _EXPORT_PATH, headers=_CREATION_HEADERS,
+                    json={"profile_id": PROFILE_ID, "profile_revision": revision},
+                )
+                assert response.status_code == 200
+                with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                    assert archive.read("favorites_lists/f_list.cfg") == catalog
+                    assert archive.read("favorites_lists/f_000001.hpd") == hpd_bytes
 
 
 def test_draft_projects_only_supported_saved_channel_settings(tmp_path: Path) -> None:
