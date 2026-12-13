@@ -998,6 +998,10 @@ class FavoritesProfilePreviewHTTP:
         ) -> JSONResponse:
             return await set_draft_channel_setting(workspace_id, request, "channel-number-tag")
 
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-tdma-slot", include_in_schema=False)
+        async def set_draft_channel_tdma_slot(workspace_id: str, request: Request) -> JSONResponse:
+            return await set_draft_channel_setting(workspace_id, request, "channel-tdma-slot")
+
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-service-type", include_in_schema=False)
         async def set_draft_channel_service_type(
             workspace_id: str, request: Request,

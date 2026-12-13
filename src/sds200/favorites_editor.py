@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypeAlias
 
 from .favorites_editing import (
+    FavoritesRecordEditError,
     FavoritesRecordSourceKind,
     FavoritesRecordTarget,
     can_copy_into_favorites_department,
@@ -16,6 +17,7 @@ from .favorites_editing import (
     delete_favorites_record,
     favorites_channel_copy_settings,
     favorites_channel_value,
+    favorites_p25_tdma_slot,
     new_favorites_conventional_channel,
     new_favorites_p25_talkgroup,
     rename_favorites_record,
@@ -32,11 +34,13 @@ from .favorites_editing import (
     replace_favorites_channel_service_type,
     replace_favorites_channel_value,
     replace_favorites_channel_volume_offset,
+    replace_favorites_p25_tdma_slot,
     select_favorites_record_target,
 )
 from .favorites_file import FavoritesSourceRecord
 from .favorites_hierarchy import (
     FavoritesConventionalDepartment,
+    FavoritesTrunkChannel,
     FavoritesTrunkDepartment,
     FavoritesTrunkSystem,
 )
@@ -267,10 +271,9 @@ def can_create_favorites_conventional_channel(node: FavoritesNavigationNode) -> 
     return can_copy_into_favorites_department(group) and bool(anchor.line_ending)
 
 
-def can_create_favorites_p25_talkgroup(
+def _standard_p25_department(
     node: FavoritesNavigationNode, parent: FavoritesNavigationNode | None,
-) -> bool:
-    """Recognize a positionally owned standard P25 system and department."""
+) -> FavoritesTrunkDepartment | None:
 
     department = node.source
     if (
@@ -278,7 +281,7 @@ def can_create_favorites_p25_talkgroup(
         or parent is None or parent.path != node.path.parent
         or not isinstance(parent.source, FavoritesTrunkSystem)
     ):
-        return False
+        return None
     system = parent.source.source.record
     group = department.source.record
     if (
@@ -286,6 +289,17 @@ def can_create_favorites_p25_talkgroup(
         or system.fields[5] != "P25Standard"
         or not can_copy_into_favorites_department(group) or group.fields[7] != "Circle"
     ):
+        return None
+    return department
+
+
+def can_create_favorites_p25_talkgroup(
+    node: FavoritesNavigationNode, parent: FavoritesNavigationNode | None,
+) -> bool:
+    """Recognize a positionally owned standard P25 system and department."""
+
+    department = _standard_p25_department(node, parent)
+    if department is None:
         return False
     # A standard department's TGIDs immediately follow the group in source order.
     # Leave explicit bindings, extended records and intervening records untouched.
@@ -296,6 +310,27 @@ def can_create_favorites_p25_talkgroup(
         and item.source.record.line_ending
         for number, item in enumerate(department.channels, start=1)
     )
+
+
+def favorites_channel_tdma_slot(
+    node: FavoritesNavigationNode,
+    parent: FavoritesNavigationNode | None,
+    system: FavoritesNavigationNode | None,
+) -> str | None:
+    """Return a saved slot only for an exactly owned standard P25 talkgroup."""
+
+    if (
+        not isinstance(node.source, FavoritesTrunkChannel)
+        or parent is None or node.path.parent != parent.path
+    ):
+        return None
+    department = _standard_p25_department(parent, system)
+    if department is None:
+        return None
+    offset = node.source_index - department.source.source_index - 1
+    if not 0 <= offset < len(department.channels) or department.channels[offset] != node.source:
+        return None
+    return favorites_p25_tdma_slot(node.source.source.record)
 
 
 def _snapshot_digest(snapshot: FavoritesStorageSnapshot) -> bytes:
@@ -625,6 +660,24 @@ class FavoritesEditorSession:
         """Apply a saved Service Type ID and return its reviewed numeric IDs."""
 
         intended, before, after = replace_favorites_channel_service_type(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
+
+    def set_channel_tdma_slot(self, path: FavoritesNavigationPath, value: str) -> tuple[str, str]:
+        """Apply a saved TDMA slot in the currently owned standard P25 department."""
+
+        node = self.node(path)
+        parent_path = path.parent
+        system_path = parent_path.parent if parent_path is not None else None
+        if (
+            parent_path is None or system_path is None
+            or favorites_channel_tdma_slot(node, self.node(parent_path), self.node(system_path))
+            is None
+        ):
+            raise FavoritesRecordEditError("This talkgroup does not have a supported TDMA slot.")
+        intended, before, after = replace_favorites_p25_tdma_slot(
             self._intended_snapshot, self.target(path), value,
         )
         self._replace_intended(intended)

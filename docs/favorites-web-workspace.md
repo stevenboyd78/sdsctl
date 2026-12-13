@@ -200,6 +200,8 @@ previews through its shared admission context.
    of the scanner's Favorites List, System, and Channel navigation shortcut.
    [Uniden SDS100/150/200 file specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS100FirmwareUpdate/SDS_Series_File_Specification_V2_00.pdf#page=16) ·
    [SDS100 number-tag controls](https://www.uniden.info/download/ompdf/SDS100om.pdf#page=30).
+   Choose **Change TDMA slot** to save **Any**, **Slot 1**, or **Slot 2** on a
+   supported standard P25 talkgroup. **Any** allows the scanner to use either slot.
    Other hierarchy entries offer **Rename**.
    Names must contain 1–64 printable
    ASCII characters. The editor offers tuning changes only for the documented

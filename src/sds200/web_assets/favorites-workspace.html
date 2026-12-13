@@ -208,6 +208,7 @@
               <option value="channel-alert-pattern" hidden>Change alert pattern</option>
               <option value="channel-service-type" hidden>Change service type</option>
               <option value="channel-number-tag" hidden>Change number tag</option>
+              <option value="channel-tdma-slot" hidden>Change TDMA slot</option>
               <option value="delete">Remove channel</option>
             </select>
           </div>
@@ -366,6 +367,14 @@
                    aria-describedby="favorites-channel-number-tag-help" required disabled>
             <p id="favorites-channel-number-tag-help">Enter 0 through 999, or Off to clear the
               shortcut used to jump to this channel on the scanner.</p>
+          </div>
+          <div id="favorites-channel-tdma-slot-field" hidden>
+            <label for="favorites-channel-tdma-slot">TDMA slot in saved profile</label>
+            <select id="favorites-channel-tdma-slot" disabled>
+              <option value="Any">Any</option>
+              <option value="1">Slot 1</option>
+              <option value="2">Slot 2</option>
+            </select>
           </div>
           <button id="favorites-entry-apply" type="submit">Apply rename</button>
           <button id="favorites-cancel-entry" type="button">Cancel edit</button>

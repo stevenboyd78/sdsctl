@@ -2531,6 +2531,127 @@ def test_draft_reviews_and_exports_channel_number_tags(tmp_path: Path) -> None:
                     assert archive.read("favorites_lists/f_000001.hpd") == hpd_bytes
 
 
+def test_draft_edits_only_owned_p25_tdma_slots_and_exports_exact_bytes(tmp_path: Path) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    lines = hpd.splitlines(keepends=True)
+    trunk = next(line for line in lines if line.startswith(b"Trunk\t"))
+    department = next(line for line in lines if line.startswith(b"T-Group\t"))
+    normal = next(line for line in lines if line.startswith(b"TGID\t"))
+    assert normal.endswith(b"\tAny\r\n")
+
+    def named(row: bytes, name: bytes) -> bytes:
+        fields = row.split(b"\t")
+        fields[3] = name
+        return b"\t".join(fields)
+
+    unknown = named(normal, b"Unknown slot").replace(b"\tAny\r\n", b"\tFuture\r\n")
+    bound = named(normal, b"Bound channel").replace(b"TGID\t\t\t", b"TGID\tTid=1\t\t")
+    individual = named(normal, b"Individual ID").replace(b"\t1000\t", b"\ti1000\t")
+    bound_group = named(department, b"Bound group").replace(
+        b"T-Group\t\t\t", b"T-Group\t\tTrunkId=7\t",
+    )
+    intervening = named(department, b"Intervening group") + b"FutureField\tOpaque\n"
+    digital_other = named(trunk, b"DMR").replace(b"P25Standard", b"MotoTrbo")
+    bound_trunk = named(trunk, b"Bound P25").replace(b"Trunk\t\t\t", b"Trunk\tTrunkId=7\t\t")
+    baseline = hpd + b"".join((
+        named(department, b"Extra talkgroups"), unknown, bound, individual,
+        bound_group, named(normal, b"Bound group child"),
+        intervening, named(normal, b"Intervening row child"),
+        digital_other, department, named(normal, b"DMR child"),
+        bound_trunk, department, named(normal, b"Bound system child"),
+    ))
+    expected = baseline.replace(normal, normal.replace(b"\tAny\r\n", b"\t2\r\n"), 1)
+    snapshot = FavoritesStorageSnapshot(
+        catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
+    )
+
+    def node(state: dict, name: str) -> dict:
+        return next(item for item in state["nodes"] if item["name"] == name)
+
+    def edit(client: TestClient, state: dict, value: object, name: str = "Synthetic Dispatch"):
+        return _draft_post(
+            client, state["draft"], "channel-tdma-slot", node_id=node(state, name)["node_id"],
+            value=value,
+        )
+
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        original = store.create_profile("Slots", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Draft TDMA slots must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with (
+            TestClient(app, base_url=ORIGIN) as client,
+            TestClient(app, base_url=ORIGIN) as display,
+            TestClient(app, base_url=ORIGIN) as other_operator,
+        ):
+            _login(client)
+            _login(display, display=True)
+            _login(other_operator)
+            preview = _open(client).json()["preview"]
+            preview_nodes = client.get(
+                f"{FAVORITES_PROFILE_PREVIEW_PATH}/{preview['workspace_id']}/revisions/0/nodes",
+            ).json()["nodes"]
+            assert all("channel_tdma_slot" not in item for item in preview_nodes)
+
+            initial = _open_draft(client).json()
+            assert {
+                item["name"]: item["channel_tdma_slot"]
+                for item in initial["nodes"] if "channel_tdma_slot" in item
+            } == {"Synthetic Dispatch": "Any"}
+            assert edit(display, initial, "1").status_code == 403
+            assert edit(other_operator, initial, "1").status_code == 404
+            for name in (
+                "Synthetic Channel", "Synthetic Talkgroup", "Unknown slot", "Bound channel",
+                "Individual ID", "Bound group child", "Intervening row child", "DMR child",
+                "Bound system child",
+            ):
+                assert edit(client, initial, "1", name).status_code == 422, name
+            for malformed in (1, None, False, "", "Any", "any", "01", "3", "1\t2"):
+                assert edit(client, initial, malformed).status_code == 422, malformed
+
+            first = edit(client, initial, "1")
+            assert first.status_code == 200
+            assert node(first.json(), "Synthetic Dispatch")["channel_tdma_slot"] == "1"
+            assert edit(client, initial, "2").status_code == 409
+            inverse = edit(client, first.json(), "Any")
+            assert inverse.status_code == 200
+            assert inverse.json()["draft"]["dirty"] is False
+            assert node(inverse.json(), "Synthetic Dispatch")["channel_tdma_slot"] == "Any"
+            previous = _draft_post(client, inverse.json()["draft"], "undo").json()
+            assert node(previous, "Synthetic Dispatch")["channel_tdma_slot"] == "1"
+            undone = _draft_post(client, previous["draft"], "undo").json()
+            assert undone["draft"]["dirty"] is False
+            assert node(undone, "Synthetic Dispatch")["channel_tdma_slot"] == "Any"
+
+            final = edit(client, undone, "2")
+            assert final.status_code == 200
+            assert node(final.json(), "Synthetic Dispatch")["channel_tdma_slot"] == "2"
+            draft = final.json()["draft"]
+            review = _draft_post(client, draft, "review").json()["review"]
+            assert review["edits"] == [{
+                "operation": "channel-tdma-slot", "kind": "trunk_channel",
+                "parents": ["Synthetic Favorites", "Synthetic P25", "Synthetic Talkgroups"],
+                "entry": "Synthetic Dispatch", "before": "Any", "after": "2",
+            }]
+            assert store.get_profile(PROFILE_ID) == original
+            assert _draft_post(
+                client, draft, "save", confirmation_token=review["confirmation_token"],
+            ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+            for revision, hpd_bytes in ((1, baseline), (2, expected)):
+                response = client.post(
+                    _EXPORT_PATH, headers=_CREATION_HEADERS,
+                    json={"profile_id": PROFILE_ID, "profile_revision": revision},
+                )
+                assert response.status_code == 200
+                with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                    assert archive.read("favorites_lists/f_list.cfg") == catalog
+                    assert archive.read("favorites_lists/f_000001.hpd") == hpd_bytes
+
+
 def test_draft_creates_donor_free_conventional_channels_with_exact_exports(tmp_path: Path) -> None:
     catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
     hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()

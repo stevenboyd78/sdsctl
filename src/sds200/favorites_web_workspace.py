@@ -48,6 +48,7 @@ from .favorites_editor import (
     FavoritesEditorWriteResult,
     can_create_favorites_conventional_channel,
     can_create_favorites_p25_talkgroup,
+    favorites_channel_tdma_slot,
     open_favorites_copied_tree_editor,
 )
 from .favorites_file import FavoritesFileParseError
@@ -93,6 +94,7 @@ FavoritesChannelSettingOperation = Literal[
     "channel-value", "channel-avoid", "channel-attenuation", "channel-delay", "channel-priority",
     "channel-modulation", "channel-volume-offset", "channel-alert-tone", "channel-alert-volume",
     "channel-alert-color", "channel-alert-pattern", "channel-service-type", "channel-number-tag",
+    "channel-tdma-slot",
 ]
 _ProfileOperation = Literal[
     "rename", "duplicate", "delete", "copy-channel", "create-channel",
@@ -229,6 +231,7 @@ class FavoritesWebNode:
     channel_alert_pattern: str | None = None
     channel_service_type: str | None = None
     channel_number_tag: str | None = None
+    channel_tdma_slot: str | None = None
     can_create_channel: bool = False
 
 
@@ -788,12 +791,17 @@ class FavoritesWebWorkspaces:
             profile_draft = not workspace.read_only and workspace.source_revision is not None
             editor = workspace.editor
             visible_nodes = editor.nodes(text)
-            systems = {
+            trunk_owners = {
                 node.path: node for node in (visible_nodes if text is None else editor.nodes())
-                if node.kind is FavoritesNavigationKind.TRUNK_SYSTEM
+                if node.kind in (
+                    FavoritesNavigationKind.TRUNK_SYSTEM, FavoritesNavigationKind.TRUNK_DEPARTMENT,
+                )
             } if profile_draft else {}
             nodes = []
             for node in visible_nodes:
+                parent_path = node.path.parent
+                parent = trunk_owners.get(parent_path) if parent_path is not None else None
+                system_path = parent.path.parent if parent is not None else None
                 channel = (
                     node.source.source.record
                     if profile_draft
@@ -809,8 +817,8 @@ class FavoritesWebWorkspaces:
                     node_id=self._node_id_locked(workspace, node.path),
                     parent_node_id=(
                         None
-                        if node.path.parent is None
-                        else self._node_id_locked(workspace, node.path.parent)
+                        if parent_path is None
+                        else self._node_id_locked(workspace, parent_path)
                     ),
                     kind=node.kind,
                     name=node.name,
@@ -848,6 +856,10 @@ class FavoritesWebWorkspaces:
                     channel_number_tag=(
                         favorites_channel_number_tag(channel) if channel is not None else None
                     ),
+                    channel_tdma_slot=(
+                        favorites_channel_tdma_slot(node, parent, trunk_owners.get(system_path))
+                        if system_path is not None else None
+                    ),
                     channel_service_type=(
                         favorites_channel_service_type(channel) if channel is not None else None
                     ),
@@ -868,9 +880,7 @@ class FavoritesWebWorkspaces:
                     can_create_channel=(
                         profile_draft and (
                             can_create_favorites_conventional_channel(node)
-                            or (node.path.parent is not None and can_create_favorites_p25_talkgroup(
-                                node, systems.get(node.path.parent),
-                            ))
+                            or can_create_favorites_p25_talkgroup(node, parent)
                         )
                     ),
                 ))
@@ -1001,6 +1011,7 @@ class FavoritesWebWorkspaces:
                 "channel-alert-pattern": workspace.editor.set_channel_alert_pattern,
                 "channel-service-type": workspace.editor.set_channel_service_type,
                 "channel-number-tag": workspace.editor.set_channel_number_tag,
+                "channel-tdma-slot": workspace.editor.set_channel_tdma_slot,
             }
             before, after = setters[operation](path, value)
             return self._after_mutation_locked(

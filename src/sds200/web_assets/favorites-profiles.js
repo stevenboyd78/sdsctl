@@ -41,6 +41,7 @@
     "channel-alert-pattern": "channel_alert_pattern",
     "channel-service-type": "channel_service_type",
     "channel-number-tag": "channel_number_tag",
+    "channel-tdma-slot": "channel_tdma_slot",
   });
   const DRAFT_OPERATIONS = Object.freeze({
     rename: {verb: "Rename", apply: "Apply rename", fields: ["Before", "After"]},
@@ -60,6 +61,7 @@
     "channel-alert-pattern": {verb: "Change alert pattern", apply: "Apply change", fields: ["Before", "After"]},
     "channel-service-type": {verb: "Change service type", apply: "Apply change", fields: ["Before", "After"]},
     "channel-number-tag": {verb: "Change number tag", apply: "Apply change", fields: ["Before", "After"]},
+    "channel-tdma-slot": {verb: "Change TDMA slot", apply: "Apply change", fields: ["Before", "After"]},
     delete: {verb: "Remove", apply: "Remove from draft", fields: ["Removed channel"]},
   });
   const PROFILE_KEYS = Object.freeze([
@@ -105,7 +107,7 @@
     "channel_alert_color", "channel_alert_pattern", "channel_alert_tone", "channel_alert_volume",
     "channel_attenuation", "channel_avoid",
     "channel_delay", "channel_modulation", "channel_number_tag", "channel_priority",
-    "channel_saved_settings", "channel_service_type",
+    "channel_saved_settings", "channel_service_type", "channel_tdma_slot",
     "channel_value", "channel_volume_offset",
   ]);
   const SAVED_CHANNEL_FIELDS = Object.freeze(["Service type ID", "Alert color", "Alert pattern"]);
@@ -172,6 +174,7 @@
     "channel-alert-volume", "channel-alert-volume-field", "channel-alert-color", "channel-alert-color-field",
     "channel-alert-pattern", "channel-alert-pattern-field",
     "channel-service-type", "channel-service-type-field", "channel-number-tag", "channel-number-tag-field",
+    "channel-tdma-slot", "channel-tdma-slot-field",
     "copy-source", "copy-source-field",
     "new-channel-service-type", "new-channel-service-type-field",
     "review-help", "review-draft", "save-draft", "discard-draft",
@@ -338,6 +341,9 @@
     }
     if (operation === "channel-number-tag") {
       return CHANNEL_KINDS.has(kind) && typeof value === "string" && /^(?:Off|[0-9]{1,3})$/.test(value);
+    }
+    if (operation === "channel-tdma-slot") {
+      return kind === "trunk_channel" && ["Any", "1", "2"].includes(value);
     }
     if (operation === "channel-service-type") {
       return CHANNEL_KINDS.has(kind) && typeof value === "string" && Object.hasOwn(choices, value);
@@ -1008,6 +1014,8 @@
             display = `Alert ${value}`;
           } else if (change.operation === "channel-service-type") {
             display = `${serviceTypes[value]} (ID ${value})`;
+          } else if (change.operation === "channel-tdma-slot" && value !== "Any") {
+            display = `Slot ${value}`;
           } else if (tuning && frequency) {
             display = `${value} MHz`;
           }

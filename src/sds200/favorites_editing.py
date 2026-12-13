@@ -175,6 +175,7 @@ _CHANNEL_FIELD_COUNTS = {"C-Freq": 18, "TGID": 17}
 # Priority follows Number tag in both rows and precedes TDMA Slot in TGID.
 _CHANNEL_PRIORITY_FIELD_INDICES = {"C-Freq": 16, "TGID": 14}
 _CHANNEL_NUMBER_TAG = re.compile(r"Off|[0-9]{1,3}")
+_TGID_TDMA_SLOT_FIELD_INDEX = 15
 _TGID_TDMA_SLOTS = frozenset({"1", "2", "Any"})
 _CHANNEL_TOGGLE_VALUES = frozenset({"Off", "On"})
 _DECIMAL_CHANNEL_VALUE = re.compile(r"0|[1-9][0-9]{0,9}")
@@ -1056,6 +1057,37 @@ def favorites_channel_priority(record: FavoritesSourceRecord) -> str | None:
         return None
     value = record.fields[_CHANNEL_PRIORITY_FIELD_INDICES[record.command]]
     return value if value in _CHANNEL_TOGGLE_VALUES else None
+
+
+def favorites_p25_tdma_slot(record: FavoritesSourceRecord) -> str | None:
+    """Return an editable slot on an ordinary unbound digital TGID row."""
+
+    fields = record.fields
+    if (
+        record.command != "TGID" or record.field_count != _CHANNEL_FIELD_COUNTS["TGID"]
+        or not record.line_ending or fields[:2] != ("", "")
+        or _P25_TALKGROUP_ID.fullmatch(fields[4]) is None or int(fields[4]) >= 65535
+        or fields[5] != "DIGITAL"
+    ):
+        return None
+    value = fields[_TGID_TDMA_SLOT_FIELD_INDEX]
+    return value if value in _TGID_TDMA_SLOTS else None
+
+
+def replace_favorites_p25_tdma_slot(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace the saved slot while retaining every other HPD field."""
+
+    before = favorites_p25_tdma_slot(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This talkgroup does not have a supported TDMA slot.")
+    if type(value) is not str or value not in _TGID_TDMA_SLOTS or value == before:
+        raise FavoritesRecordEditError("Choose a different TDMA slot: Any, 1, or 2.")
+    intended = _replace_favorites_record_field(snapshot, target, _TGID_TDMA_SLOT_FIELD_INDEX, value)
+    return intended, before, value
 
 
 def replace_favorites_channel_priority(
