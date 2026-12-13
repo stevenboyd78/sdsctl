@@ -11,13 +11,14 @@ from enum import StrEnum
 from math import isfinite
 from time import monotonic
 from types import MappingProxyType
-from typing import cast
+from typing import TypeVar, cast
 
 DAEMON_EVENT_PROTOCOL = "sdsctl.daemon.events"
 DAEMON_EVENT_VERSION = 1
 DAEMON_EVENT_SUPPORTED_VERSIONS = (DAEMON_EVENT_VERSION,)
 DAEMON_EVENT_DEFAULT_QUEUE_CAPACITY = 64
 DAEMON_EVENT_DEFAULT_MAX_BYTES = 1024 * 1024
+_SnapshotSidecar = TypeVar("_SnapshotSidecar")
 
 
 class DaemonEventKind(StrEnum):
@@ -297,6 +298,13 @@ class DaemonEventPublisher:
             return self._closed
 
     def subscribe(self) -> DaemonEventSubscription:
+        subscription, _ = self._subscribe_with_snapshot(lambda: (self._snapshot(), None))
+        return subscription
+
+    def _subscribe_with_snapshot(
+        self, factory: Callable[[], tuple[Mapping[str, object], _SnapshotSidecar]],
+    ) -> tuple[DaemonEventSubscription, _SnapshotSidecar]:
+        """Register the snapshot and capture its private sidecar under the cursor lock."""
         with self._lock:
             if self._closed:
                 raise RuntimeError("Daemon event publisher is closed.")
@@ -306,11 +314,14 @@ class DaemonEventPublisher:
                     "subscriber count."
                 )
 
+            sequence = self._sequence
+            observed_at = self._now()
+            payload, sidecar = factory()
             snapshot = DaemonEvent(
-                sequence=self._sequence,
-                observed_at=self._now(),
+                sequence=sequence,
+                observed_at=observed_at,
                 kind=DaemonEventKind.SNAPSHOT,
-                payload=self._snapshot(),
+                payload=payload,
             )
             _require_event_size(
                 snapshot,
@@ -322,7 +333,7 @@ class DaemonEventPublisher:
                 queue_capacity=self._queue_capacity,
             )
             self._subscriptions.add(subscription)
-            return subscription
+            return subscription, sidecar
 
     def publish(
         self,

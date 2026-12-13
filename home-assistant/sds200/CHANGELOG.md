@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Discover **PSI Activity**, a read-only diagnostic binary sensor disabled by
+  default. It uses the existing MQTT scanner-info state.
+- Discover **Close Call Screen (Last Reported)**, a read-only diagnostic
+  disabled by default.
+- Discover **Scanner Volume (Last Reported)**, a read-only diagnostic
+  disabled by default.
+- Discover **Scanner Mute (Last Reported)**, a read-only diagnostic
+  disabled by default.
+- Discover **Configured Audio Outputs**, a read-only count of committed daemon
+  destinations, disabled by default.
+- Discover a read-only last-reported Weather mode diagnostic, disabled by
+  default. Enable it from the SDS200 device's entity list.
+
 ## 0.34.0
 
 - Package the universal Menu layout, deterministic Matrix rain, meaningful

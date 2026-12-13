@@ -74,6 +74,9 @@ class FakeDaemonDestinationCoordinator:
     def stop(self) -> None:
         self.stop_calls += 1
 
+    def configured_output_count(self) -> int | None:
+        return None
+
     def close(self) -> None:
         self.stop()
 
@@ -990,12 +993,14 @@ def test_daemon_cli_wires_explicit_mqtt_manifest_into_process(
             broker_factory: object,
             *,
             control_api: object = None,
+            configured_audio_outputs: object = None,
             environ: object = None,
         ) -> None:
             self.config = config
             self.event_stream = event_stream
             self.broker_factory = broker_factory
             self.control_api = control_api
+            self.configured_audio_outputs = configured_audio_outputs
             self.environ = environ
             workers.append(self)
 
@@ -1018,12 +1023,12 @@ def test_daemon_cli_wires_explicit_mqtt_manifest_into_process(
         ) -> None:
             del (
                 runtime,
-                destination_coordinator,
                 destination_reloader,
                 recording_manager,
                 recording_file_server,
                 pcmu_server,
             )
+            self.destination_coordinator = destination_coordinator
             self.mqtt_service = mqtt_service
             self.api_server = api_server
             self.event_server = event_server
@@ -1077,6 +1082,9 @@ def test_daemon_cli_wires_explicit_mqtt_manifest_into_process(
     assert worker.broker_factory is factories[0]  # type: ignore[attr-defined]
     assert worker.event_stream is process.event_server.stream  # type: ignore[attr-defined]
     assert worker.control_api is process.api_server.api  # type: ignore[attr-defined]
+    count_reader = worker.configured_audio_outputs  # type: ignore[attr-defined]
+    assert count_reader.__self__ is process.destination_coordinator  # type: ignore[attr-defined]
+    assert count_reader() is None
     assert worker.environ == {}  # type: ignore[attr-defined]
     assert process.mqtt_service is worker  # type: ignore[attr-defined]
 

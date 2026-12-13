@@ -159,14 +159,19 @@ inventory.
 
 ## MQTT entities
 
-The discovered SDS200 device contains twenty-nine components, with twenty-two
-read-only state and diagnostic entities and seven scanner controls.
+The discovered SDS200 device contains thirty-seven components, with twenty-two
+default read-only entities, eight disabled-by-default diagnostics, and seven
+scanner controls.
 
 State and diagnostic entities:
 
 - Daemon State
 - Scanner Connection
+- PSI Activity, disabled by default
 - Screen Kind
+- Weather Mode (Last Reported), disabled by default
+- Close Call Screen (Last Reported), disabled by default
+- Channel Type (Last Reported), disabled by default
 - System
 - Department
 - Site
@@ -184,6 +189,10 @@ State and diagnostic entities:
 - Signal
 - RSSI
 - Audio
+- Scanner Mute (Last Reported), disabled by default
+- Scanner Volume (Last Reported), disabled by default
+- Scanner Squelch (Last Reported), disabled by default
+- Configured Audio Outputs, disabled by default
 - Recording
 - Recording Status
 
@@ -197,6 +206,50 @@ literal. P25 and battery values remain raw. The App assigns no undocumented
 P25 meaning, battery unit, percentage, range, or charging state. A zero
 Tone-Out value remains unchanged in the entity and appears as `Detect` in the
 bundled cards because zero configures tone-frequency detection.
+
+Enable **PSI Activity** on the device's entity list to see whether the
+scanner's push updates are active. It is off when the scanner is connected
+and the daemon reports inactive PSI. It is unavailable if either connection
+is offline or no Boolean activity has been reported.
+
+Enable **Weather Mode (Last Reported)** on the device's entity list to see the
+scanner's literal operating mode on Weather screens. It becomes unavailable
+when the daemon or scanner disconnects, when the reported screen is outside
+Weather mode, or when the field is empty. On reconnect, a retained value can
+appear until a new radio state arrives.
+
+Enable **Close Call Screen (Last Reported)** on the device's entity list to see
+the scanner's literal `cc_searching` or `close_call` screen ID while the daemon
+and scanner are connected and the radio reports Close Call Only mode. Other
+screens, unfamiliar IDs, and missing reports make the entity unavailable.
+The last retained report may reappear after reconnect. A Close Call hit or hold
+requires separate scanner evidence.
+
+**Channel Type (Last Reported)** shows the scanner's reported channel type,
+such as Talkgroup or Conventional frequency. Enable it on the device's entity
+list. It requires an online daemon, a connected scanner, and a recognized report.
+
+**Scanner Mute (Last Reported)** displays the scanner's `Mute` or `Unmute` flag.
+Enable it on the device's entity list. The diagnostic is available while the
+daemon and scanner report a connection and the latest radio state contains
+one of those values. A retained value can reappear on reconnect until the
+next scanner report.
+
+**Scanner Volume (Last Reported)** displays the scanner's numeric volume level,
+including zero. Enable it on the device's entity list. The diagnostic requires
+an online daemon, a connected scanner, and an in-range level. Home Assistant
+receives updates after scanner reports and confirmed readbacks.
+
+Enable **Scanner Squelch (Last Reported)** on the device's entity list to see
+the scanner's reported level, including zero. The diagnostic requires an
+online daemon, a connected scanner, and an in-range report. A retained level
+can reappear on reconnect until the next scanner report.
+
+**Configured Audio Outputs** counts the active daemon's configured playback,
+continuous recording, and remote outputs. Enable it on the device's entity list.
+Zero means the daemon activated an empty destination configuration. Temporary
+browser audio and manual recordings leave the count unchanged. A reload that fails
+before commit preserves the previous count.
 
 Scanner controls:
 

@@ -7,11 +7,19 @@ from dataclasses import dataclass
 
 from .daemon_api import DaemonApiOperation, DaemonApiRequest
 from .daemon_mqtt import DaemonMqttConfiguration
+from .scanner import SUPPORTED_SCANNER_MODELS, capabilities_for_model, normalize_model_name
 from .state import RadioStateSnapshot
 from .tui_controls import channel_navigation
 
 DAEMON_MQTT_HOME_ASSISTANT_SUPPORT_URL = (
     "https://github.com/stevenboyd78/sdsctl"
+)
+HOME_ASSISTANT_CONFIGURED_AUDIO_OUTPUTS_TOPIC_SUFFIX = "state/configured_audio_outputs"
+_MAXIMUM_SUPPORTED_VOLUME = max(
+    capabilities_for_model(model).maximum_volume for model in SUPPORTED_SCANNER_MODELS
+)
+_COMMON_MAXIMUM_SQUELCH = min(
+    capabilities_for_model(model).maximum_squelch for model in SUPPORTED_SCANNER_MODELS
 )
 
 
@@ -212,6 +220,57 @@ def build_home_assistant_device_discovery(
 
     prefix = config.topic_prefix
     radio_topic = f"{prefix}/state/radio"
+    scanner_info_topic = f"{prefix}/state/scanner/info"
+    psi_activity_reported = "value_json is mapping and value_json.psi_active is boolean"
+    configured_outputs_topic = f"{prefix}/{HOME_ASSISTANT_CONFIGURED_AUDIO_OUTPUTS_TOPIC_SUFFIX}"
+    configured_outputs_reported = (
+        "value_json is mapping and value_json.count is integer and value_json.count >= 0"
+    )
+    weather_mode_reported = (
+        "value_json is mapping and value_json.screen_kind | default(none) == 'weather' and "
+        "value_json.weather_mode is string and value_json.weather_mode | trim != ''"
+    )
+    close_call_screen_reported = (
+        "value_json is mapping and "
+        "value_json.mode | default(none) == 'Close Call Only' and "
+        "value_json.screen_kind | default(none) == 'close_call' and "
+        "value_json.screen | default(none) in ['cc_searching', 'close_call']"
+    )
+    channel_kind_labels = json.dumps({
+        "ConvFrequency": "Conventional frequency",
+        "TGID": "Talkgroup",
+        "SrchFrequency": "Search frequency",
+        "CcHitsChannel": "Close Call channel",
+        "ToneOutChannel": "Tone-Out channel",
+        "WxChannel": "Weather channel",
+    })
+    channel_kind_reported = (
+        "value_json is mapping and value_json.channel_kind is string and "
+        f"value_json.channel_kind in {channel_kind_labels}"
+    )
+    scanner_mute_reported = (
+        "value_json is mapping and value_json.mute is string and "
+        "value_json.mute in ['Mute', 'Unmute']"
+    )
+    volume_model = normalize_model_name(model or "")
+    maximum_volume = (
+        capabilities_for_model(volume_model).maximum_volume
+        if volume_model is not None else _MAXIMUM_SUPPORTED_VOLUME
+    )
+    scanner_volume_reported = (
+        "value_json is mapping and value_json.volume is integer and "
+        f"0 <= value_json.volume <= {maximum_volume}"
+    )
+    connected_scanner_availability = [
+        {"topic": f"{prefix}/availability"},
+        {
+            "topic": f"{prefix}/state/scanner/connection",
+            "value_template": (
+                "{{ 'online' if value_json is mapping and "
+                "value_json.scanner_connected is true else 'offline' }}"
+            ),
+        },
+    ]
 
     components: dict[str, object] = {
         "daemon_state": {
@@ -233,6 +292,28 @@ def build_home_assistant_device_discovery(
             "device_class": "connectivity",
             "entity_category": "diagnostic",
         },
+        "psi_active": {
+            "platform": "binary_sensor",
+            "name": "PSI Activity",
+            "unique_id": f"{unique_prefix}_psi_active",
+            "entity_category": "diagnostic",
+            "enabled_by_default": False,
+            "state_topic": scanner_info_topic,
+            "value_template": (
+                "{{ ('ON' if value_json.psi_active else 'OFF') "
+                f"if {psi_activity_reported} else none }}}}"
+            ),
+            "availability": [
+                *connected_scanner_availability,
+                {
+                    "topic": scanner_info_topic,
+                    "value_template": (
+                        f"{{{{ 'online' if {psi_activity_reported} else 'offline' }}}}"
+                    ),
+                },
+            ],
+            "availability_mode": "all",
+        },
         "screen_kind": {
             "platform": "sensor",
             "name": "Screen Kind",
@@ -241,6 +322,70 @@ def build_home_assistant_device_discovery(
             "value_template": (
                 "{{ value_json.screen_kind | default('unknown', true) }}"
             ),
+        },
+        "weather_mode": {
+            "platform": "sensor",
+            "name": "Weather Mode (Last Reported)",
+            "unique_id": f"{unique_prefix}_weather_mode",
+            "entity_category": "diagnostic",
+            "enabled_by_default": False,
+            "state_topic": radio_topic,
+            "value_template": (
+                f"{{{{ value_json.weather_mode if {weather_mode_reported} else none }}}}"
+            ),
+            "availability": [
+                *connected_scanner_availability,
+                {
+                    "topic": radio_topic,
+                    "value_template": (
+                        f"{{{{ 'online' if {weather_mode_reported} else 'offline' }}}}"
+                    ),
+                },
+            ],
+            "availability_mode": "all",
+        },
+        "close_call_screen": {
+            "platform": "sensor",
+            "name": "Close Call Screen (Last Reported)",
+            "unique_id": f"{unique_prefix}_close_call_screen",
+            "entity_category": "diagnostic",
+            "enabled_by_default": False,
+            "state_topic": radio_topic,
+            "value_template": (
+                f"{{{{ value_json.screen if {close_call_screen_reported} else none }}}}"
+            ),
+            "availability": [
+                *connected_scanner_availability,
+                {
+                    "topic": radio_topic,
+                    "value_template": (
+                        f"{{{{ 'online' if {close_call_screen_reported} else 'offline' }}}}"
+                    ),
+                },
+            ],
+            "availability_mode": "all",
+        },
+        "channel_kind": {
+            "platform": "sensor",
+            "name": "Channel Type (Last Reported)",
+            "unique_id": f"{unique_prefix}_channel_kind",
+            "entity_category": "diagnostic",
+            "enabled_by_default": False,
+            "state_topic": radio_topic,
+            "value_template": (
+                f"{{{{ {channel_kind_labels}[value_json.channel_kind] "
+                f"if {channel_kind_reported} else none }}}}"
+            ),
+            "availability": [
+                *connected_scanner_availability,
+                {
+                    "topic": radio_topic,
+                    "value_template": (
+                        f"{{{{ 'online' if {channel_kind_reported} else 'offline' }}}}"
+                    ),
+                },
+            ],
+            "availability_mode": "all",
         },
         "system": {
             "platform": "sensor",
@@ -287,6 +432,70 @@ def build_home_assistant_device_discovery(
             "state_topic": f"{prefix}/state/audio",
             "value_template": "{{ 'ON' if value_json.running else 'OFF' }}",
             "entity_category": "diagnostic",
+        },
+        "scanner_muted": {
+            "platform": "binary_sensor",
+            "name": "Scanner Mute (Last Reported)",
+            "unique_id": f"{unique_prefix}_scanner_muted",
+            "entity_category": "diagnostic",
+            "enabled_by_default": False,
+            "state_topic": radio_topic,
+            "value_template": (
+                "{{ ('ON' if value_json.mute == 'Mute' else 'OFF') "
+                f"if {scanner_mute_reported} else none }}}}"
+            ),
+            "availability": [
+                *connected_scanner_availability,
+                {
+                    "topic": radio_topic,
+                    "value_template": (
+                        f"{{{{ 'online' if {scanner_mute_reported} else 'offline' }}}}"
+                    ),
+                },
+            ],
+            "availability_mode": "all",
+        },
+        "scanner_volume": {
+            "platform": "sensor",
+            "name": "Scanner Volume (Last Reported)",
+            "unique_id": f"{unique_prefix}_scanner_volume",
+            "entity_category": "diagnostic",
+            "enabled_by_default": False,
+            "state_topic": radio_topic,
+            "value_template": (
+                f"{{{{ value_json.volume if {scanner_volume_reported} else none }}}}"
+            ),
+            "availability": [
+                *connected_scanner_availability,
+                {
+                    "topic": radio_topic,
+                    "value_template": (
+                        f"{{{{ 'online' if {scanner_volume_reported} else 'offline' }}}}"
+                    ),
+                },
+            ],
+            "availability_mode": "all",
+        },
+        "configured_audio_outputs": {
+            "platform": "sensor",
+            "name": "Configured Audio Outputs",
+            "unique_id": f"{unique_prefix}_configured_audio_outputs",
+            "entity_category": "diagnostic",
+            "enabled_by_default": False,
+            "state_topic": configured_outputs_topic,
+            "value_template": (
+                f"{{{{ value_json.count if {configured_outputs_reported} else none }}}}"
+            ),
+            "availability": [
+                {"topic": f"{prefix}/availability"},
+                {
+                    "topic": configured_outputs_topic,
+                    "value_template": (
+                        f"{{{{ 'online' if {configured_outputs_reported} else 'offline' }}}}"
+                    ),
+                },
+            ],
+            "availability_mode": "all",
         },
         "recording_active": {
             "platform": "binary_sensor",
@@ -339,6 +548,40 @@ def build_home_assistant_device_discovery(
             ],
             "availability_mode": "all",
         }
+
+    squelch_model = normalize_model_name(model or "")
+    maximum_squelch = (
+        capabilities_for_model(squelch_model).maximum_squelch
+        if squelch_model is not None else _COMMON_MAXIMUM_SQUELCH
+    )
+    squelch_reported = (
+        "value_json is mapping and value_json.squelch is integer and "
+        f"0 <= value_json.squelch <= {maximum_squelch}"
+    )
+    components["scanner_squelch"] = {
+        "platform": "sensor",
+        "name": "Scanner Squelch (Last Reported)",
+        "unique_id": f"{unique_prefix}_scanner_squelch",
+        "entity_category": "diagnostic",
+        "enabled_by_default": False,
+        "state_topic": radio_topic,
+        "value_template": f"{{{{ value_json.squelch if {squelch_reported} else none }}}}",
+        "availability": [
+            {"topic": f"{prefix}/availability"},
+            {
+                "topic": f"{prefix}/state/scanner/connection",
+                "value_template": (
+                    "{{ 'online' if value_json is mapping and "
+                    "value_json.scanner_connected is true else 'offline' }}"
+                ),
+            },
+            {
+                "topic": radio_topic,
+                "value_template": f"{{{{ 'online' if {squelch_reported} else 'offline' }}}}",
+            },
+        ],
+        "availability_mode": "all",
+    }
 
     if home_assistant.controls_enabled:
         control_prefix = f"{prefix}/home_assistant/control"

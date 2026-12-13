@@ -312,13 +312,16 @@ components, all seven bounded scanner controls, Lovelace/configuration acceptanc
 recording and audio regression validation, and single-owner behavior physically
 validated through the repository-managed HAOS App.
 
-Current Home Assistant Discovery contains twenty-nine fixed components with the
+Current Home Assistant Discovery contains thirty-seven fixed components with the
 control adapter enabled. There are twenty-two daemon/scanner/radio/audio/recording
 state and diagnostic components, including fixed Screen Kind and mode-dependent
 Site, Channel Number, Frequency, Modulation, Service Type, configured Tone-Out
 Tone A and Tone B, literal Talkgroup ID and Unit ID, reported P25 status, and raw
-battery sensors, plus seven bounded scanner controls. Broader mode-specific
-entity growth, destination health, richer scanner events, and GUI implementation
+battery sensors. Eight disabled-by-default diagnostics report PSI activity, the
+last Weather mode, Close Call screen ID, channel type, scanner mute flag, scanner
+volume level, scanner squelch level, and the committed configured audio output count. The
+remaining seven components are bounded scanner controls. Broader mode-specific entity growth,
+destination health, richer scanner events, and GUI implementation
 remain separate future considerations.
 Milestone 32.1 established the first authenticated remote
 daemon-client transport and shared-service construction boundary. Milestone 32.2

@@ -117,7 +117,7 @@ requests or infer P25/battery semantics.
 | Field | Source/evidence | Rich | Monitor | Textual TUI | Web UI | API/SSE/MQTT | HA discovery/card | Finding |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `mode` | GSI/PSI; `P200`, `F` | R | R | U/R* | R | J | — | R1: Home Assistant |
-| `screen` | GSI/PSI; `P200`, `F` | R | — | U/R* | R | J | — | R1: monitor and Home Assistant |
+| `screen` | GSI/PSI; `P200`, `F` | R | — | U/R* | R | J | R* | Home Assistant exposes the qualified Close Call Only screen IDs |
 | `screen_kind` | Derived classification; `F`, `I` | — | — | U | R | J | R* | R1: CLI |
 | `favorites_list` | GSI/PSI `MonitorList.Name`; `F` | — | — | — | R | J | — | R1: CLI, monitor, Textual TUI, and Home Assistant |
 | `system` | GSI/PSI; `P200`, `F` | R | R | R* | R | J | R | Covered on applicable panels |
@@ -144,31 +144,38 @@ requests or infer P25/battery semantics.
 | `service_type` | Mode-selected node; `P200`, `F` | R | R | R* | R | J | R* | Covered when available |
 | `talkgroup_id` | GSI/PSI; `F` | R | R | R* | R | J | R* | Covered when available/raw |
 | `unit_id` | GSI/PSI; `F` | R | R | R* | R | J | R* | Covered when available/raw |
-| `volume` | GSI/PSI; `P200`, `F` | — | R | R+C | R | J | — | R1: direct and daemon-owned UDP mutation physically accepted; Home Assistant remains |
+| `volume` | GSI/PSI and confirmed volume readback; `P200`, `F` | — | R | R+C | R | J | R* | Home Assistant shows the last reported level within the applicable range |
 | `squelch` | GSI/PSI; `P200`, `F` | — | R | R+C | R | J | — | R1: direct and daemon-owned UDP mutation physically accepted; Home Assistant remains |
 | `signal` | GSI/PSI; `P200`, `F` | R | R | R | R | J | R | Covered |
 | `rssi` | GSI/PSI; `P200`, `F` | R | R | R* | R | J | R | R1: generic TUI panel |
 | `battery` | Optional GSI/PSI Property; `S`, `F`; `P100` absence | R | R | R* | R | J | R* | Covered when available/raw |
 | `p25_status` | GSI/PSI; `F` | R | R | R* | R | J | R* | Covered when available/raw |
-| `mute` | GSI/PSI; `P200`, `F` | R | R | R | R | J | — | R1: Home Assistant |
+| `mute` | GSI/PSI; `P200`, `F` | R | R | R | R | J | R* | Home Assistant shows the last reported flag when available |
 | `recording` | Scanner GSI/PSI flag; `P200`, `F` | R | R | R | R | J | — | R1: Home Assistant; distinct from application recording |
 
-The matrix exposes four high-confidence presentation findings without requiring
-new protocol semantics:
+The following presentation changes use already modeled protocol fields:
 
 - Milestone 26.4 closes the web half of the Search, Close Call, Weather, and
-  Tone-Out presentation gap through the existing complete shared state;
+  Tone-Out presentation gap through the existing complete shared state.
 - Milestone 26.5 shares optional finite SDS100 battery telemetry on the existing
   PSI/GSI lifecycle without assigning unit, percentage, range, or charging
-  semantics;
+  semantics.
 - Milestone 26.6 adds a fixed compatibility-reviewed Home Assistant core of
   Site, Frequency, Modulation, and Service Type without dynamic discovery or
-  new scanner state;
+  new scanner state.
 - Milestone 26.9 adds fixed configured Tone-Out Tone A and Tone B sensors plus
-  optional compact and display-card fields without new scanner polling or state;
-- the later Home Assistant telemetry closeout adds fixed Talkgroup ID, Unit ID,
+  optional compact and display-card fields without new scanner polling or state.
+- The later Home Assistant telemetry closeout adds fixed Talkgroup ID, Unit ID,
   reported P25 status, and raw battery sensors plus optional compact and
-  display-card fields without new polling or inferred semantics; and
+  display-card fields without new polling or inferred semantics.
+- The last-reported Weather mode diagnostic uses the existing radio-state topic
+  and is disabled by default. Physical alert content remains a separate gap.
+- The optional Close Call screen diagnostic presents the exact `cc_searching`
+  and `close_call` screen IDs reported in Close Call Only mode.
+- The optional Scanner Mute diagnostic uses the existing radio-state topic and
+  reports the last `Mute` or `Unmute` flag while the scanner is connected.
+- The optional Scanner Volume diagnostic uses the existing radio-state topic
+  and reports a valid level while the scanner is connected.
 - Home Assistant Discovery intentionally exposes a small stable core even though
   the generic MQTT topic carries the complete snapshot.
 

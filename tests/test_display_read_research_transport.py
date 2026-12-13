@@ -1,9 +1,11 @@
 """Real radio/UDP framing on fake sockets, never a network scanner."""
 
 import threading
+from types import SimpleNamespace
 
 import pytest
 
+from sds200 import daemon_display_read_research as research
 from sds200.daemon_display_read_research import (
     DisplayReadKind,
     DisplayReadRefused,
@@ -27,8 +29,7 @@ class ReplySocket(FakeDatagramSocket):
         self.initial_psi = initial_psi
         self.clock_fields = ("0", "2026", "09", "17", "09", "45", "02", "1")
         self.receive_started = threading.Event()
-        self.quit = threading.Event()
-        self.producer = None
+        self.reply_queued = False
 
     def recv(self, size: int) -> bytes:
         self.receive_started.set()
@@ -44,22 +45,7 @@ class ReplySocket(FakeDatagramSocket):
     def send(self, data):
         size = super().send(data)
         if data == b"MDL\r":
-            # The real UDP reader decodes these FIFO packets. Establish the
-            # selected-read precondition before releasing the model reply;
-            # starting a periodic producer is not that precondition.
-            if self.initial_psi:
-                self.feed_psi()
             self.feed(b"MDL,SDS200\r")
-
-            def publish():
-                while not self.quit.wait(0.003):
-                    self.feed_psi()
-
-            # Only successful replies need subsequent continuity frames. The
-            # no-reply test must reach the GET without a scheduled PSI thread.
-            if not self.no_reply:
-                self.producer = threading.Thread(target=publish, daemon=True)
-                self.producer.start()
         elif data == b"VER\r":
             self.feed(f"VER,{FIRMWARE}\r".encode())
         elif not self.no_reply:
@@ -72,14 +58,50 @@ class ReplySocket(FakeDatagramSocket):
                 else ("1", "23", *STATES)
             )
             self.feed((name + "," + ",".join(fields) + "\r").encode())
+            self.reply_queued = True
         return size
 
-    def close(self):
-        self.quit.set()
-        if self.producer is not None:
-            self.producer.join(timeout=1)
-            assert not self.producer.is_alive()
-        super().close()
+
+def _run_with_ordered_psi(probe, radio, socket, monkeypatch):
+    native_subscribe = radio.on_psi
+    initial_observed = threading.Event()
+
+    def subscribe(callback):
+        if not socket.initial_psi:
+            return native_subscribe(callback)
+
+        def observe(info):
+            callback(info)
+            initial_observed.set()
+
+        unsubscribe = native_subscribe(observe)
+        # Deliver a real decoded PSI frame after subscription and before the
+        # identity commands start their individual deadlines.
+        socket.feed_psi()
+        if not initial_observed.wait(TRANSPORT_TEST_TIMEOUT):
+            unsubscribe()
+            pytest.fail("The UDP reader did not publish the first synthetic PSI frame")
+        return unsubscribe
+
+    class ContinuityCondition(threading.Condition):
+        def wait(self, timeout=None):
+            # Once the selected reply is queued, the research condition is
+            # next awaited after validation stamps its completion time.
+            if socket.reply_queued:
+                socket.reply_queued = False
+                socket.feed_psi()
+                socket.feed_psi()
+            return super().wait(timeout)
+
+    with monkeypatch.context() as fixture:
+        fixture.setattr(radio, "on_psi", subscribe)
+        # Keep the UDP reader and other threading users on their real waits.
+        fixture.setattr(
+            research,
+            "threading",
+            SimpleNamespace(Lock=threading.Lock, Condition=ContinuityCondition),
+        )
+        return probe.run(radio, operator_ready=True, timeout=TRANSPORT_TEST_TIMEOUT)
 
 
 @pytest.mark.parametrize(
@@ -92,30 +114,36 @@ class ReplySocket(FakeDatagramSocket):
     ],
 )
 @pytest.mark.parametrize("timeout", [False, True])
-def test_one_selected_get_uses_only_existing_udp_socket_and_never_retries(kind, wire, timeout):
+def test_one_selected_get_uses_only_existing_udp_socket_and_never_retries(
+    kind, wire, timeout, monkeypatch,
+):
     socket = ReplySocket(timeout=timeout)
     factory = FakeDatagramSocketFactory(socket)
     radio = SDS200.network("192.0.2.10", reconnect=False, socket_factory=factory)
     with radio:
         assert socket.receive_started.wait(timeout=1)
         probe = DisplayReadResearchAttempt(DisplayReadResearchPolicy(FIRMWARE, kind))
-        # This test qualifies socket ownership and wire ordering, not a 150 ms
-        # scheduler deadline. Leave room for the real receiver thread to run on
-        # loaded CI hosts; each individual command remains capped by production.
-        result = probe.run(radio, operator_ready=True, timeout=TRANSPORT_TEST_TIMEOUT)
-        assert result.status == ("read_unconfirmed" if timeout else "reply_and_psi_observed")
+        result = _run_with_ordered_psi(probe, radio, socket, monkeypatch)
+        assert result.status == ("read_unconfirmed" if timeout else "reply_and_psi_observed"), (
+            f"failure={result.failure!r}, reserved={result.read_reserved}, wire={socket.sent!r}"
+        )
         assert result.response_validated is not timeout
         assert result.read_reserved
+        assert result.failure == ("timeout" if timeout else None)
+        assert result.normal_psi_after_response == (0 if timeout else 2)
+        with pytest.raises(DisplayReadRefused, match="already attempted"):
+            probe.run(radio, operator_ready=True, timeout=TRANSPORT_TEST_TIMEOUT)
         assert socket.sent == [b"MDL\r", b"VER\r", wire]
         assert len(factory.calls) == 1
-        assert (socket.producer is None) is timeout
         for event in ("psi", "packet", "connection"):
             assert len(radio.events._callbacks[event]) == 0
     assert socket.closed
 
 
 @pytest.mark.parametrize("initial_psi", [False, True])
-def test_pre_read_expiry_and_selected_timeout_without_periodic_psi_are_distinct(initial_psi):
+def test_pre_read_expiry_and_selected_timeout_without_periodic_psi_are_distinct(
+    initial_psi, monkeypatch,
+):
     socket = ReplySocket(timeout=True, initial_psi=initial_psi)
     factory = FakeDatagramSocketFactory(socket)
     with SDS200.network("192.0.2.10", reconnect=False, socket_factory=factory) as radio:
@@ -123,13 +151,13 @@ def test_pre_read_expiry_and_selected_timeout_without_periodic_psi_are_distinct(
         probe = DisplayReadResearchAttempt(
             DisplayReadResearchPolicy(FIRMWARE, DisplayReadKind.FAVORITES)
         )
-        result = probe.run(radio, operator_ready=True, timeout=TRANSPORT_TEST_TIMEOUT)
+        result = _run_with_ordered_psi(probe, radio, socket, monkeypatch)
         assert result.status == ("read_unconfirmed" if initial_psi else "not_started")
         assert result.read_reserved is initial_psi
         assert not result.response_validated and result.failure == "timeout"
         assert result.sample is None and result.normal_psi_after_response == 0
         assert socket.sent == [b"MDL\r", b"VER\r"] + ([b"FQK\r"] if initial_psi else [])
-        assert socket.producer is None and len(factory.calls) == 1
+        assert len(factory.calls) == 1
         for event in ("psi", "packet", "connection"):
             assert len(radio.events._callbacks[event]) == 0
         with pytest.raises(DisplayReadRefused, match="already attempted"):
@@ -149,7 +177,7 @@ def test_read_scope_does_not_implicitly_connect_udp():
     assert factory.calls == [] and factory.socket.sent == []
 
 
-def test_captured_clock_reply_replays_through_real_decoder_on_one_fake_socket():
+def test_captured_clock_reply_replays_through_real_decoder_on_one_fake_socket(monkeypatch):
     socket = ReplySocket()
     socket.clock_fields = CAPTURED_FIELDS
     factory = FakeDatagramSocketFactory(socket)
@@ -158,7 +186,7 @@ def test_captured_clock_reply_replays_through_real_decoder_on_one_fake_socket():
         probe = DisplayReadResearchAttempt(
             DisplayReadResearchPolicy(FIRMWARE, DisplayReadKind.CLOCK)
         )
-        result = probe.run(radio, operator_ready=True, timeout=TRANSPORT_TEST_TIMEOUT)
+        result = _run_with_ordered_psi(probe, radio, socket, monkeypatch)
         assert result.status == "reply_and_psi_observed"
         assert result.sample["scanner_local_time"] == "2026-09-17T03:38:10"
         assert result.sample["timezone_known"] is False

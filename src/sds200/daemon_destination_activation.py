@@ -381,6 +381,8 @@ class DaemonDestinationCoordinator:
         self._resources: dict[str, DaemonDestinationResources] = {}
         self._started = False
         self._closed = False
+        self._count_lock = threading.Lock()
+        self._configured_output_count: int | None = None
         self._unsubscribes: tuple[Callable[[], None], ...] = ()
 
         unsubscribes: list[Callable[[], None]] = []
@@ -415,6 +417,13 @@ class DaemonDestinationCoordinator:
         with self._lock:
             return self._closed
 
+    def configured_output_count(self) -> int | None:
+        """Return committed membership, or None outside the active lifetime."""
+
+        # Readers can observe the latest commit during activation and cleanup.
+        with self._count_lock:
+            return self._configured_output_count
+
     def start(self) -> DaemonDestinationReplacementResult:
         with self._lock:
             self._require_open_locked()
@@ -429,6 +438,8 @@ class DaemonDestinationCoordinator:
 
             result = self.replace(self._initial_configuration)
             self._started = True
+            with self._count_lock:
+                self._configured_output_count = len(self._resources)
             return result
 
     def stop(self) -> None:
@@ -530,6 +541,9 @@ class DaemonDestinationCoordinator:
 
             self._configuration = replacement
             self._resources = committed
+            if self._started:
+                with self._count_lock:
+                    self._configured_output_count = len(committed)
 
             cleanup_failures: list[
                 DaemonDestinationCleanupFailure
@@ -553,6 +567,8 @@ class DaemonDestinationCoordinator:
             if self._closed:
                 return
             self._closed = True
+            with self._count_lock:
+                self._configured_output_count = None
 
             unsubscribes = self._unsubscribes
             self._unsubscribes = ()

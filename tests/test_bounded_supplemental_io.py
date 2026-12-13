@@ -534,7 +534,7 @@ def test_native_candidate_preserves_runtime_exclusions_and_receive_callbacks(udp
     )
     try:
         with scanner, ThreadPoolExecutor(max_workers=1) as pool:
-            scanner._psi_active = True
+            scanner._confirm_psi_activity(scanner._reset_psi_activity(500))
             session = cache.begin_session()
             activate(cache, session)
             result = pool.submit(cache.poll_once)

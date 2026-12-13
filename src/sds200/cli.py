@@ -4014,16 +4014,6 @@ def _run_daemon(
     destination_reloader: DaemonDestinationReloader | None = None
     remote_service: PackagedDaemonRemoteService | None = None
     try:
-        if mqtt_configuration is not None:
-            assert mqtt_broker_factory is not None
-            mqtt_worker = DaemonMqttWorker(
-                mqtt_configuration,
-                event_stream,
-                mqtt_broker_factory,
-                control_api=daemon_api,
-                environ=environ,
-            )
-
         if host is not None:
             assert network_transport is not None
             pcmu_stream = PcmuStream(
@@ -4073,6 +4063,20 @@ def _run_daemon(
         elif destination_configuration.destinations:
             raise ValueError(
                 "Daemon audio destinations require a network audio source."
+            )
+
+        if mqtt_configuration is not None:
+            assert mqtt_broker_factory is not None
+            mqtt_worker = DaemonMqttWorker(
+                mqtt_configuration,
+                event_stream,
+                mqtt_broker_factory,
+                control_api=daemon_api,
+                configured_audio_outputs=(
+                    destination_coordinator.configured_output_count
+                    if destination_coordinator is not None else None
+                ),
+                environ=environ,
             )
 
         if remote_configuration is not None and remote_configuration.enabled:

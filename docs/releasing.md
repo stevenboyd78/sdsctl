@@ -407,9 +407,22 @@ distribution path on Home Assistant OS.
    loading is harmless, and that the App never edits Home Assistant resource
    records. Confirm exactly one running App is required and no private
    Ingress value, URL, credential, or scanner address enters card configuration.
-8. Confirm the discovered SDS200 device exposes twenty-nine components: twenty-two
-   state/diagnostic components plus four Hold switches and Previous Channel,
-   Next Channel, and Reconnect Scanner buttons. Confirm the optional Site,
+8. Confirm the discovered SDS200 device exposes thirty-seven components, with
+   twenty-two default read-only entities, eight disabled-by-default diagnostics,
+   four Hold switches, and Previous Channel, Next Channel, and Reconnect Scanner
+   buttons. Enable PSI Activity, Weather Mode (Last Reported), Close Call Screen
+   (Last Reported), Channel Type (Last Reported), Scanner Mute (Last Reported),
+   Scanner Volume (Last Reported), Scanner Squelch (Last Reported), and
+   Configured Audio Outputs on the test device. Check PSI Activity on after a
+   confirmed update, off after update loss with the scanner still connected,
+   and unavailable on disconnect. Confirm Close
+   Call reports the literal `cc_searching` or `close_call` screen ID and becomes
+   unavailable on unqualified screens and disconnect. Check literal Weather mode
+   text and unavailable state after leaving the Weather screen or disconnecting.
+   Check scanner-reported `Mute` and `Unmute` and its unavailable state after
+   disconnecting. Verify the reported volume at zero and a nonzero level. Confirm
+   Scanner Squelch starts disabled and preserves reported zero. Check the output count
+   with known committed destinations and with an empty configuration. Confirm the optional Site,
    Channel Number, Frequency, Modulation, Service Type, and configured Tone-Out
    Tone A and Tone B sensors follow field availability. Check that Talkgroup ID
    and Unit ID retain literal prefixes and leading zeroes, P25 status and battery
