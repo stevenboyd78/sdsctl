@@ -101,6 +101,7 @@ def present_favorites_web_node(node: FavoritesWebNode) -> dict[str, object]:
         ),
         **({"can_supply_channel_copy": True} if node.can_supply_channel_copy else {}),
         **({"can_receive_channel_copy": True} if node.can_receive_channel_copy else {}),
+        **({"can_create_channel": True} if node.can_create_channel else {}),
         "operations": {
             "rename": node.can_rename,
             "duplicate": node.can_duplicate,
@@ -120,7 +121,7 @@ def present_favorites_web_nodes(
 
 
 def present_favorites_profile_edit(edit: FavoritesProfileEdit) -> dict[str, object]:
-    """Present a draft edit with channel-copy evidence when applicable."""
+    """Present a draft edit and its applicable channel settings."""
 
     result: dict[str, object] = {
         "operation": edit.operation,
@@ -137,6 +138,13 @@ def present_favorites_profile_edit(edit: FavoritesProfileEdit) -> dict[str, obje
             "channel_value": edit.channel_copy.channel_value,
             "inherited": [
                 {"name": name, "value": value} for name, value in edit.channel_copy.inherited
+            ],
+        }
+    if edit.channel_creation is not None:
+        result["channel_creation"] = {
+            "channel_value": edit.channel_creation.channel_value,
+            "settings": [
+                {"name": name, "value": value} for name, value in edit.channel_creation.settings
             ],
         }
     return result
