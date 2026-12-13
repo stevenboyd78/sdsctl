@@ -211,8 +211,10 @@ previews through its shared admission context.
    offset. Alert tone and alert volume edits apply to that row shape when
    both saved alert settings use documented values. If that row already has
    a named alert color and a documented pattern, **Change alert color** offers
-   the other named colors and keeps the saved pattern. Rows with the color
-   set to **Off** keep their existing value. These edits create a saved
+   the other named colors and keeps the saved pattern. **Change alert pattern**
+   offers **On**, **Slow Blink**, and **Fast Blink** on those same conventional
+   channels and keeps the saved color. Channels with the color set to **Off**
+   keep their existing alert light settings. These edits create a saved
    profile revision after review.
    Open **Saved channel settings** in the draft entry form to see the saved
    Service type ID, alert color, and alert pattern on supported conventional

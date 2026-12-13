@@ -2209,6 +2209,109 @@ def test_draft_reviews_and_exports_exact_channel_alert_color(tmp_path: Path) -> 
         assert reopened.get_profile(PROFILE_ID).snapshot.documents[0].content == expected
 
 
+def test_draft_reviews_and_exports_exact_channel_alert_pattern(tmp_path: Path) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    conventional = next(
+        line for line in hpd.splitlines(keepends=True) if line.startswith(b"C-Freq\t")
+    )
+    named = conventional.replace(b"\tOff\tAuto\tOff\tOn\t", b"\t8\t7\tCyan\tFast Blink\t")
+    off = conventional.replace(b"Synthetic Channel", b"Off channel")
+    opaque = named.replace(b"Synthetic Channel", b"Opaque pattern").replace(
+        b"Fast Blink", b"Future",
+    )
+    baseline = hpd.replace(conventional, named + off + opaque, 1)
+    expected = baseline.replace(named, named.replace(b"\tFast Blink\t", b"\tSlow Blink\t"), 1)
+    snapshot = FavoritesStorageSnapshot(
+        catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
+    )
+    root = tmp_path / "profiles"
+    with FavoritesProfileStore(root, token_factory=lambda: PROFILE_ID) as store:
+        original = store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Draft alert pattern edits must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+
+        def edit(
+            client: TestClient, state: dict, value: object, *, entry: str = "Synthetic Channel",
+        ):
+            node = next(node for node in state["nodes"] if node["name"] == entry)
+            return _draft_post(
+                client, state["draft"], "channel-alert-pattern",
+                node_id=node["node_id"], value=value,
+            )
+
+        with (
+            TestClient(app, base_url=ORIGIN) as client,
+            TestClient(app, base_url=ORIGIN) as display,
+        ):
+            _login(client)
+            _login(display, display=True)
+            initial = _open_draft(client).json()
+            eligible, = (node for node in initial["nodes"] if "channel_alert_pattern" in node)
+            assert eligible["name"] == "Synthetic Channel"
+            assert eligible["channel_alert_pattern"] == "Fast Blink"
+            draft = initial["draft"]
+            denied = client.post(
+                f"{_DRAFT_PATH}/{draft['workspace_id']}/channel-alert-pattern",
+                headers={**_CREATION_HEADERS, "Origin": "https://other.invalid"},
+                json={
+                    "revision": draft["revision"],
+                    "node_id": eligible["node_id"],
+                    "value": "Slow Blink",
+                },
+            )
+            assert denied.status_code == 403
+            assert edit(display, initial, "Slow Blink").status_code == 403
+            for entry in ("Off channel", "Opaque pattern", "Synthetic Dispatch"):
+                assert edit(client, initial, "Slow Blink", entry=entry).status_code == 422
+            for value in ("Fast Blink", "Off", "slow blink", "On ", "Future", 1, False, None):
+                assert edit(client, initial, value).status_code == 422
+
+            first = edit(client, initial, "Slow Blink")
+            assert first.status_code == 200
+            assert edit(client, initial, "On").status_code == 409
+            temporary = edit(client, first.json(), "On").json()
+            undone = _draft_post(client, temporary["draft"], "undo").json()
+            channel = next(node for node in undone["nodes"] if node["name"] == "Synthetic Channel")
+            assert channel["channel_alert_pattern"] == "Slow Blink"
+            assert channel["channel_saved_settings"]["Alert pattern"] == "Slow Blink"
+            assert channel["channel_saved_settings"]["Alert color"] == "Cyan"
+            assert (channel["channel_alert_tone"], channel["channel_alert_volume"]) == ("8", "7")
+
+            review = _draft_post(client, undone["draft"], "review").json()["review"]
+            assert review["edits"] == [{
+                "operation": "channel-alert-pattern",
+                "kind": "conventional_channel",
+                "parents": [
+                    "Synthetic Favorites", "Synthetic Conventional", "Synthetic Department",
+                ],
+                "entry": "Synthetic Channel",
+                "before": "Fast Blink",
+                "after": "Slow Blink",
+            }]
+            assert store.get_profile(PROFILE_ID) == original
+            assert _draft_post(
+                client, undone["draft"], "save", confirmation_token=review["confirmation_token"],
+            ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+            for revision, content in ((1, baseline), (2, expected)):
+                response = client.post(
+                    _EXPORT_PATH, headers=_CREATION_HEADERS,
+                    json={"profile_id": PROFILE_ID, "profile_revision": revision},
+                )
+                assert response.status_code == 200
+                with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                    assert archive.read("favorites_lists/f_list.cfg") == catalog
+                    assert archive.read("favorites_lists/f_000001.hpd") == content
+
+    with FavoritesProfileStore(root) as reopened:
+        assert reopened.get_profile(PROFILE_ID, revision=1) == original
+        assert reopened.get_profile(PROFILE_ID).snapshot.documents[0].content == expected
+
+
 def test_draft_projects_only_supported_saved_channel_settings(tmp_path: Path) -> None:
     catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
     hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
