@@ -1004,6 +1004,32 @@ class FavoritesProfilePreviewHTTP:
         ) -> JSONResponse:
             return await set_draft_channel_setting(workspace_id, request, "channel-service-type")
 
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/create-channel", include_in_schema=False)
+        async def create_draft_channel(workspace_id: str, request: Request) -> JSONResponse:
+            owner = draft_owner(request)
+            _require_same_origin_creation(request)
+            payload = await _read_object(
+                request, {"revision", "node_id", "name", "value", "service_type"},
+            )
+            revision, node = draft_entry(payload)
+            name = draft_name(payload["name"])
+            value = payload["value"]
+            service_type = payload["service_type"]
+            if not isinstance(value, str) or not 1 <= len(value) <= 11:
+                raise _error(422, "Enter a supported channel frequency or talkgroup ID.")
+            if (
+                not isinstance(service_type, str)
+                or service_type not in FAVORITES_CHANNEL_SERVICE_TYPES
+            ):
+                raise _error(422, "Choose a named service type.")
+            return await self._run_draft(lambda: self._draft_state(
+                owner,
+                self._drafts.create_channel(
+                    owner, workspace_id, expected_revision=revision, node_id=node,
+                    name=name, value=value, service_type=service_type,
+                ),
+            ))
+
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/copy-channel", include_in_schema=False)
         async def copy_draft_channel(workspace_id: str, request: Request) -> JSONResponse:
             owner = draft_owner(request)
