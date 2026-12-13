@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.types import Receive, Scope, Send
 
-from .favorites_editing import FavoritesRecordEditError
+from .favorites_editing import FAVORITES_CHANNEL_SERVICE_TYPES, FavoritesRecordEditError
 from .favorites_editor import FavoritesEditorError
 from .favorites_ftp_worker import read_favorites_ftp_snapshot_before
 from .favorites_profile_http import present_favorites_profile_summary
@@ -840,6 +840,7 @@ class FavoritesProfilePreviewHTTP:
     ) -> dict[str, object]:
         return {
             "draft": present_favorites_web_summary(summary),
+            "channel_service_types": dict(FAVORITES_CHANNEL_SERVICE_TYPES),
             **present_favorites_web_nodes(self._drafts.nodes(
                 owner, summary.workspace_id, expected_revision=summary.revision,
             )),
@@ -990,6 +991,12 @@ class FavoritesProfilePreviewHTTP:
             workspace_id: str, request: Request,
         ) -> JSONResponse:
             return await set_draft_channel_setting(workspace_id, request, "channel-alert-pattern")
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-service-type", include_in_schema=False)
+        async def set_draft_channel_service_type(
+            workspace_id: str, request: Request,
+        ) -> JSONResponse:
+            return await set_draft_channel_setting(workspace_id, request, "channel-service-type")
 
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/copy-channel", include_in_schema=False)
         async def copy_draft_channel(workspace_id: str, request: Request) -> JSONResponse:

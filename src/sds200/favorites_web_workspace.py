@@ -36,6 +36,7 @@ from .favorites_editing import (
     favorites_channel_delay,
     favorites_channel_modulation,
     favorites_channel_priority,
+    favorites_channel_service_type,
     favorites_channel_value,
     favorites_channel_volume_offset,
 )
@@ -88,7 +89,7 @@ _Clock = Callable[[], float]
 FavoritesChannelSettingOperation = Literal[
     "channel-value", "channel-avoid", "channel-attenuation", "channel-delay", "channel-priority",
     "channel-modulation", "channel-volume-offset", "channel-alert-tone", "channel-alert-volume",
-    "channel-alert-color", "channel-alert-pattern",
+    "channel-alert-color", "channel-alert-pattern", "channel-service-type",
 ]
 _ProfileOperation = Literal[
     "rename", "duplicate", "delete", "copy-channel", FavoritesChannelSettingOperation,
@@ -222,6 +223,7 @@ class FavoritesWebNode:
     channel_alert_color: str | None = None
     channel_saved_settings: tuple[tuple[str, str], ...] = ()
     channel_alert_pattern: str | None = None
+    channel_service_type: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -822,6 +824,9 @@ class FavoritesWebWorkspaces:
                     channel_alert_pattern=(
                         favorites_channel_alert_pattern(channel) if channel is not None else None
                     ),
+                    channel_service_type=(
+                        favorites_channel_service_type(channel) if channel is not None else None
+                    ),
                     can_supply_channel_copy=copy_settings is not None,
                     channel_saved_settings=tuple(
                         (label, value) for label, value in copy_settings or ()
@@ -962,6 +967,7 @@ class FavoritesWebWorkspaces:
                 "channel-alert-volume": workspace.editor.set_channel_alert_volume,
                 "channel-alert-color": workspace.editor.set_channel_alert_color,
                 "channel-alert-pattern": workspace.editor.set_channel_alert_pattern,
+                "channel-service-type": workspace.editor.set_channel_service_type,
             }
             before, after = setters[operation](path, value)
             return self._after_mutation_locked(

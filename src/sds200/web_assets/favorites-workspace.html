@@ -205,6 +205,7 @@
               <option value="channel-alert-volume" hidden>Change alert volume</option>
               <option value="channel-alert-color" hidden>Change alert color</option>
               <option value="channel-alert-pattern" hidden>Change alert pattern</option>
+              <option value="channel-service-type" hidden>Change service type</option>
               <option value="delete">Remove channel</option>
             </select>
           </div>
@@ -344,6 +345,13 @@
               <option value="Slow Blink">Slow Blink</option>
               <option value="Fast Blink">Fast Blink</option>
             </select>
+          </div>
+          <div id="favorites-channel-service-type-field" hidden>
+            <label for="favorites-channel-service-type">Service type in saved profile</label>
+            <select id="favorites-channel-service-type"
+                    aria-describedby="favorites-channel-service-type-help" disabled></select>
+            <p id="favorites-channel-service-type-help">The scanner uses this category when
+              filtering channels by enabled service types.</p>
           </div>
           <button id="favorites-entry-apply" type="submit">Apply rename</button>
           <button id="favorites-cancel-entry" type="button">Cancel edit</button>

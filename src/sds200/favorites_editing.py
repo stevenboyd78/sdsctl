@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import StrEnum
+from types import MappingProxyType
 
 from .favorites_file import (
     FavoritesSourceFile,
@@ -109,6 +110,49 @@ _CHANNEL_VALUE_FIELD_INDEX = 4
 # The v1.08 C-Freq table puts saved modulation immediately after frequency.
 _CHANNEL_MODULATION_FIELD_INDEX = 5
 _CONVENTIONAL_CHANNEL_MODULATION_VALUES = frozenset({"AUTO", "AM", "NFM", "FM"})
+# HPD FuncTagId uses the file specification's Service Type Table, not remote command IDs.
+_CHANNEL_SERVICE_TYPE_FIELD_INDICES = {"C-Freq": 7, "TGID": 6}
+FAVORITES_CHANNEL_SERVICE_TYPES = MappingProxyType({
+    "1": "Multi-Dispatch",
+    "2": "Law Dispatch",
+    "3": "Fire Dispatch",
+    "4": "EMS Dispatch",
+    "6": "Multi-Tac",
+    "7": "Law Tac",
+    "8": "Fire-Tac",
+    "9": "EMS-Tac",
+    "11": "Interop",
+    "12": "Hospital",
+    "13": "Ham",
+    "14": "Public Works",
+    "15": "Aircraft",
+    "16": "Federal",
+    "17": "Business",
+    "20": "Railroad",
+    "21": "Other",
+    "22": "Multi-Talk",
+    "23": "Law Talk",
+    "24": "Fire-Talk",
+    "25": "EMS-Talk",
+    "26": "Transportation",
+    "29": "Emergency Ops",
+    "30": "Military",
+    "31": "Media",
+    "32": "Schools",
+    "33": "Security",
+    "34": "Utilities",
+    "37": "Corrections",
+    "208": "Custom 1",
+    "209": "Custom 2",
+    "210": "Custom 3",
+    "211": "Custom 4",
+    "212": "Custom 5",
+    "213": "Custom 6",
+    "214": "Custom 7",
+    "215": "Custom 8",
+    "216": "Racing Officials",
+    "217": "Racing Teams",
+})
 # The v1.08 C-Freq table places Attenuator between FuncTagId and Delay.
 _CHANNEL_ATTENUATION_FIELD_INDEX = 8
 _CHANNEL_DELAY_FIELD_INDEX = 9
@@ -882,6 +926,36 @@ def replace_favorites_channel_alert_pattern(
         raise FavoritesRecordEditError("Choose a different supported alert pattern.")
     intended = _replace_favorites_record_field(
         snapshot, target, _CHANNEL_ALERT_PATTERN_FIELD_INDEX, value,
+    )
+    return intended, before, value
+
+
+def favorites_channel_service_type(record: FavoritesSourceRecord) -> str | None:
+    """Return a named HPD Service Type ID on a standard, unbound channel."""
+
+    field_index = _CHANNEL_SERVICE_TYPE_FIELD_INDICES.get(record.command)
+    if field_index is None or favorites_channel_value(record) is None:
+        return None
+    if record.fields[:2] != ("", ""):
+        return None
+    value = record.fields[field_index]
+    return value if value in FAVORITES_CHANNEL_SERVICE_TYPES else None
+
+
+def replace_favorites_channel_service_type(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace one named Service Type ID while preserving the other HPD bytes."""
+
+    before = favorites_channel_service_type(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported service type.")
+    if type(value) is not str or value not in FAVORITES_CHANNEL_SERVICE_TYPES or value == before:
+        raise FavoritesRecordEditError("Choose a different supported service type.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_SERVICE_TYPE_FIELD_INDICES[target.record.command], value,
     )
     return intended, before, value
 

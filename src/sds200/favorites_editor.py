@@ -26,6 +26,7 @@ from .favorites_editing import (
     replace_favorites_channel_delay,
     replace_favorites_channel_modulation,
     replace_favorites_channel_priority,
+    replace_favorites_channel_service_type,
     replace_favorites_channel_value,
     replace_favorites_channel_volume_offset,
     select_favorites_record_target,
@@ -552,6 +553,17 @@ class FavoritesEditorSession:
         """Apply a saved conventional-channel pattern and return its reviewed values."""
 
         intended, before, after = replace_favorites_channel_alert_pattern(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
+
+    def set_channel_service_type(
+        self, path: FavoritesNavigationPath, value: str,
+    ) -> tuple[str, str]:
+        """Apply a saved Service Type ID and return its reviewed numeric IDs."""
+
+        intended, before, after = replace_favorites_channel_service_type(
             self._intended_snapshot, self.target(path), value,
         )
         self._replace_intended(intended)

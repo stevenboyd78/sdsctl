@@ -221,6 +221,10 @@ previews through its shared admission context.
    channels and talkgroups. The read-only view shows the values as stored.
    See the C-Freq and TGID record tables in the
    [Uniden SDS100/200 File Specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS200FirmwareUpdate/SDSx00_File_Specification_V1_08.pdf#page=17).
+   **Change service type** is available for standard conventional channels and
+   talkgroups with a named saved ID. Choose a category by name and review the
+   old and new names and IDs before saving. Entries with reserved or unknown
+   IDs retain their current values. [Uniden Service Type Table](https://info.uniden.com/twiki/pub/UnidenMan4/SDS200FirmwareUpdate/SDSx00_File_Specification_V1_08.pdf#page=54).
    To populate an empty department, choose **Edit** and **Copy channel here**
    when a compatible source channel is available from another department in the
    same system. Choose the source and enter a new name. A blank frequency or

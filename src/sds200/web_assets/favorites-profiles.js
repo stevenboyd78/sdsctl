@@ -39,6 +39,7 @@
     "channel-alert-volume": "channel_alert_volume",
     "channel-alert-color": "channel_alert_color",
     "channel-alert-pattern": "channel_alert_pattern",
+    "channel-service-type": "channel_service_type",
   });
   const DRAFT_OPERATIONS = Object.freeze({
     rename: {verb: "Rename", apply: "Apply rename", fields: ["Before", "After"]},
@@ -55,6 +56,7 @@
     "channel-alert-volume": {verb: "Change alert volume", apply: "Apply change", fields: ["Before", "After"]},
     "channel-alert-color": {verb: "Change alert color", apply: "Apply change", fields: ["Before", "After"]},
     "channel-alert-pattern": {verb: "Change alert pattern", apply: "Apply change", fields: ["Before", "After"]},
+    "channel-service-type": {verb: "Change service type", apply: "Apply change", fields: ["Before", "After"]},
     delete: {verb: "Remove", apply: "Remove from draft", fields: ["Removed channel"]},
   });
   const PROFILE_KEYS = Object.freeze([
@@ -99,7 +101,7 @@
     "can_receive_channel_copy", "can_supply_channel_copy",
     "channel_alert_color", "channel_alert_pattern", "channel_alert_tone", "channel_alert_volume",
     "channel_attenuation", "channel_avoid",
-    "channel_delay", "channel_modulation", "channel_priority", "channel_saved_settings",
+    "channel_delay", "channel_modulation", "channel_priority", "channel_saved_settings", "channel_service_type",
     "channel_value", "channel_volume_offset",
   ]);
   const SAVED_CHANNEL_FIELDS = Object.freeze(["Service type ID", "Alert color", "Alert pattern"]);
@@ -165,6 +167,7 @@
     "channel-volume-offset", "channel-volume-offset-field", "channel-alert-tone", "channel-alert-tone-field",
     "channel-alert-volume", "channel-alert-volume-field", "channel-alert-color", "channel-alert-color-field",
     "channel-alert-pattern", "channel-alert-pattern-field",
+    "channel-service-type", "channel-service-type-field",
     "copy-source", "copy-source-field",
     "review-help", "review-draft", "save-draft", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
@@ -175,6 +178,7 @@
   let ftpSourceLoading = false;
   let ftpComparison = null;
   let draft = null;
+  let serviceTypes = Object.freeze({});
   let entryNode = null;
   let savedChannelSettings = null;
   let review = null;
@@ -289,7 +293,7 @@
         && settings[label].length <= 64 && !/[^ -~]/.test(settings[label]));
   }
 
-  function validChannelSetting(kind, operation, value) {
+  function validChannelSetting(kind, operation, value, choices = serviceTypes) {
     if (operation === "channel-delay") {
       return kind === "conventional_channel" && CHANNEL_DELAY_VALUES.has(value);
     }
@@ -310,6 +314,9 @@
     }
     if (operation === "channel-alert-pattern") {
       return kind === "conventional_channel" && CHANNEL_ALERT_PATTERN_VALUES.has(value);
+    }
+    if (operation === "channel-service-type") {
+      return CHANNEL_KINDS.has(kind) && typeof value === "string" && Object.hasOwn(choices, value);
     }
     const supportedKind = operation === "channel-attenuation"
       ? kind === "conventional_channel" : CHANNEL_KINDS.has(kind);
@@ -333,7 +340,7 @@
     return node?.operations[operation] === true;
   }
 
-  function decodeNode(value, editable = false) {
+  function decodeNode(value, editable = false, choices = serviceTypes) {
     const draftKeys = DRAFT_NODE_KEYS.filter(key => editable && value?.[key] !== undefined);
     const keys = draftKeys.length > 0 ? [...draftKeys, ...NODE_KEYS] : NODE_KEYS;
     if (value === null
@@ -351,7 +358,7 @@
             || !validSavedChannelSettings(value.channel_saved_settings)))
         || (value.channel_value !== undefined && !validChannelValue(value.kind, value.channel_value))
         || Object.entries(CHANNEL_SELECT_FIELDS).some(([operation, field]) =>
-          value[field] !== undefined && !validChannelSetting(value.kind, operation, value[field]))
+          value[field] !== undefined && !validChannelSetting(value.kind, operation, value[field], choices))
         || !opaqueIdentifier(value.node_id)
         || (value.parent_node_id !== null && !opaqueIdentifier(value.parent_node_id))
         || !NODE_KINDS.has(value.kind)
@@ -957,6 +964,8 @@
             display = `+${value}`;
           } else if (change.operation === "channel-alert-tone" && value !== "Off") {
             display = `Alert ${value}`;
+          } else if (change.operation === "channel-service-type") {
+            display = `${serviceTypes[value]} (ID ${value})`;
           } else if (tuning && frequency) {
             display = `${value} MHz`;
           }
@@ -1378,11 +1387,19 @@
 
   function showDraft(payload) {
     const next = decodePreview(payload.draft, activeProfile, false);
+    const choices = payload.channel_service_types;
     if (!Array.isArray(payload.nodes) || payload.nodes.length > MAX_NODES
+        || !choices || typeof choices !== "object" || Array.isArray(choices)
+        || Object.keys(choices).length === 0 || Object.keys(choices).length > 64
+        || !Object.entries(choices).every(([id, name]) =>
+          /^[1-9][0-9]{0,2}$/.test(id) && typeof name === "string" && /^[ -~]{1,64}$/.test(name))
         || (draft !== null && next.workspace_id !== draft.workspace_id)) {
       throw new Error("The draft response was invalid.");
     }
-    const nodes = payload.nodes.map(node => decodeNode(node, true));
+    const nodes = payload.nodes.map(node => decodeNode(node, true, choices));
+    serviceTypes = Object.freeze({...choices});
+    edit["channel-service-type"].replaceChildren(...Object.entries(serviceTypes).map(([id, name]) =>
+      new Option(name, id)));
     draft = next;
     draftUncertain = false;
     entryNode = review = null;

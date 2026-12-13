@@ -28,6 +28,7 @@ from sds200.favorites_editing import (
     favorites_channel_delay,
     favorites_channel_modulation,
     favorites_channel_priority,
+    favorites_channel_service_type,
     favorites_channel_volume_offset,
     replace_favorites_channel_alert_color,
     replace_favorites_channel_alert_pattern,
@@ -38,6 +39,7 @@ from sds200.favorites_editing import (
     replace_favorites_channel_delay,
     replace_favorites_channel_modulation,
     replace_favorites_channel_priority,
+    replace_favorites_channel_service_type,
     replace_favorites_channel_volume_offset,
 )
 
@@ -1052,6 +1054,56 @@ def test_alert_pattern_preserves_unqualified_rows(old: bytes, new: bytes) -> Non
     assert favorites_channel_alert_pattern(target.record) is None
     with pytest.raises(FavoritesRecordEditError, match="supported alert pattern"):
         replace_favorites_channel_alert_pattern(original, target, "Slow Blink")
+    assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize(
+    ("index", "old", "new", "after"),
+    [
+        (5, b"\tNFM\t\t2\tOff\t", b"\tNFM\t\t208\tOff\t", "208"),
+        (14, b"\tDIGITAL\t2\t2\t", b"\tDIGITAL\t217\t2\t", "217"),
+    ],
+)
+def test_service_type_rewrites_only_the_documented_hpd_field(
+    index: int, old: bytes, new: bytes, after: str,
+) -> None:
+    row = _HPD.splitlines(keepends=True)[index]
+    assert old in row
+    original = _snapshot()
+    target = select_favorites_record_target(original, index, document_index=0)
+    assert favorites_channel_service_type(target.record) == "2"
+    intended, previous, selected = replace_favorites_channel_service_type(original, target, after)
+    assert (previous, selected) == ("2", after)
+    assert intended.catalog_bytes == original.catalog_bytes
+    assert intended.documents[0].content == _HPD.replace(row, row.replace(old, new, 1), 1)
+    assert original.documents[0].content == _HPD
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_service_type(intended, target, "4")
+
+
+@pytest.mark.parametrize(
+    ("index", "old", "new"),
+    [
+        (5, b"C-Freq\t\t\t", b"C-Freq\tChannelId=7\t\t"),
+        (14, b"TGID\t\t\t", b"TGID\t\tT-GroupId=1\t"),
+        (5, b"\tNFM\t\t2\t", b"\tNFM\t\t5\t"),
+        (14, b"\tDIGITAL\t2\t", b"\tDIGITAL\t218\t"),
+        (14, b"\tDIGITAL\t2\t", b"\tDIGITAL\tFuture 81\t"),
+        (14, b"\tDIGITAL\t2\t", b"\tDIGITAL\t02\t"),
+        (14, b"\tAny\r\n", b"\tAny\tFuture\r\n"),
+    ],
+)
+def test_service_type_leaves_unsupported_rows_untouched(
+    index: int, old: bytes, new: bytes,
+) -> None:
+    row = _HPD.splitlines(keepends=True)[index]
+    assert old in row
+    hpd = _HPD.replace(row, row.replace(old, new, 1), 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, index, document_index=0)
+    assert favorites_channel_service_type(target.record) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported service type"):
+        replace_favorites_channel_service_type(original, target, "3")
     assert original.documents[0].content == hpd
 
 
