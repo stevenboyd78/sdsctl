@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
 from textual.containers import Grid, Vertical
 from textual.widgets import Button, Input, Static, Tree
 
@@ -18,8 +20,12 @@ from sds200 import (
     FavoritesStorageDocument,
     FavoritesStorageSnapshot,
     FavoritesWritePlan,
+    cli,
+    favorites_editor,
+    favorites_editor_tui,
 )
 from sds200.favorites_editor_tui import FavoritesEditorApp
+from sds200.favorites_write_usb import FavoritesUsbWriteExecutionError
 from tests.test_favorites_editor_external_execution import _controller_plan
 from tests.test_favorites_editor_external_preview import _controller, _observation
 
@@ -181,6 +187,134 @@ def test_tui_reset_discards_without_writing(tmp_path: Path) -> None:
             assert "discarded" in str(app.query_one("#status", Static).render())
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "phase", ["recovery_required", "recovery_in_progress", None],
+    ids=["required", "in-progress", "generic"],
+)
+def test_manual_usb_cli_renders_recovery_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str | None,
+) -> None:
+    target = tmp_path / "synthetic-usb"
+    host_state = tmp_path / "private-state"
+    baseline = _ReadOnlyTestStorage(tmp_path).read_snapshot()
+    operation_id = "a" * 64
+    manifest = host_state / "operations" / operation_id / "rollback.json"
+    generic_error = "Verified Favorites USB execution could not complete its durable workflow."
+    calls: list[FavoritesWritePlan] = []
+
+    def qualify(path: Path, *_args: object, **_kwargs: object) -> SimpleNamespace:
+        assert path == target
+        return SimpleNamespace(snapshot=baseline)
+
+    def reject_execution(
+        plan: FavoritesWritePlan, path: Path, mountinfo_path: Path, **kwargs: object,
+    ) -> None:
+        assert path == target
+        assert mountinfo_path == favorites_editor.DEFAULT_LINUX_MOUNTINFO_PATH
+        assert kwargs == {
+            "sys_dev_block_directory": favorites_editor.DEFAULT_LINUX_SYS_DEV_BLOCK_DIRECTORY,
+            "host_state_directory": host_state,
+        }
+        calls.append(plan)
+        raise FavoritesUsbWriteExecutionError(
+            f"Private diagnostic detail: {manifest}" if phase else generic_error,
+            operation_id=operation_id,
+            report_path=None,
+            recovery_status="unverified" if phase else None,
+            rollback_manifest_path=manifest if phase else None,
+            last_verified_rollback_phase=phase,
+        )
+
+    def launch(session: FavoritesEditorSession) -> None:
+        async def exercise() -> None:
+            app = FavoritesEditorApp(session)
+            async with app.run_test(size=(140, 50)):
+                assert session.storage.kind is FavoritesEditorSourceKind.USB
+                app.selected_path = FavoritesNavigationPath((2, 2, 4, 5))
+                app.query_one("#edit-name", Input).value = "Local rename"
+                app.action_rename()
+                app.action_review()
+                review = session.review()
+                status = app.query_one("#status", Static)
+                confirmation = app.query_one("#confirmation", Input)
+                assert "Exact plan reviewed" in str(status.render())
+                assert not calls
+
+                confirmation.value = "wrong"
+                app.action_execute()
+                assert "confirmation is stale" in str(status.render())
+                assert not calls
+
+                confirmation.value = review.confirmation_token
+                app.action_execute()
+                if phase:
+                    assert str(status.render()).splitlines() == [
+                        "Execution rejected or failed: Recovery could not be verified.",
+                        f"Operation ID: {operation_id}",
+                        f"Last verified phase: {phase}",
+                    ]
+                else:
+                    assert str(status.render()).splitlines() == [
+                        f"Execution rejected or failed: {generic_error}",
+                        f"Operation ID: {operation_id}",
+                        "Operation report: unavailable",
+                        "Recovery: unavailable",
+                    ]
+                assert calls == [review.plan]
+                assert session.review() == review
+                assert confirmation.value == review.confirmation_token
+
+        asyncio.run(exercise())
+
+    monkeypatch.setattr(favorites_editor, "qualify_favorites_usb_storage_path", qualify)
+    monkeypatch.setattr(favorites_editor, "execute_favorites_usb_write", reject_execution)
+    monkeypatch.setattr(favorites_editor_tui, "run_favorites_editor", launch)
+    assert cli.main(
+        ["favorites", "edit", "--usb", str(target), "--usb-host-state", str(host_state)],
+        environ={"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "config")},
+    ) == 0
+    assert not target.exists() and not host_state.exists()
+
+
+@pytest.mark.parametrize(
+    ("phase", "valid_id", "expected_lines"),
+    [
+        (
+            "mutation_started", True,
+            [f"Operation ID: {'f' * 64}", "Last verified phase: mutation_started"],
+        ),
+        ("/private/unsupported-phase", True, [f"Operation ID: {'f' * 64}"]),
+        ("recovered", True, [f"Operation ID: {'f' * 64}"]),
+        ("recovery_required", False, []),
+    ],
+)
+def test_manual_usb_recovery_formatter_uses_only_safe_fields(
+    monkeypatch: pytest.MonkeyPatch, phase: str, valid_id: bool, expected_lines: list[str],
+) -> None:
+    error = FavoritesUsbWriteExecutionError(
+        "private exception details",
+        operation_id="f" * 64,
+        report_path=None,
+        recovery_status="unverified",
+        rollback_manifest_path=Path("/private/rollback.json"),
+        last_verified_rollback_phase=phase,
+    )
+    if not valid_id:
+        error.operation_id = "/private/invalid-id"
+
+    def unexpected_lookup(*args: object, **kwargs: object) -> None:
+        pytest.fail("Formatting unverified USB recovery should use only the error fields")
+
+    with monkeypatch.context() as isolated:
+        for method in ("open", "resolve", "stat"):
+            isolated.setattr(Path, method, unexpected_lookup)
+        status = FavoritesEditorApp._execution_error_text(error)
+    assert status.splitlines() == [
+        "Execution rejected or failed: Recovery could not be verified.",
+        *expected_lines,
+    ]
 
 
 def test_tui_external_refresh_is_explicit_and_renders_complete_preview(
