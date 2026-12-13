@@ -11395,13 +11395,23 @@ def _execute_usb_write_workflow(
                     _FavoritesUsbVerificationOutcome.NOT_ATTEMPTED
                 )
 
-            bounded_artifact_present = (
-                _observe_usb_recovery_bounded_artifact_present(
+            try:
+                bounded_artifact_present = _observe_usb_recovery_bounded_artifact_present(
                     preflight,
                     paths,
                     backup,
                 )
-            )
+            except _FavoritesUsbWritePreparationError as error:
+                # The owned rollback manifest was verified at MUTATION_STARTED.
+                # Recovery could not re-establish its inputs to proceed.
+                raise FavoritesUsbWriteExecutionError(
+                    "Verified Favorites USB execution could not complete its durable workflow.",
+                    operation_id=rollback.operation_id,
+                    report_path=None,
+                    recovery_status="unverified",
+                    rollback_manifest_path=paths.rollback_manifest_path,
+                    last_verified_rollback_phase=rollback.phase.value,
+                ) from error
             rollback = _publish_usb_rollback_transition(
                 preflight,
                 paths,
@@ -11599,7 +11609,13 @@ class FavoritesUsbWriteExecutionStatus(StrEnum):
 
 
 class FavoritesUsbWriteExecutionError(RuntimeError):
-    # Report a failed verified USB Favorites write execution.
+    """Report a failed USB write with the durable evidence verified by its operation.
+
+    An unverified recovery may have a rollback manifest location and a last
+    verified phase. The phase records an earlier observation from the owned
+    operation. Terminal recovery outcomes accompany a verified report path.
+    """
+
     def __init__(
         self,
         message: str,
@@ -11607,6 +11623,8 @@ class FavoritesUsbWriteExecutionError(RuntimeError):
         operation_id: str | None,
         report_path: Path | None,
         recovery_status: str | None,
+        rollback_manifest_path: Path | None = None,
+        last_verified_rollback_phase: str | None = None,
     ) -> None:
         if not isinstance(
             message,
@@ -11655,10 +11673,23 @@ class FavoritesUsbWriteExecutionError(RuntimeError):
             raise ValueError(
                 "Favorites USB execution recovery status must not be empty."
             )
+        if rollback_manifest_path is not None:
+            if not isinstance(rollback_manifest_path, Path):
+                raise TypeError("Favorites USB rollback manifest path must be pathlib.Path.")
+            if not rollback_manifest_path.is_absolute():
+                raise ValueError("Favorites USB rollback manifest path must be absolute.")
+        if last_verified_rollback_phase is not None and not isinstance(
+            last_verified_rollback_phase, str,
+        ):
+            raise TypeError("Favorites USB last verified rollback phase must be str.")
+        if (rollback_manifest_path is None) != (last_verified_rollback_phase is None):
+            raise ValueError("Favorites USB rollback manifest location and phase must be paired.")
 
         self.operation_id = operation_id
         self.report_path = report_path
         self.recovery_status = recovery_status
+        self.rollback_manifest_path = rollback_manifest_path
+        self.last_verified_rollback_phase = last_verified_rollback_phase
         super().__init__(
             message
         )
