@@ -4364,7 +4364,7 @@ function renderHomeAssistantIntegrationRecommendation() {
   let buttonLabel = "No action needed";
   let title = "Integration files are current";
   let copy =
-    "Restart Home Assistant after a recent file change, then add or reconfigure sdsctl with the connection key below.";
+    "If you just changed the installed files, restart Home Assistant Core. To add scanner audio, follow step 3.";
   let stateText = "Installed files match the packaged integration.";
   let stateKind = "ready";
 
@@ -4379,7 +4379,7 @@ function renderHomeAssistantIntegrationRecommendation() {
     buttonLabel = "Install integration";
     title = "Install the Home Assistant integration";
     copy =
-      "This copies the packaged sdsctl integration into Home Assistant. You will restart Home Assistant yourself afterward.";
+      "This copies the packaged sdsctl integration into Home Assistant. Restart Home Assistant Core afterward.";
     stateText = "The sdsctl integration is not installed.";
     stateKind = "warning";
   } else if (currentDigest !== artifactDigest && typeof rollbackDigest === "string") {
@@ -4395,7 +4395,7 @@ function renderHomeAssistantIntegrationRecommendation() {
     buttonLabel = `Update to ${displayValue(artifact.version, "packaged version")}`;
     title = "Update the Home Assistant integration";
     copy =
-      "This replaces the installed files and retains the current version for rollback. You will restart Home Assistant yourself afterward.";
+      "This replaces the installed files and retains the current version for rollback. Restart Home Assistant Core afterward.";
     stateText = "The installed integration differs from the packaged version.";
     stateKind = "warning";
   }
