@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 from contextlib import suppress
 from typing import Any, ClassVar
@@ -45,6 +46,7 @@ from .favorites_editor_external_preview import (
 from .favorites_external import FavoritesExternalRecordPreview
 from .favorites_external_assisted_sync import RadioReferenceFavoritesMappedField
 from .favorites_navigation import FavoritesNavigationNode, FavoritesNavigationPath
+from .favorites_write_usb import FavoritesUsbWriteExecutionError
 
 
 def _node_label(node: FavoritesNavigationNode) -> str:
@@ -1110,6 +1112,19 @@ class FavoritesEditorApp(App[None]):
 
     @staticmethod
     def _execution_error_text(error: BaseException) -> str:
+        if (
+            isinstance(error, FavoritesUsbWriteExecutionError)
+            and error.recovery_status == "unverified"
+        ):
+            lines = ["Execution rejected or failed: Recovery could not be verified."]
+            operation_id = error.operation_id
+            if isinstance(operation_id, str) and re.fullmatch(r"[0-9a-f]{64}", operation_id):
+                lines.append(f"Operation ID: {operation_id}")
+                phase = error.last_verified_rollback_phase
+                if phase in ("mutation_started", "recovery_required", "recovery_in_progress"):
+                    lines.append(f"Last verified phase: {phase}")
+            return "\n".join(lines)
+
         result = getattr(error, "result", None)
         operation_id = getattr(error, "operation_id", None)
         report_path = getattr(error, "report_path", None)

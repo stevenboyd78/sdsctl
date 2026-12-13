@@ -14218,6 +14218,206 @@ def test_usb_public_executor_completes_verified_changed_plan(
     assert unmanaged.read_bytes() == b"Keep this unmanaged file.\n"
 
 
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [
+        ("postactivation-readback", "recovered"),
+        ("recovery-readback", "incomplete"),
+        ("mount-identity-lost", "unverified"),
+    ],
+)
+def test_usb_public_executor_distinguishes_unverified_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str, status: str,
+) -> None:
+    original = _snapshot()
+    intended = _snapshot(_CHANGED_CATALOG)
+    preflight, mountinfo, favorites_directory = _prepared_usb_activation_fixture(
+        tmp_path, baseline=original, intended=intended,
+    )
+    host_root = tmp_path / "private-host-state"
+    target = favorites_directory / "f_list.cfg"
+
+    def fail_postactivation_read(path: Path) -> FavoritesStorageSnapshot:
+        assert target.read_bytes() == intended.catalog_bytes
+        if failure == "mount-identity-lost":
+            original_mount = mountinfo.read_text(encoding="utf-8")
+            assert original_mount.startswith("900 ")
+            mountinfo.write_text(original_mount.replace("900 ", "901 ", 1), encoding="utf-8")
+        raise write_usb._FavoritesUsbWritePreparationError(path, "synthetic postactivation failure")
+
+    def fail_recovery_read(path: Path) -> FavoritesStorageSnapshot:
+        assert target.read_bytes() == original.catalog_bytes
+        raise write_usb._FavoritesUsbWritePreparationError(path, "synthetic recovery readback")
+
+    def forbid_recovery(*args: object, **kwargs: object) -> None:
+        pytest.fail("Recovery must not run once the synthetic target mount changes.")
+
+    monkeypatch.setattr(
+        write_usb, "_read_usb_activation_managed_snapshot", fail_postactivation_read,
+    )
+    if failure == "recovery-readback":
+        monkeypatch.setattr(write_usb, "_read_usb_recovery_managed_snapshot", fail_recovery_read)
+    if failure == "mount-identity-lost":
+        monkeypatch.setattr(write_usb, "_recover_usb_active_managed_state", forbid_recovery)
+
+    with pytest.raises(write_usb.FavoritesUsbWriteExecutionError) as rejected:
+        write_usb.execute_favorites_usb_write(
+            preflight.plan,
+            preflight.requested_path,
+            mountinfo,
+            sys_dev_block_directory=preflight.sys_dev_block_directory,
+            host_state_directory=host_root,
+            expected_preflight=preflight,
+        )
+
+    error = rejected.value
+    assert error.recovery_status == status
+    assert error.operation_id is not None
+    operation = host_root / "operations" / error.operation_id
+    manifest = operation / "rollback.json"
+    state = json.loads(manifest.read_bytes())
+    assert state["operation_id"] == error.operation_id
+    assert (operation / "backup" / "f_list.cfg").read_bytes() == original.catalog_bytes
+    if failure == "mount-identity-lost":
+        assert error.report_path is None
+        assert error.rollback_manifest_path == manifest
+        assert error.last_verified_rollback_phase == state["phase"] == "mutation_started"
+        assert not (operation / "failure.json").exists()
+        assert target.read_bytes() == intended.catalog_bytes
+        assert isinstance(error.__cause__, write_usb._FavoritesUsbWritePreparationError)
+        assert error.__cause__.message == (
+            "USB recovery mount evidence changed from the original preflight."
+        )
+    else:
+        assert error.report_path == operation / "failure.json"
+        assert json.loads(error.report_path.read_bytes())["recovery_outcome"] == status
+        assert error.rollback_manifest_path is None
+        assert error.last_verified_rollback_phase is None
+        assert target.read_bytes() == original.catalog_bytes
+
+
+@pytest.mark.parametrize(
+    ("last_phase", "observation_message"),
+    [
+        ("recovery_required", "Could not inspect original USB recovery requested path"),
+        (
+            "recovery_in_progress",
+            "USB recovery mount evidence changed from the original preflight.",
+        ),
+    ],
+)
+def test_usb_public_executor_retains_late_recovery_phase(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    last_phase: str,
+    observation_message: str,
+) -> None:
+    original = _snapshot()
+    intended = _snapshot(_CHANGED_CATALOG)
+    preflight, mountinfo, favorites_directory = _prepared_usb_activation_fixture(
+        tmp_path, baseline=original, intended=intended,
+    )
+    host_root = tmp_path / "private-host-state"
+    operation_id = write_usb._usb_operation_id(preflight)
+    operation = host_root / "operations" / operation_id
+    manifest = operation / "rollback.json"
+    mount = preflight.requested_path
+    detached = tmp_path / "detached-usb"
+    relative_catalog = (favorites_directory / "f_list.cfg").relative_to(mount)
+    foreign_catalog = b"Foreign synthetic catalog\n"
+    in_progress = last_phase == "recovery_in_progress"
+    real_publish = write_usb._publish_usb_rollback_transition
+    recovery_failure = write_usb._FavoritesUsbWritePreparationError(
+        favorites_directory, "synthetic failed recovery readback",
+    )
+
+    def fail_postactivation_read(path: Path) -> FavoritesStorageSnapshot:
+        assert (mount / relative_catalog).read_bytes() == intended.catalog_bytes
+        raise write_usb._FavoritesUsbWritePreparationError(
+            path, "synthetic failed activation readback",
+        )
+
+    def forbid_recovery(*args: object, **kwargs: object) -> None:
+        pytest.fail("Recovery entered the absent synthetic mount")
+
+    def publish_then_unmount(
+        current: FavoritesUsbWritePreflight,
+        paths: write_usb._FavoritesUsbHostOperationPaths,
+        rollback: write_usb._FavoritesUsbRollbackManifest,
+        *,
+        phase: write_usb._FavoritesUsbRollbackPhase,
+        bounded_artifact_present: bool,
+    ) -> write_usb._FavoritesUsbRollbackManifest:
+        saved = real_publish(
+            current, paths, rollback,
+            phase=phase, bounded_artifact_present=bounded_artifact_present,
+        )
+        if phase is write_usb._FavoritesUsbRollbackPhase.RECOVERY_REQUIRED:
+            assert json.loads(manifest.read_bytes())["phase"] == phase.value
+            mount.rename(detached)
+            mountinfo.write_text("", encoding="utf-8")
+        return saved
+
+    def substitute_during_recovery_readback(_path: Path) -> FavoritesStorageSnapshot:
+        assert json.loads(manifest.read_bytes())["phase"] == last_phase
+        assert (mount / relative_catalog).read_bytes() == original.catalog_bytes
+        mount.rename(detached)
+        foreign = mount / relative_catalog
+        foreign.parent.mkdir(parents=True)
+        foreign.write_bytes(foreign_catalog)
+        previous_mount = preflight.qualification.mount
+        _write_mountinfo(
+            mountinfo,
+            mount_id=previous_mount.mount_id + 1,
+            mount_directory=mount,
+            device_major=previous_mount.device_major,
+            device_minor=previous_mount.device_minor,
+        )
+        raise recovery_failure
+
+    monkeypatch.setattr(
+        write_usb, "_read_usb_activation_managed_snapshot", fail_postactivation_read,
+    )
+    if in_progress:
+        monkeypatch.setattr(
+            write_usb, "_read_usb_recovery_managed_snapshot", substitute_during_recovery_readback,
+        )
+    else:
+        monkeypatch.setattr(write_usb, "_publish_usb_rollback_transition", publish_then_unmount)
+        monkeypatch.setattr(write_usb, "_recover_usb_active_managed_state", forbid_recovery)
+
+    with pytest.raises(write_usb.FavoritesUsbWriteExecutionError) as rejected:
+        write_usb.execute_favorites_usb_write(
+            preflight.plan,
+            mount,
+            mountinfo,
+            sys_dev_block_directory=preflight.sys_dev_block_directory,
+            host_state_directory=host_root,
+            expected_preflight=preflight,
+        )
+
+    error = rejected.value
+    state = json.loads(manifest.read_bytes())
+    assert error.operation_id == state["operation_id"] == operation_id
+    assert state["phase"] == last_phase
+    assert error.report_path is None
+    assert not (operation / "report.json").exists()
+    assert not (operation / "failure.json").exists()
+    assert (operation / "backup" / "f_list.cfg").read_bytes() == original.catalog_bytes
+    assert isinstance(error.__cause__, write_usb._FavoritesUsbWritePreparationError)
+    assert observation_message in error.__cause__.message
+    if in_progress:
+        assert error.__cause__.__cause__ is recovery_failure
+        assert (mount / relative_catalog).read_bytes() == foreign_catalog
+        assert (detached / relative_catalog).read_bytes() == original.catalog_bytes
+    else:
+        assert not mount.exists()
+        assert (detached / relative_catalog).read_bytes() == intended.catalog_bytes
+    assert error.recovery_status == "unverified"
+    assert error.rollback_manifest_path == manifest
+    assert error.last_verified_rollback_phase == last_phase
+
+
 @pytest.mark.parametrize("change", ["device", "unmanaged", "plan"])
 def test_usb_public_executor_refuses_changed_review_before_host_operation(
     tmp_path: Path,
@@ -14611,6 +14811,8 @@ def test_usb_failure_matrix_public_exclusivity_failure(
         assert raised.value.operation_id is not None
         assert raised.value.report_path is None
         assert raised.value.recovery_status is None
+        assert raised.value.rollback_manifest_path is None
+        assert raised.value.last_verified_rollback_phase is None
         assert (
             write_usb._read_usb_recovery_managed_snapshot(
                 favorites_directory
