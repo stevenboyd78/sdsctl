@@ -156,6 +156,7 @@ FAVORITES_CHANNEL_SERVICE_TYPES = MappingProxyType({
 # The v1.08 C-Freq table places Attenuator between FuncTagId and Delay.
 _CHANNEL_ATTENUATION_FIELD_INDEX = 8
 _CHANNEL_DELAY_FIELD_INDEX = 9
+_TGID_DELAY_FIELD_INDEX = 7
 _CHANNEL_VOLUME_OFFSET_FIELD_INDEX = 10
 _CHANNEL_ALERT_TONE_FIELD_INDEX = 11
 _CHANNEL_ALERT_VOLUME_FIELD_INDEX = 12
@@ -168,9 +169,8 @@ _CONVENTIONAL_CHANNEL_ALERT_COLORS = frozenset(
 )
 _CONVENTIONAL_CHANNEL_ALERT_PATTERNS = frozenset({"On", "Slow Blink", "Fast Blink"})
 _CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES = frozenset({"-3", "-2", "-1", "0", "1", "2", "3"})
-_CONVENTIONAL_CHANNEL_DELAY_VALUES = frozenset(
-    {"-10", "-5", "0", "1", "2", "3", "4", "5", "10", "30"},
-)
+_P25_TALKGROUP_DELAY_VALUES = frozenset({"0", "1", "2", "3", "4", "5", "10", "30"})
+_CONVENTIONAL_CHANNEL_DELAY_VALUES = _P25_TALKGROUP_DELAY_VALUES | {"-10", "-5"}
 _CHANNEL_FIELD_COUNTS = {"C-Freq": 18, "TGID": 17}
 # Priority follows Number tag in both rows and precedes TDMA Slot in TGID.
 _CHANNEL_PRIORITY_FIELD_INDICES = {"C-Freq": 16, "TGID": 14}
@@ -695,28 +695,48 @@ def replace_favorites_channel_attenuation(
     return intended, before, value
 
 
-def favorites_channel_delay(record: FavoritesSourceRecord) -> str | None:
-    """Return the canonical saved delay in seconds for a supported C-Freq row."""
+def _channel_delay_field(
+    record: FavoritesSourceRecord, *, owned_p25: bool,
+) -> tuple[int, frozenset[str]] | None:
+    if _is_standard_conventional_channel(record):
+        return _CHANNEL_DELAY_FIELD_INDEX, _CONVENTIONAL_CHANNEL_DELAY_VALUES
+    if owned_p25 and favorites_p25_tdma_slot(record) is not None:
+        return _TGID_DELAY_FIELD_INDEX, _P25_TALKGROUP_DELAY_VALUES
+    return None
 
-    if not _is_standard_conventional_channel(record):
+
+def favorites_channel_delay(
+    record: FavoritesSourceRecord, *, owned_p25: bool = False,
+) -> str | None:
+    """Return the saved delay for a standard conventional or owned P25 record."""
+
+    setting = _channel_delay_field(record, owned_p25=owned_p25)
+    if setting is None:
         return None
-    value = record.fields[_CHANNEL_DELAY_FIELD_INDEX]
-    return value if value in _CONVENTIONAL_CHANNEL_DELAY_VALUES else None
+    field, choices = setting
+    value = record.fields[field]
+    return value if value in choices else None
 
 
 def replace_favorites_channel_delay(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    owned_p25: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Apply one saved delay without rewriting any other source bytes."""
 
-    before = favorites_channel_delay(target.record)
-    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+    setting = _channel_delay_field(target.record, owned_p25=owned_p25)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or setting is None:
         raise FavoritesRecordEditError("This channel does not have a supported delay setting.")
-    if type(value) is not str or value not in _CONVENTIONAL_CHANNEL_DELAY_VALUES or value == before:
+    field, choices = setting
+    before = target.record.fields[field]
+    if before not in choices:
+        raise FavoritesRecordEditError("This channel does not have a supported delay setting.")
+    if type(value) is not str or value not in choices or value == before:
         raise FavoritesRecordEditError("Choose a different supported delay in seconds.")
-    intended = _replace_favorites_record_field(snapshot, target, _CHANNEL_DELAY_FIELD_INDEX, value)
+    intended = _replace_favorites_record_field(snapshot, target, field, value)
     return intended, before, value
 
 

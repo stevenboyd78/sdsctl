@@ -1691,7 +1691,7 @@ def test_draft_reviews_and_exports_canonical_channel_delay(
         initial = _open_draft(client).json()
         assert delay(initial) == "2"
         editable_names = [node["name"] for node in initial["nodes"] if "channel_delay" in node]
-        assert editable_names == [conventional]
+        assert editable_names == [conventional, "Synthetic Dispatch"]
         assert change(display, initial, "-5").status_code == 403
         assert change(client, initial, "-5", name="Synthetic Dispatch").status_code == 422
         for invalid in ("2", "-0", "+2", "-2", "02", "2 ", 0, False):
@@ -2531,7 +2531,9 @@ def test_draft_reviews_and_exports_channel_number_tags(tmp_path: Path) -> None:
                     assert archive.read("favorites_lists/f_000001.hpd") == hpd_bytes
 
 
-def test_draft_edits_only_owned_p25_tdma_slots_and_exports_exact_bytes(tmp_path: Path) -> None:
+def _p25_talkgroup_draft_snapshot(
+    *, include_delay_controls: bool = False,
+) -> tuple[FavoritesStorageSnapshot, bytes]:
     catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
     hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
     lines = hpd.splitlines(keepends=True)
@@ -2554,17 +2556,31 @@ def test_draft_edits_only_owned_p25_tdma_slots_and_exports_exact_bytes(tmp_path:
     intervening = named(department, b"Intervening group") + b"FutureField\tOpaque\n"
     digital_other = named(trunk, b"DMR").replace(b"P25Standard", b"MotoTrbo")
     bound_trunk = named(trunk, b"Bound P25").replace(b"Trunk\t\t\t", b"Trunk\tTrunkId=7\t\t")
+    delay_controls: tuple[bytes, ...] = ()
+    if include_delay_controls:
+        delay_controls = (
+            named(normal, b"Unknown delay").replace(
+                b"\tDIGITAL\t2\t2\t", b"\tDIGITAL\t2\tFuture\t",
+            ),
+            named(normal, b"Signed delay").replace(b"\tDIGITAL\t2\t2\t", b"\tDIGITAL\t2\t-5\t"),
+        )
     baseline = hpd + b"".join((
-        named(department, b"Extra talkgroups"), unknown, bound, individual,
+        named(department, b"Extra talkgroups"), unknown, bound, individual, *delay_controls,
         bound_group, named(normal, b"Bound group child"),
         intervening, named(normal, b"Intervening row child"),
         digital_other, department, named(normal, b"DMR child"),
         bound_trunk, department, named(normal, b"Bound system child"),
     ))
-    expected = baseline.replace(normal, normal.replace(b"\tAny\r\n", b"\t2\r\n"), 1)
-    snapshot = FavoritesStorageSnapshot(
+    return FavoritesStorageSnapshot(
         catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
-    )
+    ), normal
+
+
+def test_draft_edits_only_owned_p25_tdma_slots_and_exports_exact_bytes(tmp_path: Path) -> None:
+    snapshot, normal = _p25_talkgroup_draft_snapshot()
+    catalog = snapshot.catalog_bytes
+    baseline = snapshot.documents[0].content
+    expected = baseline.replace(normal, normal.replace(b"\tAny\r\n", b"\t2\r\n"), 1)
 
     def node(state: dict, name: str) -> dict:
         return next(item for item in state["nodes"] if item["name"] == name)
@@ -2649,6 +2665,98 @@ def test_draft_edits_only_owned_p25_tdma_slots_and_exports_exact_bytes(tmp_path:
                 assert response.status_code == 200
                 with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
                     assert archive.read("favorites_lists/f_list.cfg") == catalog
+                    assert archive.read("favorites_lists/f_000001.hpd") == hpd_bytes
+
+
+def test_draft_reviews_and_exports_owned_p25_talkgroup_delay(tmp_path: Path) -> None:
+    snapshot, normal = _p25_talkgroup_draft_snapshot(include_delay_controls=True)
+    baseline = snapshot.documents[0].content
+    existing = b"\tDIGITAL\t2\t2\t0\t"
+    changed = b"\tDIGITAL\t2\t5\t0\t"
+    assert existing in normal
+    expected = baseline.replace(normal, normal.replace(existing, changed, 1), 1)
+    talkgroup = "Synthetic Dispatch"
+
+    def node(state: dict, name: str = talkgroup) -> dict:
+        return next(item for item in state["nodes"] if item["name"] == name)
+
+    def edit(client: TestClient, state: dict, value: object, name: str = talkgroup):
+        return _draft_post(
+            client, state["draft"], "channel-delay", node_id=node(state, name)["node_id"],
+            value=value,
+        )
+
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        original = store.create_profile("Delays", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Saved Favorites delay edits must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with (
+            TestClient(app, base_url=ORIGIN) as client,
+            TestClient(app, base_url=ORIGIN) as display,
+            TestClient(app, base_url=ORIGIN) as other_operator,
+        ):
+            _login(client)
+            _login(display, display=True)
+            _login(other_operator)
+            preview = _open(client).json()["preview"]
+            nodes = client.get(
+                f"{FAVORITES_PROFILE_PREVIEW_PATH}/{preview['workspace_id']}/revisions/0/nodes",
+            ).json()["nodes"]
+            assert all("channel_delay" not in item for item in nodes)
+            initial = _open_draft(client).json()
+            assert {
+                item["name"]: item["channel_delay"]
+                for item in initial["nodes"] if "channel_delay" in item
+            } == {"Synthetic Channel": "2", talkgroup: "2"}
+            assert edit(display, initial, "5").status_code == 403
+            assert edit(other_operator, initial, "5").status_code == 404
+            for name in (
+                "Synthetic Talkgroup", "Unknown slot", "Bound channel", "Individual ID",
+                "Bound group child", "Intervening row child", "DMR child", "Bound system child",
+                "Unknown delay", "Signed delay",
+            ):
+                assert edit(client, initial, "5", name).status_code == 422, name
+            for invalid in (5, None, False, "", "-10", "-5", "+5", "05", "5.0", "6", "2"):
+                assert edit(client, initial, invalid).status_code == 422, invalid
+
+            first = edit(client, initial, "5")
+            assert first.status_code == 200
+            assert node(first.json())["channel_delay"] == "5"
+            assert node(first.json())["channel_tdma_slot"] == "Any"
+            assert edit(client, initial, "0").status_code == 409
+            zero = edit(client, first.json(), "0")
+            assert zero.status_code == 200
+            assert node(zero.json())["channel_delay"] == "0"
+            inverse = edit(client, zero.json(), "2")
+            assert inverse.status_code == 200
+            assert inverse.json()["draft"]["dirty"] is False
+            first_undo = _draft_post(client, inverse.json()["draft"], "undo").json()
+            assert node(first_undo)["channel_delay"] == "0"
+            final = _draft_post(client, first_undo["draft"], "undo").json()
+            assert node(final)["channel_delay"] == "5"
+            draft = final["draft"]
+            review = _draft_post(client, draft, "review").json()["review"]
+            assert review["edits"] == [{
+                "operation": "channel-delay", "kind": "trunk_channel",
+                "parents": ["Synthetic Favorites", "Synthetic P25", "Synthetic Talkgroups"],
+                "entry": talkgroup, "before": "2", "after": "5",
+            }]
+            assert store.get_profile(PROFILE_ID) == original
+            assert _draft_post(
+                client, draft, "save", confirmation_token=review["confirmation_token"],
+            ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+            for revision, hpd_bytes in ((1, baseline), (2, expected)):
+                response = client.post(
+                    _EXPORT_PATH, headers=_CREATION_HEADERS,
+                    json={"profile_id": PROFILE_ID, "profile_revision": revision},
+                )
+                assert response.status_code == 200
+                with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                    assert archive.read("favorites_lists/f_list.cfg") == snapshot.catalog_bytes
                     assert archive.read("favorites_lists/f_000001.hpd") == hpd_bytes
 
 

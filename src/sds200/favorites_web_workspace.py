@@ -40,6 +40,7 @@ from .favorites_editing import (
     favorites_channel_service_type,
     favorites_channel_value,
     favorites_channel_volume_offset,
+    favorites_p25_tdma_slot,
 )
 from .favorites_editor import (
     FavoritesEditorError,
@@ -48,8 +49,8 @@ from .favorites_editor import (
     FavoritesEditorWriteResult,
     can_create_favorites_conventional_channel,
     can_create_favorites_p25_talkgroup,
-    favorites_channel_tdma_slot,
     open_favorites_copied_tree_editor,
+    owned_favorites_p25_channel_record,
 )
 from .favorites_file import FavoritesFileParseError
 from .favorites_hierarchy import (
@@ -802,6 +803,10 @@ class FavoritesWebWorkspaces:
                 parent_path = node.path.parent
                 parent = trunk_owners.get(parent_path) if parent_path is not None else None
                 system_path = parent.path.parent if parent is not None else None
+                p25_channel = (
+                    owned_favorites_p25_channel_record(node, parent, trunk_owners.get(system_path))
+                    if system_path is not None else None
+                )
                 channel = (
                     node.source.source.record
                     if profile_draft
@@ -831,7 +836,10 @@ class FavoritesWebWorkspaces:
                     channel_attenuation=(
                         favorites_channel_attenuation(channel) if channel is not None else None
                     ),
-                    channel_delay=favorites_channel_delay(channel) if channel is not None else None,
+                    channel_delay=(
+                        favorites_channel_delay(channel, owned_p25=p25_channel is not None)
+                        if channel is not None else None
+                    ),
                     channel_priority=(
                         favorites_channel_priority(channel) if channel is not None else None
                     ),
@@ -857,8 +865,7 @@ class FavoritesWebWorkspaces:
                         favorites_channel_number_tag(channel) if channel is not None else None
                     ),
                     channel_tdma_slot=(
-                        favorites_channel_tdma_slot(node, parent, trunk_owners.get(system_path))
-                        if system_path is not None else None
+                        favorites_p25_tdma_slot(p25_channel) if p25_channel is not None else None
                     ),
                     channel_service_type=(
                         favorites_channel_service_type(channel) if channel is not None else None

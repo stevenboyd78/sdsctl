@@ -180,7 +180,9 @@ previews through its shared admission context.
    **Change Avoid** to set the saved channel to **On** or **Off**. Choose
    **Change attenuation** to switch the saved attenuator or **Change delay**
    to select the saved scan delay in seconds on a supported conventional
-   channel. Zero adds no wait after a transmission. Negative values force
+   channel or a standard P25 talkgroup. P25 talkgroups offer **0**, **1**,
+   **2**, **3**, **4**, **5**, **10**, and **30** seconds. For conventional
+   channels, zero adds no wait after a transmission. Negative values force
    scanning to resume after that many seconds, even during a transmission.
    See the channel settings in the
    [Easier to Read SDS100/200 Digital Scanner Manual](https://new.marksscanners.com/SDS/100_200.shtml).
@@ -210,9 +212,10 @@ previews through its shared admission context.
    applies to the documented conventional and trunked channel shapes with
    an existing On or Off setting. Attenuation editing applies to standard
    conventional rows with blank ID fields and an existing On or Off setting.
-   Delay editing applies to those standard conventional row shapes when the
-   saved delay is one of the documented values. Priority editing applies to
-   standard rows with blank ID fields and an existing On or Off priority flag.
+   Delay editing requires a supported existing delay. For P25, the talkgroup
+   must also be a standard unbound record in a standard P25 department.
+   Priority editing applies to standard rows with blank ID fields and an
+   existing On or Off priority flag.
    Modulation editing applies to standard conventional rows with blank ID
    fields, a supported frequency and a documented saved modulation. Volume
    offset editing applies to that same row shape with a documented saved

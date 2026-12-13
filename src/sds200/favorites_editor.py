@@ -17,7 +17,6 @@ from .favorites_editing import (
     delete_favorites_record,
     favorites_channel_copy_settings,
     favorites_channel_value,
-    favorites_p25_tdma_slot,
     new_favorites_conventional_channel,
     new_favorites_p25_talkgroup,
     rename_favorites_record,
@@ -312,12 +311,12 @@ def can_create_favorites_p25_talkgroup(
     )
 
 
-def favorites_channel_tdma_slot(
+def owned_favorites_p25_channel_record(
     node: FavoritesNavigationNode,
     parent: FavoritesNavigationNode | None,
     system: FavoritesNavigationNode | None,
-) -> str | None:
-    """Return a saved slot only for an exactly owned standard P25 talkgroup."""
+) -> FavoritesSourceRecord | None:
+    """Find a talkgroup record under its exact standard P25 owner."""
 
     if (
         not isinstance(node.source, FavoritesTrunkChannel)
@@ -330,7 +329,7 @@ def favorites_channel_tdma_slot(
     offset = node.source_index - department.source.source_index - 1
     if not 0 <= offset < len(department.channels) or department.channels[offset] != node.source:
         return None
-    return favorites_p25_tdma_slot(node.source.source.record)
+    return node.source.source.record
 
 
 def _snapshot_digest(snapshot: FavoritesStorageSnapshot) -> bytes:
@@ -573,10 +572,12 @@ class FavoritesEditorSession:
         return before, after
 
     def set_channel_delay(self, path: FavoritesNavigationPath, value: str) -> tuple[str, str]:
-        """Apply saved conventional-channel delay and return its reviewed values."""
+        """Apply saved channel delay and return its reviewed values."""
 
+        target = self.target(path)
         intended, before, after = replace_favorites_channel_delay(
-            self._intended_snapshot, self.target(path), value,
+            self._intended_snapshot, target, value,
+            owned_p25=target.record.command == "TGID" and self._owned_p25_record(path) is not None,
         )
         self._replace_intended(intended)
         return before, after
@@ -665,17 +666,19 @@ class FavoritesEditorSession:
         self._replace_intended(intended)
         return before, after
 
+    def _owned_p25_record(self, path: FavoritesNavigationPath) -> FavoritesSourceRecord | None:
+        parent_path = path.parent
+        system_path = parent_path.parent if parent_path is not None else None
+        if parent_path is None or system_path is None:
+            return None
+        return owned_favorites_p25_channel_record(
+            self.node(path), self.node(parent_path), self.node(system_path),
+        )
+
     def set_channel_tdma_slot(self, path: FavoritesNavigationPath, value: str) -> tuple[str, str]:
         """Apply a saved TDMA slot in the currently owned standard P25 department."""
 
-        node = self.node(path)
-        parent_path = path.parent
-        system_path = parent_path.parent if parent_path is not None else None
-        if (
-            parent_path is None or system_path is None
-            or favorites_channel_tdma_slot(node, self.node(parent_path), self.node(system_path))
-            is None
-        ):
+        if self._owned_p25_record(path) is None:
             raise FavoritesRecordEditError("This talkgroup does not have a supported TDMA slot.")
         intended, before, after = replace_favorites_p25_tdma_slot(
             self._intended_snapshot, self.target(path), value,

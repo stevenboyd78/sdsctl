@@ -168,7 +168,7 @@
     "entry-operation-field", "entry-name-field", "entry-apply", "review-state", "review-summary",
     "channel-value", "channel-value-field", "channel-value-label", "channel-value-help",
     "channel-avoid", "channel-avoid-field", "channel-attenuation", "channel-attenuation-field",
-    "channel-delay", "channel-delay-field", "channel-priority", "channel-priority-field",
+    "channel-delay", "channel-delay-field", "channel-delay-help", "channel-priority", "channel-priority-field",
     "channel-modulation", "channel-modulation-field",
     "channel-volume-offset", "channel-volume-offset-field", "channel-alert-tone", "channel-alert-tone-field",
     "channel-alert-volume", "channel-alert-volume-field", "channel-alert-color", "channel-alert-color-field",
@@ -319,7 +319,8 @@
 
   function validChannelSetting(kind, operation, value, choices = serviceTypes) {
     if (operation === "channel-delay") {
-      return kind === "conventional_channel" && CHANNEL_DELAY_VALUES.has(value);
+      return CHANNEL_DELAY_VALUES.has(value) && (kind === "conventional_channel"
+        || (kind === "trunk_channel" && !value.startsWith("-")));
     }
     if (operation === "channel-modulation") {
       return kind === "conventional_channel" && CHANNEL_MODULATION_VALUES.has(value);
@@ -354,6 +355,19 @@
   }
 
   function resetChannelSettings(node) {
+    const talkgroup = node?.kind === "trunk_channel";
+    const delay = edit["channel-delay"];
+    for (const option of delay.options) {
+      const unavailable = talkgroup && !validChannelSetting(node.kind, "channel-delay", option.value);
+      option.disabled = unavailable;
+      option.hidden = unavailable;
+    }
+    edit["channel-delay-help"].hidden = talkgroup;
+    if (talkgroup) {
+      delay.removeAttribute("aria-describedby");
+    } else {
+      delay.setAttribute("aria-describedby", "favorites-channel-delay-help");
+    }
     for (const [operation, field] of Object.entries(CHANNEL_SETTING_FIELDS)) {
       edit[operation].value = node?.[field] ?? "";
     }
