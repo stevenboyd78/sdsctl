@@ -59,7 +59,6 @@
 html { min-height: 100%; }
 
 body {
-  min-width: 20rem;
   min-height: 100vh;
   margin: 0;
   background:
@@ -443,7 +442,7 @@ footer p { margin: 0; }
   .app-header,
   .header-controls { align-items: stretch; flex-direction: column; }
   .header-controls { width: 100%; }
-  .header-controls label { width: 100%; }
+  .header-controls label { min-width: 0; width: 100%; }
   .workspace-layout { grid-template-columns: minmax(0, 1fr); }
   .review-panel { grid-column: auto; }
   .metric-grid,
@@ -453,6 +452,11 @@ footer p { margin: 0; }
 @media (max-width: 30rem) {
   .panel-heading,
   .subheading-row { align-items: start; flex-direction: column; }
+  .tree li:has(> .edit-entry) { flex-wrap: wrap; }
+  .tree .edit-entry {
+    max-width: calc(100% - 0.5rem);
+    overflow-wrap: anywhere;
+  }
   .toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .toolbar > label,
   .toolbar input { grid-column: 1 / -1; }
