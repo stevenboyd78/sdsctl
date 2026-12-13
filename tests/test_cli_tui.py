@@ -353,6 +353,14 @@ def test_tui_cli_uses_daemon_without_opening_scanner_or_rtsp(
 ) -> None:
     captured: dict[str, object] = {}
     output = tmp_path / "daemon-tui.wav"
+    paths = resolve_configuration_paths(
+        environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc"
+    )
+    paths.system_config_dir.mkdir()
+    paths.system_config_file.write_text(
+        "version = 1\n[application]\ntui_audio_metadata = true\n",
+        encoding="utf-8",
+    )
 
     class FakeApiClient:
         instances: list[FakeApiClient] = []
@@ -528,6 +536,7 @@ def test_tui_cli_uses_daemon_without_opening_scanner_or_rtsp(
                 "--audio-buffer-ms",
                 "400",
             ],
+            configuration_paths=paths,
             environ={},
         )
         == 0
@@ -554,7 +563,9 @@ def test_tui_cli_uses_daemon_without_opening_scanner_or_rtsp(
     session = captured["audio_session"]
     assert isinstance(session, TuiAudioSession)
     assert session.path_policy.output == output
+    assert session.metadata_enabled
     assert session.live_playback_enabled is True
+    assert not output.exists()
 
     transport = session.stream.transport
     assert isinstance(transport, DaemonPcmuAudioTransport)

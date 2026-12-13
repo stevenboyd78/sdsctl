@@ -48,11 +48,17 @@ class FakeTuiRadio:
 
 
 @pytest.mark.parametrize(
-    ("saved_preferences", "overrides", "expected_audio_preferences"),
+    ("saved_preferences", "overrides", "expected_audio_preferences", "expected_metadata"),
     [
-        (False, (), (250, 100)),
-        (True, (), (325, 42)),
-        (True, ("--audio-buffer-ms", "500", "--audio-history-limit", "20"), (500, 20)),
+        (False, (), (250, 100), False),
+        (False, ("--audio-metadata",), (250, 100), True),
+        (True, (), (325, 42), True),
+        (
+            True,
+            ("--audio-buffer-ms", "500", "--audio-history-limit", "20", "--no-audio-metadata"),
+            (500, 20),
+            False,
+        ),
     ],
 )
 def test_tui_cli_builds_optional_audio_session(
@@ -61,6 +67,7 @@ def test_tui_cli_builds_optional_audio_session(
     saved_preferences: bool,
     overrides: tuple[str, ...],
     expected_audio_preferences: tuple[int, int],
+    expected_metadata: bool,
 ) -> None:
     paths = resolve_configuration_paths(
         environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc"
@@ -69,7 +76,7 @@ def test_tui_cli_builds_optional_audio_session(
         paths.user_config_dir.mkdir(parents=True)
         paths.user_config_file.write_text(
             "version = 1\n[application]\ntui_audio_buffer_ms = 325\n"
-            "tui_audio_history_limit = 42\n",
+            "tui_audio_history_limit = 42\ntui_audio_metadata = true\n",
             encoding="utf-8",
         )
     output = tmp_path / "tui.wav"
@@ -111,19 +118,22 @@ def test_tui_cli_builds_optional_audio_session(
     session = captured["audio_session"]
     assert isinstance(session, TuiAudioSession)
     assert session.path_policy.output == output
+    assert session.metadata_enabled is expected_metadata
     assert not session.repeatable
     assert session.stream.transport is audio_transport
+    assert not output.exists()
 
 
 @pytest.mark.parametrize(
-    ("mode", "overrides", "expected"),
+    ("mode", "overrides", "expected", "expected_metadata"),
     [
-        (("--daemon-client",), (), (325, 42)),
-        (("--daemon-client", "--managed-display"), (), (250, 100)),
+        (("--daemon-client",), (), (325, 42), True),
+        (("--daemon-client", "--managed-display"), (), (250, 100), False),
         (
             ("--daemon-client", "--managed-display"),
-            ("--audio-buffer-ms", "400", "--audio-history-limit", "80"),
+            ("--audio-buffer-ms", "400", "--audio-history-limit", "80", "--audio-metadata"),
             (400, 80),
+            True,
         ),
     ],
 )
@@ -132,6 +142,7 @@ def test_saved_tui_audio_limits_respect_managed_display_settings(
     mode: tuple[str, ...],
     overrides: tuple[str, ...],
     expected: tuple[int, int],
+    expected_metadata: bool,
 ) -> None:
     paths = resolve_configuration_paths(
         environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc"
@@ -139,17 +150,54 @@ def test_saved_tui_audio_limits_respect_managed_display_settings(
     paths.system_config_dir.mkdir()
     paths.system_config_file.write_text(
         "version = 1\n[application]\ntui_audio_buffer_ms = 325\n"
-        "tui_audio_history_limit = 42\n",
+        "tui_audio_history_limit = 42\ntui_audio_metadata = true\n",
         encoding="utf-8",
     )
     args = cli.build_parser(suppress_configuration_defaults=True).parse_args(
-        ["tui", *mode, *overrides]
+        ["tui", *mode, "--audio-directory", str(tmp_path / "recordings"), *overrides]
     )
 
     cli._apply_cli_configuration(args, paths=paths, environ={})
 
     assert (args.audio_buffer_ms, args.audio_history_limit) == expected
+    assert args.audio_metadata is expected_metadata
     assert not args.audio_playback
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected_exit"),
+    [((), 0), (("--no-audio-metadata",), 0), (("--audio-metadata",), 2)],
+)
+def test_tui_metadata_without_a_recording_destination(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    overrides: tuple[str, ...],
+    expected_exit: int,
+) -> None:
+    paths = resolve_configuration_paths(
+        environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc"
+    )
+    paths.user_config_dir.mkdir(parents=True)
+    paths.user_config_file.write_text(
+        "version = 1\n[application]\ntui_audio_metadata = true\n",
+        encoding="utf-8",
+    )
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr(cli, "selected_radio", lambda args: FakeTuiRadio())
+    monkeypatch.setattr(tui, "run_tui", lambda **kwargs: captured.update(kwargs))
+
+    assert cli.main(
+        ["tui", *overrides], configuration_paths=paths, environ={}
+    ) == expected_exit
+    if expected_exit:
+        assert "--audio-metadata requires --audio-output or --audio-directory" in (
+            capsys.readouterr().err
+        )
+        assert not captured
+    else:
+        assert captured["audio_session"] is None
 
 
 def test_tui_cli_builds_organized_audio_session(
