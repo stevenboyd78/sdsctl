@@ -194,6 +194,12 @@ previews through its shared admission context.
    channel becomes active. Choose **Change alert volume** to save **Auto**
    or a level from **1** to **15**, including while the tone is **Off**.
    Changing the tone preserves the saved volume.
+   Choose **Change number tag** to assign a saved channel shortcut from
+   **0** through **999** or clear it with **Off**. This applies to supported
+   conventional channels and talkgroups. A number tag is the channel part
+   of the scanner's Favorites List, System, and Channel navigation shortcut.
+   [Uniden SDS100/150/200 file specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS100FirmwareUpdate/SDS_Series_File_Specification_V2_00.pdf#page=16) ·
+   [SDS100 number-tag controls](https://www.uniden.info/download/ompdf/SDS100om.pdf#page=30).
    Other hierarchy entries offer **Rename**.
    Names must contain 1–64 printable
    ASCII characters. The editor offers tuning changes only for the documented

@@ -27,6 +27,7 @@ from sds200.favorites_editing import (
     favorites_channel_avoid,
     favorites_channel_delay,
     favorites_channel_modulation,
+    favorites_channel_number_tag,
     favorites_channel_priority,
     favorites_channel_service_type,
     favorites_channel_volume_offset,
@@ -38,6 +39,7 @@ from sds200.favorites_editing import (
     replace_favorites_channel_avoid,
     replace_favorites_channel_delay,
     replace_favorites_channel_modulation,
+    replace_favorites_channel_number_tag,
     replace_favorites_channel_priority,
     replace_favorites_channel_service_type,
     replace_favorites_channel_volume_offset,
@@ -1105,6 +1107,54 @@ def test_service_type_leaves_unsupported_rows_untouched(
     with pytest.raises(FavoritesRecordEditError, match="supported service type"):
         replace_favorites_channel_service_type(original, target, "3")
     assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize(("record_index", "field_index"), [(5, 16), (14, 14)])
+def test_number_tag_changes_only_the_saved_shortcut(record_index: int, field_index: int) -> None:
+    snapshot = _snapshot()
+    target = select_favorites_record_target(snapshot, record_index, document_index=0)
+    assert favorites_channel_number_tag(target.record) == "Off"
+
+    for value in ("0", "099", "999"):
+        intended, before, after = replace_favorites_channel_number_tag(snapshot, target, value)
+        expected = _HPD.splitlines(keepends=True)
+        fields = expected[record_index].split(b"\t")
+        fields[field_index] = value.encode("ascii")
+        expected[record_index] = b"\t".join(fields)
+        assert (before, after) == ("Off", value)
+        assert intended.documents[0].content == b"".join(expected)
+        assert intended.catalog_bytes == snapshot.catalog_bytes
+        if value == "999":
+            with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+                replace_favorites_channel_number_tag(intended, target, "5")
+            current = select_favorites_record_target(intended, record_index, document_index=0)
+            restored, _, _ = replace_favorites_channel_number_tag(intended, current, "Off")
+            assert restored == snapshot
+    assert snapshot.documents[0].content == _HPD
+
+
+@pytest.mark.parametrize("value", ["Off", "", "1000", "-1", "1.0", " 1", "１"])
+def test_number_tag_refuses_invalid_values_and_no_ops(value: str) -> None:
+    snapshot = _snapshot()
+    target = select_favorites_record_target(snapshot, 5, document_index=0)
+    with pytest.raises(FavoritesRecordEditError, match="different number tag"):
+        replace_favorites_channel_number_tag(snapshot, target, value)
+    assert snapshot.documents[0].content == _HPD
+
+
+def test_number_tag_preserves_unknown_and_shifted_rows() -> None:
+    lines = _HPD.splitlines(keepends=True)
+    fields = lines[5].split(b"\t")
+    fields[16] = b"Future"
+    lines[5] = b"\t".join(fields)
+    original = b"".join(lines)
+    snapshot = _snapshot(documents=(("f_000001.hpd", original),))
+    for index in (5, 15):
+        target = select_favorites_record_target(snapshot, index, document_index=0)
+        assert favorites_channel_number_tag(target.record) is None
+        with pytest.raises(FavoritesRecordEditError, match="supported number tag"):
+            replace_favorites_channel_number_tag(snapshot, target, "4")
+    assert snapshot.documents[0].content == original
 
 
 def test_delete_conventional_channel_preserves_other_bytes() -> None:

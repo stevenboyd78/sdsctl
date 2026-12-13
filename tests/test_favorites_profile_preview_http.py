@@ -2432,6 +2432,86 @@ def test_draft_reviews_and_exports_named_service_types(tmp_path: Path) -> None:
         assert reopened.get_profile(PROFILE_ID).snapshot.documents[0].content == expected
 
 
+def test_draft_reviews_and_exports_channel_number_tags(tmp_path: Path) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    lines = hpd.splitlines(keepends=True)
+    tag_changes = (
+        (5, 16, "Synthetic Channel", "conventional_channel", "0"),
+        (14, 14, "Synthetic Dispatch", "trunk_channel", "999"),
+    )
+    for index, field, _, _, value in tag_changes:
+        fields = lines[index].split(b"\t")
+        assert fields[field] == b"Off"
+        fields[field] = value.encode("ascii")
+        lines[index] = b"\t".join(fields)
+    expected = b"".join(lines)
+    snapshot = FavoritesStorageSnapshot(catalog, (FavoritesStorageDocument("f_000001.hpd", hpd),))
+
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        original = store.create_profile("Numbered", FavoritesProfileCompatibility.SDS200, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Draft number tags must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+
+        def edit(client: TestClient, state: dict, name: str, value: object):
+            node = next(node for node in state["nodes"] if node["name"] == name)
+            return _draft_post(
+                client, state["draft"], "channel-number-tag", node_id=node["node_id"], value=value,
+            )
+
+        with (
+            TestClient(app, base_url=ORIGIN) as client,
+            TestClient(app, base_url=ORIGIN) as display,
+        ):
+            _login(client)
+            _login(display, display=True)
+            preview = _open(client).json()["preview"]
+            nodes = client.get(
+                f"{FAVORITES_PROFILE_PREVIEW_PATH}/{preview['workspace_id']}/revisions/0/nodes",
+            ).json()["nodes"]
+            assert all("channel_number_tag" not in node for node in nodes)
+            initial = _open_draft(client).json()
+            projected = {row["name"]: row["channel_number_tag"] for row in initial["nodes"]
+                         if "channel_number_tag" in row}
+            assert projected == {"Synthetic Channel": "Off", "Synthetic Dispatch": "Off"}
+            assert edit(display, initial, "Synthetic Dispatch", "999").status_code == 403
+            for malformed in (0, None, False, "off", "1000", "1\t2"):
+                assert edit(client, initial, "Synthetic Channel", malformed).status_code == 422
+
+            first = edit(client, initial, "Synthetic Channel", "0")
+            assert first.status_code == 200
+            assert edit(client, initial, "Synthetic Dispatch", "999").status_code == 409
+            pending = edit(client, first.json(), "Synthetic Dispatch", "8").json()
+            undone = _draft_post(client, pending["draft"], "undo").json()
+            final = edit(client, undone, "Synthetic Dispatch", "999").json()
+            review = _draft_post(client, final["draft"], "review").json()["review"]
+            expected_edits = [
+                ("channel-number-tag", kind, "Off", value)
+                for _, _, _, kind, value in tag_changes
+            ]
+            assert [
+                (item["operation"], item["kind"], item["before"], item["after"])
+                for item in review["edits"]
+            ] == expected_edits
+            assert store.get_profile(PROFILE_ID) == original
+            assert _draft_post(
+                client, final["draft"], "save", confirmation_token=review["confirmation_token"],
+            ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+            for revision, hpd_bytes in ((1, hpd), (2, expected)):
+                response = client.post(
+                    _EXPORT_PATH, headers=_CREATION_HEADERS,
+                    json={"profile_id": PROFILE_ID, "profile_revision": revision},
+                )
+                assert response.status_code == 200
+                with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                    assert archive.read("favorites_lists/f_list.cfg") == catalog
+                    assert archive.read("favorites_lists/f_000001.hpd") == hpd_bytes
+
+
 def test_draft_projects_only_supported_saved_channel_settings(tmp_path: Path) -> None:
     catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
     hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()

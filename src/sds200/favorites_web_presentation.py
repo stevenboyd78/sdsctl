@@ -88,6 +88,10 @@ def present_favorites_web_node(node: FavoritesWebNode) -> dict[str, object]:
             if node.channel_alert_pattern is not None else {}
         ),
         **(
+            {"channel_number_tag": node.channel_number_tag}
+            if node.channel_number_tag is not None else {}
+        ),
+        **(
             {"channel_service_type": node.channel_service_type}
             if node.channel_service_type is not None else {}
         ),

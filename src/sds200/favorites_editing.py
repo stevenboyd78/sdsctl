@@ -960,18 +960,45 @@ def replace_favorites_channel_service_type(
     return intended, before, value
 
 
-def favorites_channel_priority(record: FavoritesSourceRecord) -> str | None:
-    """Return saved Priority for one unbound, standard channel row."""
+def favorites_channel_number_tag(record: FavoritesSourceRecord) -> str | None:
+    """Return the saved navigation tag for an unbound, standard channel row."""
 
-    field_index = _CHANNEL_PRIORITY_FIELD_INDICES.get(record.command)
-    if field_index is None or favorites_channel_value(record) is None:
+    priority_index = _CHANNEL_PRIORITY_FIELD_INDICES.get(record.command)
+    if priority_index is None or favorites_channel_value(record) is None:
         return None
     fields = record.fields
-    if fields[:2] != ("", "") or _CHANNEL_NUMBER_TAG.fullmatch(fields[field_index - 1]) is None:
+    if fields[:2] != ("", ""):
         return None
     if record.command == "TGID" and fields[-1] not in _TGID_TDMA_SLOTS:
         return None
-    value = fields[field_index]
+    value = fields[priority_index - 1]
+    return value if _CHANNEL_NUMBER_TAG.fullmatch(value) is not None else None
+
+
+def replace_favorites_channel_number_tag(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace the navigation tag while retaining the exact other HPD fields."""
+
+    before = favorites_channel_number_tag(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported number tag.")
+    if type(value) is not str or _CHANNEL_NUMBER_TAG.fullmatch(value) is None or value == before:
+        raise FavoritesRecordEditError("Choose a different number tag from 0 to 999 or enter Off.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_PRIORITY_FIELD_INDICES[target.record.command] - 1, value,
+    )
+    return intended, before, value
+
+
+def favorites_channel_priority(record: FavoritesSourceRecord) -> str | None:
+    """Return saved Priority for one unbound, standard channel row."""
+
+    if favorites_channel_number_tag(record) is None:
+        return None
+    value = record.fields[_CHANNEL_PRIORITY_FIELD_INDICES[record.command]]
     return value if value in _CHANNEL_TOGGLE_VALUES else None
 
 
