@@ -27,7 +27,9 @@ from sds200.favorites_editing import (
     favorites_channel_avoid,
     favorites_channel_delay,
     favorites_channel_modulation,
+    favorites_channel_number_tag,
     favorites_channel_priority,
+    favorites_channel_service_type,
     favorites_channel_volume_offset,
     replace_favorites_channel_alert_color,
     replace_favorites_channel_alert_pattern,
@@ -37,7 +39,9 @@ from sds200.favorites_editing import (
     replace_favorites_channel_avoid,
     replace_favorites_channel_delay,
     replace_favorites_channel_modulation,
+    replace_favorites_channel_number_tag,
     replace_favorites_channel_priority,
+    replace_favorites_channel_service_type,
     replace_favorites_channel_volume_offset,
 )
 
@@ -954,7 +958,9 @@ def test_alert_volume_ignores_unproven_conventional_rows(old: bytes, new: bytes)
 
 
 @pytest.mark.parametrize("pattern", (b"On", b"Slow Blink", b"Fast Blink"))
-@pytest.mark.parametrize("after", ("Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"))
+@pytest.mark.parametrize(
+    "after", ("Off", "Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"),
+)
 def test_alert_color_updates_only_its_field(pattern: bytes, after: str) -> None:
     before = "Blue" if after == "Cyan" else "Cyan"
     stock_light = b"\tOff\tAuto\tOff\tOn\t"
@@ -977,10 +983,32 @@ def test_alert_color_updates_only_its_field(pattern: bytes, after: str) -> None:
         replace_favorites_channel_alert_color(intended, target, after)
 
 
+@pytest.mark.parametrize("pattern", ("On", "Slow Blink", "Fast Blink"))
+def test_alert_light_can_be_enabled_and_disabled_without_changing_the_pattern(pattern: str) -> None:
+    pattern_bytes = pattern.encode("ascii")
+    source = _HPD.replace(b"\tOff\tAuto\tOff\tOn\t", b"\t8\t7\tOff\t" + pattern_bytes + b"\t", 1)
+    original = _snapshot(documents=(("f_000001.hpd", source),))
+    target = select_favorites_record_target(original, 5, document_index=0)
+    assert favorites_channel_alert_color(target.record) == "Off"
+    assert favorites_channel_alert_pattern(target.record) is None
+
+    enabled, before, after = replace_favorites_channel_alert_color(original, target, "Blue")
+    current = select_favorites_record_target(enabled, 5, document_index=0)
+    assert (before, after) == ("Off", "Blue")
+    assert favorites_channel_alert_pattern(current.record) == pattern
+    assert enabled.documents[0].content == source.replace(
+        b"\t8\t7\tOff\t", b"\t8\t7\tBlue\t", 1,
+    )
+
+    restored, before, after = replace_favorites_channel_alert_color(enabled, current, "Off")
+    assert (before, after) == ("Blue", "Off")
+    assert restored == original
+
+
 @pytest.mark.parametrize(
     ("old", "new"),
     (
-        (b"\tCyan\t", b"\tOff\t"),
+        (b"\tCyan\tFast Blink\t", b"\tOff\tFuture\t"),
         (b"\tCyan\t", b"\tcYAn\t"),
         (b"\tCyan\t", b"\t\t"),
         (b"\tFast Blink\t", b"\tFuture\t"),
@@ -1053,6 +1081,104 @@ def test_alert_pattern_preserves_unqualified_rows(old: bytes, new: bytes) -> Non
     with pytest.raises(FavoritesRecordEditError, match="supported alert pattern"):
         replace_favorites_channel_alert_pattern(original, target, "Slow Blink")
     assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize(
+    ("index", "old", "new", "after"),
+    [
+        (5, b"\tNFM\t\t2\tOff\t", b"\tNFM\t\t208\tOff\t", "208"),
+        (14, b"\tDIGITAL\t2\t2\t", b"\tDIGITAL\t217\t2\t", "217"),
+    ],
+)
+def test_service_type_rewrites_only_the_documented_hpd_field(
+    index: int, old: bytes, new: bytes, after: str,
+) -> None:
+    row = _HPD.splitlines(keepends=True)[index]
+    assert old in row
+    original = _snapshot()
+    target = select_favorites_record_target(original, index, document_index=0)
+    assert favorites_channel_service_type(target.record) == "2"
+    intended, previous, selected = replace_favorites_channel_service_type(original, target, after)
+    assert (previous, selected) == ("2", after)
+    assert intended.catalog_bytes == original.catalog_bytes
+    assert intended.documents[0].content == _HPD.replace(row, row.replace(old, new, 1), 1)
+    assert original.documents[0].content == _HPD
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_service_type(intended, target, "4")
+
+
+@pytest.mark.parametrize(
+    ("index", "old", "new"),
+    [
+        (5, b"C-Freq\t\t\t", b"C-Freq\tChannelId=7\t\t"),
+        (14, b"TGID\t\t\t", b"TGID\t\tT-GroupId=1\t"),
+        (5, b"\tNFM\t\t2\t", b"\tNFM\t\t5\t"),
+        (14, b"\tDIGITAL\t2\t", b"\tDIGITAL\t218\t"),
+        (14, b"\tDIGITAL\t2\t", b"\tDIGITAL\tFuture 81\t"),
+        (14, b"\tDIGITAL\t2\t", b"\tDIGITAL\t02\t"),
+        (14, b"\tAny\r\n", b"\tAny\tFuture\r\n"),
+    ],
+)
+def test_service_type_leaves_unsupported_rows_untouched(
+    index: int, old: bytes, new: bytes,
+) -> None:
+    row = _HPD.splitlines(keepends=True)[index]
+    assert old in row
+    hpd = _HPD.replace(row, row.replace(old, new, 1), 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, index, document_index=0)
+    assert favorites_channel_service_type(target.record) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported service type"):
+        replace_favorites_channel_service_type(original, target, "3")
+    assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize(("record_index", "field_index"), [(5, 16), (14, 14)])
+def test_number_tag_changes_only_the_saved_shortcut(record_index: int, field_index: int) -> None:
+    snapshot = _snapshot()
+    target = select_favorites_record_target(snapshot, record_index, document_index=0)
+    assert favorites_channel_number_tag(target.record) == "Off"
+
+    for value in ("0", "099", "999"):
+        intended, before, after = replace_favorites_channel_number_tag(snapshot, target, value)
+        expected = _HPD.splitlines(keepends=True)
+        fields = expected[record_index].split(b"\t")
+        fields[field_index] = value.encode("ascii")
+        expected[record_index] = b"\t".join(fields)
+        assert (before, after) == ("Off", value)
+        assert intended.documents[0].content == b"".join(expected)
+        assert intended.catalog_bytes == snapshot.catalog_bytes
+        if value == "999":
+            with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+                replace_favorites_channel_number_tag(intended, target, "5")
+            current = select_favorites_record_target(intended, record_index, document_index=0)
+            restored, _, _ = replace_favorites_channel_number_tag(intended, current, "Off")
+            assert restored == snapshot
+    assert snapshot.documents[0].content == _HPD
+
+
+@pytest.mark.parametrize("value", ["Off", "", "1000", "-1", "1.0", " 1", "１"])
+def test_number_tag_refuses_invalid_values_and_no_ops(value: str) -> None:
+    snapshot = _snapshot()
+    target = select_favorites_record_target(snapshot, 5, document_index=0)
+    with pytest.raises(FavoritesRecordEditError, match="different number tag"):
+        replace_favorites_channel_number_tag(snapshot, target, value)
+    assert snapshot.documents[0].content == _HPD
+
+
+def test_number_tag_preserves_unknown_and_shifted_rows() -> None:
+    lines = _HPD.splitlines(keepends=True)
+    fields = lines[5].split(b"\t")
+    fields[16] = b"Future"
+    lines[5] = b"\t".join(fields)
+    original = b"".join(lines)
+    snapshot = _snapshot(documents=(("f_000001.hpd", original),))
+    for index in (5, 15):
+        target = select_favorites_record_target(snapshot, index, document_index=0)
+        assert favorites_channel_number_tag(target.record) is None
+        with pytest.raises(FavoritesRecordEditError, match="supported number tag"):
+            replace_favorites_channel_number_tag(snapshot, target, "4")
+    assert snapshot.documents[0].content == original
 
 
 def test_delete_conventional_channel_preserves_other_bytes() -> None:

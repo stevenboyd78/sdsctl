@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import StrEnum
+from types import MappingProxyType
 
 from .favorites_file import (
     FavoritesSourceFile,
@@ -109,6 +110,49 @@ _CHANNEL_VALUE_FIELD_INDEX = 4
 # The v1.08 C-Freq table puts saved modulation immediately after frequency.
 _CHANNEL_MODULATION_FIELD_INDEX = 5
 _CONVENTIONAL_CHANNEL_MODULATION_VALUES = frozenset({"AUTO", "AM", "NFM", "FM"})
+# HPD FuncTagId uses the file specification's Service Type Table, not remote command IDs.
+_CHANNEL_SERVICE_TYPE_FIELD_INDICES = {"C-Freq": 7, "TGID": 6}
+FAVORITES_CHANNEL_SERVICE_TYPES = MappingProxyType({
+    "1": "Multi-Dispatch",
+    "2": "Law Dispatch",
+    "3": "Fire Dispatch",
+    "4": "EMS Dispatch",
+    "6": "Multi-Tac",
+    "7": "Law Tac",
+    "8": "Fire-Tac",
+    "9": "EMS-Tac",
+    "11": "Interop",
+    "12": "Hospital",
+    "13": "Ham",
+    "14": "Public Works",
+    "15": "Aircraft",
+    "16": "Federal",
+    "17": "Business",
+    "20": "Railroad",
+    "21": "Other",
+    "22": "Multi-Talk",
+    "23": "Law Talk",
+    "24": "Fire-Talk",
+    "25": "EMS-Talk",
+    "26": "Transportation",
+    "29": "Emergency Ops",
+    "30": "Military",
+    "31": "Media",
+    "32": "Schools",
+    "33": "Security",
+    "34": "Utilities",
+    "37": "Corrections",
+    "208": "Custom 1",
+    "209": "Custom 2",
+    "210": "Custom 3",
+    "211": "Custom 4",
+    "212": "Custom 5",
+    "213": "Custom 6",
+    "214": "Custom 7",
+    "215": "Custom 8",
+    "216": "Racing Officials",
+    "217": "Racing Teams",
+})
 # The v1.08 C-Freq table places Attenuator between FuncTagId and Delay.
 _CHANNEL_ATTENUATION_FIELD_INDEX = 8
 _CHANNEL_DELAY_FIELD_INDEX = 9
@@ -120,7 +164,7 @@ _CHANNEL_ALERT_PATTERN_FIELD_INDEX = 14
 _CONVENTIONAL_CHANNEL_ALERT_TONE = re.compile(r"Off|[1-9]")
 _CONVENTIONAL_CHANNEL_ALERT_VOLUME = re.compile(r"Auto|[1-9]|1[0-5]")
 _CONVENTIONAL_CHANNEL_ALERT_COLORS = frozenset(
-    {"Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"},
+    {"Off", "Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"},
 )
 _CONVENTIONAL_CHANNEL_ALERT_PATTERNS = frozenset({"On", "Slow Blink", "Fast Blink"})
 _CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES = frozenset({"-3", "-2", "-1", "0", "1", "2", "3"})
@@ -823,7 +867,7 @@ def replace_favorites_channel_alert_volume(
 
 
 def favorites_channel_alert_color(record: FavoritesSourceRecord) -> str | None:
-    """Return an editable named alert color when the saved pattern is recognized."""
+    """Return an editable alert light setting when the saved pattern is recognized."""
 
     if not _is_standard_conventional_channel(record) or favorites_channel_value(record) is None:
         return None
@@ -839,7 +883,7 @@ def replace_favorites_channel_alert_color(
     target: FavoritesRecordTarget,
     value: str,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
-    """Replace one named alert color while preserving the saved pattern."""
+    """Replace one saved alert light setting while preserving the pattern."""
 
     before = favorites_channel_alert_color(target.record)
     if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
@@ -859,7 +903,8 @@ def replace_favorites_channel_alert_color(
 def favorites_channel_alert_pattern(record: FavoritesSourceRecord) -> str | None:
     """Return the editable pattern for a supported named alert light."""
 
-    if favorites_channel_alert_color(record) is None:
+    color = favorites_channel_alert_color(record)
+    if color is None or color == "Off":
         return None
     return record.fields[_CHANNEL_ALERT_PATTERN_FIELD_INDEX]
 
@@ -886,18 +931,75 @@ def replace_favorites_channel_alert_pattern(
     return intended, before, value
 
 
-def favorites_channel_priority(record: FavoritesSourceRecord) -> str | None:
-    """Return saved Priority for one unbound, standard channel row."""
+def favorites_channel_service_type(record: FavoritesSourceRecord) -> str | None:
+    """Return a named HPD Service Type ID on a standard, unbound channel."""
 
-    field_index = _CHANNEL_PRIORITY_FIELD_INDICES.get(record.command)
+    field_index = _CHANNEL_SERVICE_TYPE_FIELD_INDICES.get(record.command)
     if field_index is None or favorites_channel_value(record) is None:
         return None
+    if record.fields[:2] != ("", ""):
+        return None
+    value = record.fields[field_index]
+    return value if value in FAVORITES_CHANNEL_SERVICE_TYPES else None
+
+
+def replace_favorites_channel_service_type(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace one named Service Type ID while preserving the other HPD bytes."""
+
+    before = favorites_channel_service_type(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported service type.")
+    if type(value) is not str or value not in FAVORITES_CHANNEL_SERVICE_TYPES or value == before:
+        raise FavoritesRecordEditError("Choose a different supported service type.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_SERVICE_TYPE_FIELD_INDICES[target.record.command], value,
+    )
+    return intended, before, value
+
+
+def favorites_channel_number_tag(record: FavoritesSourceRecord) -> str | None:
+    """Return the saved navigation tag for an unbound, standard channel row."""
+
+    priority_index = _CHANNEL_PRIORITY_FIELD_INDICES.get(record.command)
+    if priority_index is None or favorites_channel_value(record) is None:
+        return None
     fields = record.fields
-    if fields[:2] != ("", "") or _CHANNEL_NUMBER_TAG.fullmatch(fields[field_index - 1]) is None:
+    if fields[:2] != ("", ""):
         return None
     if record.command == "TGID" and fields[-1] not in _TGID_TDMA_SLOTS:
         return None
-    value = fields[field_index]
+    value = fields[priority_index - 1]
+    return value if _CHANNEL_NUMBER_TAG.fullmatch(value) is not None else None
+
+
+def replace_favorites_channel_number_tag(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace the navigation tag while retaining the exact other HPD fields."""
+
+    before = favorites_channel_number_tag(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel does not have a supported number tag.")
+    if type(value) is not str or _CHANNEL_NUMBER_TAG.fullmatch(value) is None or value == before:
+        raise FavoritesRecordEditError("Choose a different number tag from 0 to 999 or enter Off.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CHANNEL_PRIORITY_FIELD_INDICES[target.record.command] - 1, value,
+    )
+    return intended, before, value
+
+
+def favorites_channel_priority(record: FavoritesSourceRecord) -> str | None:
+    """Return saved Priority for one unbound, standard channel row."""
+
+    if favorites_channel_number_tag(record) is None:
+        return None
+    value = record.fields[_CHANNEL_PRIORITY_FIELD_INDICES[record.command]]
     return value if value in _CHANNEL_TOGGLE_VALUES else None
 
 
