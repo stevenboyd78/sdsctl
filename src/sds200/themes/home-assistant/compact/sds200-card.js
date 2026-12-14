@@ -627,6 +627,28 @@ class Sds200Card extends HTMLElement {
           grid-template-columns: 1fr;
         }
       }
+
+      @container (max-width: 7rem) {
+        .header,
+        .statuses,
+        .details,
+        .configuration {
+          padding-inline: min(1rem, 10cqi);
+        }
+
+        .status {
+          min-inline-size: 0;
+        }
+
+        .status-indicator {
+          flex: none;
+        }
+
+        .status-label,
+        .label {
+          overflow-wrap: anywhere;
+        }
+      }
     `;
 
     this._card = documentObject.createElement("ha-card");

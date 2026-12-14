@@ -79,7 +79,7 @@ global.window = {{}};
 def test_lovelace_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-card.js?v="
-        "aca1c2441fefbc9e6d0d3c747c71ad70b9fc560094de8e0e9862c1d59044a154"
+        "759ed630a7987a73fbcdb47932bb41a3e885403a0118ad86c444843859790e06"
     )
 
 
