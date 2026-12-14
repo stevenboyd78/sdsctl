@@ -505,10 +505,10 @@ Home Assistant serves them to the frontend as:
 
 ```text
 /local/sds200/sds200-card.js?v=aca1c2441fefbc9e6d0d3c747c71ad70b9fc560094de8e0e9862c1d59044a154
-/local/sds200/sds200-display-card.js?v=06574d26f38fdae03cc9ee041425a175d7c7091c139d492063497abe2ccc1233
+/local/sds200/sds200-display-card.js?v=18264845ddfe9ba38adfb857aa1865ded8f54d3a111be62a347e324c4725352f
 /local/sds200/sds200-waterfall-card.js?v=11066f7a957dc7b49e123268ab05f1f2ba089465a879b294e50c16ae3c4ce449
 /local/sds200/sds200-mimic-card.js?v=770f48eb8f08bd7be38f86688f7d0c4da057b4e1e78ce02482386a5c4b8e320a
-/local/sds200/sds200-cards.js?v=08e3c2c647521fca98a1f69bf964f6542aec63468c53dc2ca530a4c607b9e309
+/local/sds200/sds200-cards.js?v=34495412f046b1674cffb7a3ef03efea6a83592a5d1f2a296f7533cb4e9807cd
 ```
 
 The `v` value is the exact SHA-256 of the installed JavaScript module. Home
@@ -705,7 +705,9 @@ Call activity falls back to the active frequency.
 the surface, and keeps it within the dynamic viewport without internal scrolling.
 The outer card uses the active Home Assistant theme for its surface, border,
 and shadow. The scanner frame inside uses the selected scanner palette.
-Text truncates when necessary to preserve the information grid. The layouts are
+Text truncates when necessary to preserve the information grid. Open
+**Scanner names** to read the full configured System, Department, Channel,
+and Site names. The layouts are
 an original accessible presentation inspired by the information
 hierarchy on pages 38–39 of the
 [SDS200 Owner's Manual](https://www.uniden.info/download/ompdf/SDS200om.pdf);

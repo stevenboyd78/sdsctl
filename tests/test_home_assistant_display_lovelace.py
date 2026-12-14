@@ -96,7 +96,7 @@ global.window = {{}};
 def test_display_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_DISPLAY_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-display-card.js?v="
-        "06574d26f38fdae03cc9ee041425a175d7c7091c139d492063497abe2ccc1233"
+        "18264845ddfe9ba38adfb857aa1865ded8f54d3a111be62a347e324c4725352f"
     )
 
 
@@ -280,6 +280,7 @@ function node(tag) {
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = children; },
     setAttribute() {},
+    addEventListener() {},
   };
 }
 
@@ -301,10 +302,18 @@ const config = {
 card.setConfig(config);
 const shell = card.shadowRoot.children[1];
 const before = shell.children[0].children[0];
+const names = card._namesDialog;
+const namesHiddenWithoutEntities = card._namesButton.hidden;
 const extension = node("style");
 shell.append(extension);
-card._updateStates({"sensor.fixture_screen_kind": {state: "weather"}}, () => {});
-card.setConfig({...config, fit: "viewport"});
+card.setConfig({
+  ...config, fit: "viewport", entities: {...config.entities, channel: "sensor.fixture_channel"},
+});
+const channel = "Central Valley Interagency Emergency Coordination and Dispatch 32C";
+card._updateStates({
+  "sensor.fixture_screen_kind": {state: "weather"},
+  "sensor.fixture_channel": {state: channel},
+}, () => {});
 const after = shell.children[0].children[0];
 process.stdout.write(JSON.stringify({
   shellTag: shell.tag,
@@ -314,6 +323,11 @@ process.stdout.write(JSON.stringify({
   fit: shell.dataset.fit,
   layout: [before.dataset.layout, after.dataset.layout],
   palette: after.styles.get("--frame-bg"),
+  namesUnchanged: names === card._namesDialog,
+  namesHiddenWithoutEntities,
+  namesShownWithEntity: !card._namesButton.hidden,
+  names: card._namesRows.filter(({row}) => !row.hidden)
+    .map(({field, value}) => [field, value.textContent]),
 }));
 """
     )
@@ -326,6 +340,15 @@ process.stdout.write(JSON.stringify({
         "fit": "viewport",
         "layout": ["detail", "weather"],
         "palette": "#2E3440",
+        "namesUnchanged": True,
+        "namesHiddenWithoutEntities": True,
+        "namesShownWithEntity": True,
+        "names": [
+            [
+                "channel",
+                "Central Valley Interagency Emergency Coordination and Dispatch 32C",
+            ],
+        ],
     }
 
 
