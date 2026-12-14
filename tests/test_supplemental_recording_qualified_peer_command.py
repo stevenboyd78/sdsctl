@@ -109,6 +109,53 @@ def test_fixture_child_response_ceiling_does_not_change_protocol_ceiling(monkeyp
     ]
 
 
+def fixture_final_plan(raw):
+    """Keep an early writer refusal distinct from the pending final plan."""
+    announced = json.loads(raw)
+    if type(announced) is dict:
+        if announced.get("error") == "refused":
+            locations = child_result_failure_locations((raw + "\n").encode("utf-8"))
+            detail = "\n" + locations if locations else ""
+            pytest.fail("Fixture writer refused before the final plan." + detail, pytrace=False)
+        if announced.keys() == {"fixture_exit_ready"} and announced["fixture_exit_ready"] is True:
+            pytest.fail("Fixture writer reached exit before the final plan.", pytrace=False)
+        plan, digest = announced.get("plan"), announced.get("sha256")
+        if type(plan) is str and type(digest) is str:
+            return plan, digest
+    pytest.fail("Fixture writer returned an unexpected final plan response.", pytrace=False)
+
+
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [
+        (
+            {
+                "error": "refused",
+                "refusal_locations": [
+                    "cause 1: scripts/supplemental_recording_service_publish.py:145",
+                    "PRIVATE_FIXTURE_PATH",
+                ],
+                "result": "PRIVATE_FIXTURE_PLAN",
+            },
+            "Fixture writer refused before the final plan.\n"
+            "child: scripts/supplemental_recording_service_publish.py:145",
+        ),
+        (
+            {"fixture_exit_ready": True},
+            "Fixture writer reached exit before the final plan.",
+        ),
+        (
+            {"plan": "PRIVATE_FIXTURE_PLAN"},
+            "Fixture writer returned an unexpected final plan response.",
+        ),
+    ],
+)
+def test_fixture_final_plan_reports_only_phase_and_source_locations(response, expected):
+    with pytest.raises(pytest.fail.Exception) as refusal:
+        fixture_final_plan(json.dumps(response))
+    assert str(refusal.value) == expected
+
+
 def fixture_raw_clock_samples(action, monkeypatch):
     """Retry only strict raw clock samples interrupted by host scheduling."""
     clock = p.domains.clock
@@ -283,6 +330,9 @@ def test_passive_outer_diagnostics_never_copy_private_values():
     notes = getattr(failure.value, "__notes__", [])
     assert notes and "scripts/supplemental_recording_passive_outer.py:" in notes[0]
     assert "PRIVATE_OUTER_PAYLOAD" not in repr(notes)
+    report = failure_locations(failure.value)
+    assert "scripts/supplemental_recording_passive_outer.py:" in report
+    assert "PRIVATE_OUTER_PAYLOAD" not in report
 
 
 def test_delivery_diagnostics_retain_source_without_private_values(monkeypatch):
@@ -1577,8 +1627,8 @@ def qualify_final(s, plan, *, collect=True):
 
 def finish(s, monkeypatch, after_qualification=None, *, retry_raw_delivery_sample=False):
     """Explicitly synthetic final acceptance, real file and descriptor transport."""
-    announced = json.loads(fixture_child_response_line(s.h.child, phase="final plan"))
-    plan = p.startups.plans.load_bytes(announced["plan"].encode(), announced["sha256"])
+    raw, digest = fixture_final_plan(fixture_child_response_line(s.h.child, phase="final plan"))
+    plan = p.startups.plans.load_bytes(raw.encode(), digest)
     s.inputs.template.check_plan(plan, plan.original_clock)
     assert plan.original_clock.before_ns > s.timer.original.after_ns
     assert plan.raw != s.q.plan.raw  # Never pass outer preview as continuing writer plan.
