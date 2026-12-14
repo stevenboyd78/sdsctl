@@ -96,7 +96,7 @@ global.window = {{}};
 def test_display_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_DISPLAY_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-display-card.js?v="
-        "18264845ddfe9ba38adfb857aa1865ded8f54d3a111be62a347e324c4725352f"
+        "ad23f96db9d9b91bef92e86dfdf71f203787fcb2b442b6d61f0fff532b1652c3"
     )
 
 
@@ -304,6 +304,7 @@ const shell = card.shadowRoot.children[1];
 const before = shell.children[0].children[0];
 const names = card._namesDialog;
 const namesHiddenWithoutEntities = card._namesButton.hidden;
+const rowsWithoutEntities = card.getGridOptions().rows;
 const extension = node("style");
 shell.append(extension);
 card.setConfig({
@@ -326,6 +327,7 @@ process.stdout.write(JSON.stringify({
   namesUnchanged: names === card._namesDialog,
   namesHiddenWithoutEntities,
   namesShownWithEntity: !card._namesButton.hidden,
+  defaultRows: [rowsWithoutEntities, card.getGridOptions().rows],
   names: card._namesRows.filter(({row}) => !row.hidden)
     .map(({field, value}) => [field, value.textContent]),
 }));
@@ -343,6 +345,7 @@ process.stdout.write(JSON.stringify({
         "namesUnchanged": True,
         "namesHiddenWithoutEntities": True,
         "namesShownWithEntity": True,
+        "defaultRows": [6, "auto"],
         "names": [
             [
                 "channel",

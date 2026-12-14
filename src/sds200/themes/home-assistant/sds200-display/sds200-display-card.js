@@ -408,6 +408,7 @@ class Sds200DisplayCard extends HTMLElement {
     this._card = null;
     this._states = {};
     this._unsubscribe = null;
+    this._namesObserver = null;
     this._updateStates = this._updateStates.bind(this);
     this.attachShadow({ mode: "open" });
   }
@@ -435,6 +436,8 @@ class Sds200DisplayCard extends HTMLElement {
       this._unsubscribe();
     }
     this._unsubscribe = null;
+    this._namesObserver?.disconnect();
+    this._namesObserver = null;
     if (this._namesDialog?.open) {
       this._namesDialog.close();
     }
@@ -453,11 +456,15 @@ class Sds200DisplayCard extends HTMLElement {
 
   getGridOptions() {
     return {
-      rows: 6,
+      rows: this._hasScannerNames() ? "auto" : 6,
       columns: 12,
       min_rows: 4,
       min_columns: 4,
     };
+  }
+
+  _hasScannerNames() {
+    return SDS200_DISPLAY_NAME_FIELDS.some((field) => this._config?.entities[field]);
   }
 
   _updateStates(states, unsubscribe) {
@@ -1054,8 +1061,20 @@ class Sds200DisplayCard extends HTMLElement {
         text-align: center;
       }
 
-      .scanner-names-button {
+      .scanner-names-button:not([hidden]) {
+        display: block;
+        max-inline-size: 100%;
         margin-block-start: 0.5rem;
+        overflow-wrap: anywhere;
+      }
+
+      /* Sections exposes row variables only for cards with an explicit height. */
+      .viewport:has(.scanner-names-button:not([hidden])) .scanner-frame {
+        --sections-height: calc(var(--row-size) * (var(--row-height) + var(--row-gap)) - var(--row-gap));
+        --names-height: calc(var(--scanner-names-height, 3rem) + 0.5rem);
+        --shell-inset: calc(2 * (var(--ha-space-2, 8px) + var(--ha-card-border-width, 1px)));
+        max-inline-size: max(0px, calc((var(--sections-height) - var(--names-height) - var(--shell-inset)) * 4 / 3));
+        margin-inline: auto;
       }
 
       .scanner-names-button,
@@ -1162,7 +1181,13 @@ class Sds200DisplayCard extends HTMLElement {
       this._build();
     }
     this._card.dataset.fit = this._config.fit;
-    this._namesButton.hidden = this._namesRows.every(({field}) => !this._config.entities[field]);
+    this._namesButton.hidden = !this._hasScannerNames();
+    if (this.isConnected && this._namesObserver === null && typeof ResizeObserver === "function") {
+      this._namesObserver = new ResizeObserver(([entry]) => {
+        this._card.style.setProperty("--scanner-names-height", `${entry.target.getBoundingClientRect().height}px`);
+      });
+      this._namesObserver.observe(this._namesButton, {box: "border-box"});
+    }
     for (const {field, row, value} of this._namesRows) {
       row.hidden = !this._config.entities[field];
       const name = this._stateText(field);
