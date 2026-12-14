@@ -204,6 +204,10 @@ def test_display_allowlist_denies_every_other_route_before_daemon_work() -> None
         ):
             assert client.get(path).status_code == 200
         assert client.get("/assets/dashboard.css?sdsctl_source=1").status_code == 200
+        matrix_script = client.get("/assets/matrix-rain.js")
+        assert matrix_script.status_code == 200
+        assert matrix_script.headers["content-type"].startswith("application/javascript")
+        assert client.post("/assets/matrix-rain.js", headers={"Origin": ORIGIN}).status_code == 403
         for route in app.routes:
             path = route.path  # type: ignore[attr-defined]
             if path.startswith("/assets/themes/") or path in web_auth._DISPLAY_READ_PATHS:
