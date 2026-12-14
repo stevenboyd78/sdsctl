@@ -67,6 +67,21 @@
     "channel-tdma-slot": {verb: "Change TDMA slot", apply: "Apply change", fields: ["Before", "After"]},
     delete: {verb: "Remove", apply: "Remove from draft", fields: ["Removed channel"]},
   });
+  const REVIEW_BLOCKER_LABELS = new Map([
+    ["comparison_ambiguity", "The editor could not match Favorites files for comparison."],
+    ["intended_missing_entry", "The Favorites catalog refers to a missing list file."],
+    ["intended_ambiguous_entry", "A list in the Favorites catalog matches more than one file."],
+    ["intended_duplicate_catalog_filename", "The Favorites catalog lists the same file more than once."],
+    ["intended_duplicate_document_filename", "More than one Favorites file has the same name."],
+    ["intended_schema_error", "A source file has invalid Favorites data."],
+  ]);
+  const REVIEW_SCHEMA_ERROR_LABELS = new Map([
+    ["missing_required_metadata", "A source file is missing required Favorites metadata."],
+    ["invalid_target_model", "A source file has an unsupported Favorites model identifier."],
+    ["invalid_format_version", "A source file has an invalid Favorites format version."],
+    ["too_few_fields", "A Favorites record is missing required fields."],
+    ["invalid_name_tag", "A Favorites name exceeds 64 characters or contains unsupported characters."],
+  ]);
   const PROFILE_KEYS = Object.freeze([
     "compatibility",
     "created_at_ns",
@@ -181,7 +196,7 @@
     "channel-tdma-slot", "channel-tdma-slot-field",
     "copy-source", "copy-source-field",
     "new-channel-service-type", "new-channel-service-type-field",
-    "review-help", "review-draft", "save-draft", "discard-draft",
+    "review-help", "review-reasons", "review-draft", "save-draft", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
   let activeProfile = null;
   let downloadBusy = false;
@@ -986,6 +1001,35 @@
     return details;
   }
 
+  function renderReviewReasons() {
+    const list = edit["review-reasons"];
+    const reasons = new Set();
+    if (review?.blocked && Array.isArray(review.blockers)) {
+      const schemaErrors = Array.isArray(review.diagnostics)
+        ? review.diagnostics.filter(diagnostic => diagnostic?.severity === "error")
+        : [];
+      for (const blocker of review.blockers) {
+        const reason = REVIEW_BLOCKER_LABELS.get(blocker);
+        if (reason === undefined) continue;
+        if (blocker === "intended_schema_error" && schemaErrors.length > 0) {
+          for (const error of schemaErrors) {
+            reasons.add(REVIEW_SCHEMA_ERROR_LABELS.get(error.rule) ?? reason);
+          }
+        } else {
+          reasons.add(reason);
+        }
+      }
+    }
+    list.hidden = reasons.size === 0;
+    const current = Array.from(list.children, item => item.textContent);
+    if (current.join("\n") === [...reasons].join("\n")) return;
+    list.replaceChildren(...Array.from(reasons, reason => {
+      const item = document.createElement("li");
+      item.textContent = reason;
+      return item;
+    }));
+  }
+
   function renderEditReview() {
     const summary = edit["review-summary"];
     summary.hidden = review === null;
@@ -1174,6 +1218,7 @@
     text(edit["review-help"], review?.blocked
       ? "These changes could not be validated. Undo the last change or discard the draft."
       : "Saving adds a new server-side revision. Earlier revisions are kept.");
+    renderReviewReasons();
     if (locked) {
       picker.disabled = compatibilityFilter.disabled = true;
       refresh.setAttribute("aria-disabled", "true");
@@ -1468,7 +1513,7 @@
     }
   }
 
-  function showDraft(payload) {
+  function showDraft(payload, {keepSearch = false} = {}) {
     const next = decodePreview(payload.draft, activeProfile, false);
     const choices = payload.channel_service_types;
     if (!Array.isArray(payload.nodes) || payload.nodes.length > MAX_NODES
@@ -1494,7 +1539,7 @@
     text(selectionMessage, draft.dirty
       ? "Make another change or review your changes before saving."
       : "Choose Edit or Rename next to an entry in the hierarchy.");
-    if (hierarchySearch.value) hierarchySearch.value = "";
+    if (!keepSearch) hierarchySearch.value = "";
     renderHierarchy(nodes);
   }
 
@@ -1548,10 +1593,13 @@
     const listen = (id, action, focusAfter) =>
       edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
     listen("open-draft", async () => {
-      showDraft(await requestDraft("", {
+      const payload = await requestDraft("", {
         profile_id: activeProfile.profile_id, profile_revision: activeProfile.revision,
-      }));
-      hierarchy.querySelector(".edit-entry")?.focus();
+      });
+      const keepSearch = Boolean(hierarchySearch.value.trim());
+      showDraft(payload, {keepSearch});
+      const focusTarget = keepSearch ? hierarchySearch : hierarchy.querySelector(".edit-entry");
+      focusTarget?.focus();
     });
     listen("undo-draft", async () => {
       showDraft(await requestDraft("/undo", {revision: draft.revision}));
@@ -1610,7 +1658,8 @@
       const row = hierarchyPreview?.rows.find(({node}) => node === entryNode);
       entryNode = null;
       syncDraftControls();
-      row?.item.querySelector(".edit-entry")?.focus();
+      const button = row?.item.hidden ? null : row?.item.querySelector(".edit-entry");
+      (button ?? hierarchySearch).focus();
     });
     edit["entry-operation"].addEventListener("change", () => {
       const operation = edit["entry-operation"].value;

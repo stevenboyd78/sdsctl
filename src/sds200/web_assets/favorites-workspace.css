@@ -341,7 +341,8 @@ body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.edit-summary {
+.edit-summary,
+.review-reasons {
   margin: 0 0 var(--space-3);
   padding-inline-start: var(--space-4);
 }
@@ -362,6 +363,7 @@ body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--
 .revision-history form label:not(:first-child) { margin-top: var(--space-2); }
 .revision-history form select { width: 100%; }
 :is(#favorites-import-form, #favorites-ftp-import-form) button { margin-top: var(--space-2); }
+#favorites-import-help { overflow-wrap: anywhere; }
 .revision-history input { width: 100%; }
 .revision-history form p { margin-block: var(--space-1) var(--space-2); color: var(--muted); }
 [data-revision-view="history"] :is(.review-panel, .edit-tools) { display: none; }
@@ -457,6 +459,7 @@ footer p { margin: 0; }
     max-width: calc(100% - 0.5rem);
     overflow-wrap: anywhere;
   }
+  .edit-summary { padding-inline-start: 0; }
   .toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .toolbar > label,
   .toolbar input { grid-column: 1 / -1; }
