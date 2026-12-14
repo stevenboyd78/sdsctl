@@ -71,7 +71,7 @@ _DISPLAY_READ_PATHS = frozenset({
     "/api/v1/events", "/api/v1/waterfall", WEB_DASHBOARD_SESSION_PATH,
     "/assets/dashboard.css", "/assets/dashboard-viewport.css",
     "/assets/system-palettes.css", "/assets/theme-bootstrap.js", "/assets/theme-artwork.js",
-    "/assets/dashboard.js", "/assets/favicon.svg",
+    "/assets/dashboard.js", "/assets/favicon.svg", "/assets/matrix-rain.js",
 })
 _DISPLAY_AUDIO_READ_PATHS = frozenset({
     "/api/v1/audio",
