@@ -109,6 +109,8 @@ _CHANNEL_AVOID_FIELD_INDEX = 3
 _CHANNEL_VALUE_FIELD_INDEX = 4
 # The v1.08 C-Freq table puts saved modulation immediately after frequency.
 _CHANNEL_MODULATION_FIELD_INDEX = 5
+_CONVENTIONAL_AUDIO_OPTION_FIELD_INDEX = 6
+_CONVENTIONAL_AUDIO_OPTION_TOKENS = {"all": "", "tone-search": "TONE=Srch"}
 _CONVENTIONAL_CHANNEL_MODULATION_VALUES = frozenset({"AUTO", "AM", "NFM", "FM"})
 # HPD FuncTagId uses the file specification's Service Type Table, not remote command IDs.
 _CHANNEL_SERVICE_TYPE_FIELD_INDICES = {"C-Freq": 7, "TGID": 6}
@@ -842,6 +844,35 @@ def replace_favorites_channel_modulation(
         raise FavoritesRecordEditError("Choose a different supported modulation setting.")
     intended = _replace_favorites_record_field(
         snapshot, target, _CHANNEL_MODULATION_FIELD_INDEX, value,
+    )
+    return intended, before, value
+
+
+def favorites_channel_audio_option(record: FavoritesSourceRecord) -> str | None:
+    """Return one of the supported saved NFM Audio Option choices."""
+    if favorites_channel_modulation(record) != "NFM":
+        return None
+    token = record.fields[_CONVENTIONAL_AUDIO_OPTION_FIELD_INDEX]
+    return next(
+        (choice for choice, saved in _CONVENTIONAL_AUDIO_OPTION_TOKENS.items() if saved == token),
+        None,
+    )
+
+
+def replace_favorites_channel_audio_option(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace one exact Audio Option token and preserve the remaining HPD bytes."""
+    before = favorites_channel_audio_option(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel has no supported Audio Option setting.")
+    if type(value) is not str or value not in _CONVENTIONAL_AUDIO_OPTION_TOKENS or value == before:
+        raise FavoritesRecordEditError("Choose a different supported Audio Option.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CONVENTIONAL_AUDIO_OPTION_FIELD_INDEX,
+        _CONVENTIONAL_AUDIO_OPTION_TOKENS[value],
     )
     return intended, before, value
 

@@ -189,7 +189,11 @@ previews through its shared admission context.
    Choose **Change Priority** to set the saved channel priority to **On** or
    **Off** on a supported conventional or trunked channel. Choose
    **Change modulation** to select **AUTO**, **AM**, **NFM**, or **FM** for a
-   supported conventional channel. Choose **Change volume offset** to set a
+   supported conventional channel. Choose **Change audio option** to switch
+   between **All** and **Analog Only / Tone Search** on an unbound standard NFM
+   channel with one of those saved values. Review shows both choices.
+   The editor preserves all other saved audio options during import and export.
+   Choose **Change volume offset** to set a
    saved conventional channel's volume offset from **−3** to **+3**. Zero
    leaves the volume at its normal level. Choose **Change alert tone** to
    select **Off** or one of nine alerts for when a supported conventional

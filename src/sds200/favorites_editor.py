@@ -15,6 +15,7 @@ from .favorites_editing import (
     can_copy_into_favorites_department,
     create_favorites_record_after,
     delete_favorites_record,
+    favorites_channel_audio_option,
     favorites_channel_copy_settings,
     favorites_channel_value,
     new_favorites_conventional_channel,
@@ -25,6 +26,7 @@ from .favorites_editing import (
     replace_favorites_channel_alert_tone,
     replace_favorites_channel_alert_volume,
     replace_favorites_channel_attenuation,
+    replace_favorites_channel_audio_option,
     replace_favorites_channel_avoid,
     replace_favorites_channel_delay,
     replace_favorites_channel_modulation,
@@ -38,7 +40,9 @@ from .favorites_editing import (
 )
 from .favorites_file import FavoritesSourceRecord
 from .favorites_hierarchy import (
+    FavoritesConventionalChannel,
     FavoritesConventionalDepartment,
+    FavoritesConventionalSystem,
     FavoritesTrunkChannel,
     FavoritesTrunkDepartment,
     FavoritesTrunkSystem,
@@ -332,6 +336,29 @@ def owned_favorites_p25_channel_record(
     return node.source.source.record
 
 
+def owned_favorites_channel_audio_option(
+    node: FavoritesNavigationNode,
+    department: FavoritesNavigationNode | None,
+    system: FavoritesNavigationNode | None,
+) -> str | None:
+    """Read Audio Option only for the ordinary unbound conventional hierarchy."""
+    if (
+        not isinstance(node.source, FavoritesConventionalChannel)
+        or department is None or not isinstance(department.source, FavoritesConventionalDepartment)
+        or system is None or not isinstance(system.source, FavoritesConventionalSystem)
+        or node.path.parent != department.path or department.path.parent != system.path
+    ):
+        return None
+    owner = system.source.source.record
+    if (
+        owner.field_count != 15 or owner.fields[:2] != ("", "")
+        or owner.fields[5] != "Conventional"
+        or not can_copy_into_favorites_department(department.source.source.record)
+    ):
+        return None
+    return favorites_channel_audio_option(node.source.source.record)
+
+
 def _snapshot_digest(snapshot: FavoritesStorageSnapshot) -> bytes:
     digest = hashlib.sha256()
     digest.update(len(snapshot.catalog_bytes).to_bytes(8, "big"))
@@ -586,6 +613,23 @@ class FavoritesEditorSession:
         """Apply saved conventional-channel modulation and return its reviewed values."""
 
         intended, before, after = replace_favorites_channel_modulation(
+            self._intended_snapshot, self.target(path), value,
+        )
+        self._replace_intended(intended)
+        return before, after
+
+    def set_channel_audio_option(
+        self, path: FavoritesNavigationPath, value: str,
+    ) -> tuple[str, str]:
+        """Apply one draft Audio Option to the selected supported conventional channel."""
+        node = self.node(path)
+        parent = path.parent
+        department = self.node(parent) if parent is not None else None
+        owner = parent.parent if parent is not None else None
+        system = self.node(owner) if owner is not None else None
+        if owned_favorites_channel_audio_option(node, department, system) is None:
+            raise FavoritesEditorError("Choose a supported unbound NFM conventional channel.")
+        intended, before, after = replace_favorites_channel_audio_option(
             self._intended_snapshot, self.target(path), value,
         )
         self._replace_intended(intended)

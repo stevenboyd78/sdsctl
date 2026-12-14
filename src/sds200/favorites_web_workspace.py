@@ -50,6 +50,7 @@ from .favorites_editor import (
     can_create_favorites_conventional_channel,
     can_create_favorites_p25_talkgroup,
     open_favorites_copied_tree_editor,
+    owned_favorites_channel_audio_option,
     owned_favorites_p25_channel_record,
 )
 from .favorites_file import FavoritesFileParseError
@@ -93,7 +94,8 @@ _TokenFactory = Callable[[], str]
 _Clock = Callable[[], float]
 FavoritesChannelSettingOperation = Literal[
     "channel-value", "channel-avoid", "channel-attenuation", "channel-delay", "channel-priority",
-    "channel-modulation", "channel-volume-offset", "channel-alert-tone", "channel-alert-volume",
+    "channel-modulation", "channel-audio-option", "channel-volume-offset",
+    "channel-alert-tone", "channel-alert-volume",
     "channel-alert-color", "channel-alert-pattern", "channel-service-type", "channel-number-tag",
     "channel-tdma-slot",
 ]
@@ -224,6 +226,7 @@ class FavoritesWebNode:
     channel_delay: str | None = None
     channel_priority: str | None = None
     channel_modulation: str | None = None
+    channel_audio_option: str | None = None
     channel_volume_offset: str | None = None
     channel_alert_tone: str | None = None
     channel_alert_volume: str | None = None
@@ -792,19 +795,22 @@ class FavoritesWebWorkspaces:
             profile_draft = not workspace.read_only and workspace.source_revision is not None
             editor = workspace.editor
             visible_nodes = editor.nodes(text)
-            trunk_owners = {
+            owners = {
                 node.path: node for node in (visible_nodes if text is None else editor.nodes())
                 if node.kind in (
-                    FavoritesNavigationKind.TRUNK_SYSTEM, FavoritesNavigationKind.TRUNK_DEPARTMENT,
+                    FavoritesNavigationKind.CONVENTIONAL_SYSTEM,
+                    FavoritesNavigationKind.CONVENTIONAL_DEPARTMENT,
+                    FavoritesNavigationKind.TRUNK_SYSTEM,
+                    FavoritesNavigationKind.TRUNK_DEPARTMENT,
                 )
             } if profile_draft else {}
             nodes = []
             for node in visible_nodes:
                 parent_path = node.path.parent
-                parent = trunk_owners.get(parent_path) if parent_path is not None else None
+                parent = owners.get(parent_path) if parent_path is not None else None
                 system_path = parent.path.parent if parent is not None else None
                 p25_channel = (
-                    owned_favorites_p25_channel_record(node, parent, trunk_owners.get(system_path))
+                    owned_favorites_p25_channel_record(node, parent, owners.get(system_path))
                     if system_path is not None else None
                 )
                 channel = (
@@ -813,6 +819,15 @@ class FavoritesWebWorkspaces:
                     and isinstance(
                         node.source, FavoritesConventionalChannel | FavoritesTrunkChannel,
                     )
+                    else None
+                )
+                department_path = node.path.parent
+                system_path = department_path.parent if department_path is not None else None
+                audio_option = (
+                    owned_favorites_channel_audio_option(
+                        node, owners.get(department_path), owners.get(system_path),
+                    )
+                    if profile_draft and department_path is not None and system_path is not None
                     else None
                 )
                 copy_settings = (
@@ -846,6 +861,7 @@ class FavoritesWebWorkspaces:
                     channel_modulation=(
                         favorites_channel_modulation(channel) if channel is not None else None
                     ),
+                    channel_audio_option=audio_option,
                     channel_volume_offset=(
                         favorites_channel_volume_offset(channel) if channel is not None else None
                     ),
@@ -1011,6 +1027,7 @@ class FavoritesWebWorkspaces:
                 "channel-delay": workspace.editor.set_channel_delay,
                 "channel-priority": workspace.editor.set_channel_priority,
                 "channel-modulation": workspace.editor.set_channel_modulation,
+                "channel-audio-option": workspace.editor.set_channel_audio_option,
                 "channel-volume-offset": workspace.editor.set_channel_volume_offset,
                 "channel-alert-tone": workspace.editor.set_channel_alert_tone,
                 "channel-alert-volume": workspace.editor.set_channel_alert_volume,

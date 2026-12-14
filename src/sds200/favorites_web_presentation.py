@@ -64,6 +64,10 @@ def present_favorites_web_node(node: FavoritesWebNode) -> dict[str, object]:
             {"channel_priority": node.channel_priority} if node.channel_priority is not None else {}
         ),
         **(
+            {"channel_audio_option": node.channel_audio_option}
+            if node.channel_audio_option is not None else {}
+        ),
+        **(
             {"channel_modulation": node.channel_modulation}
             if node.channel_modulation is not None else {}
         ),
