@@ -164,6 +164,20 @@ steps above. If the selector points elsewhere or the accepted payload cannot be
 verified, resolve the discrepancy before switching the selector or starting the
 service.
 
+For a manifest-backed TUI, `service-config validate` checks the portable
+manifest. Before restarting the stopped service, run
+`service-config preflight --manifest PATH` with the verified rollback
+executable, the same manifest, and the service's configured XDG paths. This
+bounded preflight also reads the layered application TOML. Follow the terminal
+access requirements in the
+[managed-display preflight procedure](managed-pi-display.md#3-run-the-managed-display-preflight).
+
+If preflight reports an unsupported application setting, compare the layered
+TOML with the pre-switch inventory. If a separate configuration migration
+changed it, preserve both copies and use that migration's rollback plan to
+restore the matching application file before retrying preflight. Start the
+service after the rollback preflight passes.
+
 Preserve both versioned directories, the portable manifest, application
 configuration and runtime state while reviewing the interrupted attempt.
 
