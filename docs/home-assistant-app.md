@@ -384,8 +384,9 @@ scanner controls.
 ### Example dashboard with native Home Assistant cards
 
 The [SDS scanner dashboard example](examples/home-assistant-mqtt-dashboard.yaml)
-uses six native Entities cards in a Sections view. It shows all 22 read-only MQTT
-Discovery entities and uses your active Home Assistant theme.
+uses six native Entities cards in a Sections view. It shows the 22 read-only
+MQTT Discovery entities that are enabled by default and uses your active Home
+Assistant theme.
 
 1. In **Settings > Devices & services**, open the MQTT integration and find your
    Uniden scanner device. Check the entity IDs on its device page and update your
