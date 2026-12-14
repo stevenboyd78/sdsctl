@@ -341,7 +341,10 @@ number of committed daemon audio destinations. Zero indicates an active empty
 configuration. Temporary browser audio and manual recordings leave the count
 unchanged. A reload that fails before commit preserves the previous count.
 The entity becomes unavailable when the destination coordinator or daemon is
-unavailable.
+unavailable. Check the destination itself to verify PCM delivery. On MQTT
+reconnect, the daemon publishes the current count before announcing `online`.
+The [Daemon MQTT publication guide](daemon-mqtt.md#home-assistant-mqtt-discovery)
+explains how the count is retained.
 
 The App keeps the generic daemon MQTT request-envelope command transport
 disabled. Home Assistant controls instead use seven exact dedicated QoS 0,
