@@ -1082,7 +1082,7 @@ class Sds200DisplayCard extends HTMLElement {
         padding: 0.4rem 0.6rem;
         border: 1px solid var(--ha-card-border-color, currentColor);
         border-radius: 0.35rem;
-        background: var(--ha-card-background, Canvas);
+        background: transparent;
         color: var(--primary-text-color, CanvasText);
         font: inherit;
         cursor: pointer;
@@ -1101,7 +1101,8 @@ class Sds200DisplayCard extends HTMLElement {
         padding: 0.75rem;
         border: 1px solid var(--ha-card-border-color, currentColor);
         border-radius: 0.5rem;
-        background: var(--ha-card-background, Canvas);
+        background: var(--ha-dialog-surface-background,
+          var(--card-background-color, var(--ha-color-surface-default, Canvas)));
         color: var(--primary-text-color, CanvasText);
         line-height: 1.4;
         overflow-wrap: anywhere;
