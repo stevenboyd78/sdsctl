@@ -312,8 +312,7 @@ def test_actual_ready_workers_remain_independently_observed_through_recording_ex
             start_by=state.ready.ready_by,
             finish_by=min(now + 20, case.plan.lease["stop_by"]),
         )
-        state.relay = native.returned.Relay(state.ledger, state.ready)
-        state.relay.started()
+        native.start_relay(state)
         for index in range(8):
             state.rtsp.packets.sendto(
                 native.child.construction.make_rtp(

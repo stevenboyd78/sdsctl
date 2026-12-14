@@ -22,7 +22,7 @@ from copy import deepcopy
 from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
@@ -215,6 +215,8 @@ def setup(staged, prepared, tmp_path, monkeypatch, *, configure=None):
             operator=None,
             ready=None,
             relay=None,
+            relay_started=Event(),
+            completion_deadline=None,
             worker=None,
         )
         scanner.thread.start()
@@ -272,7 +274,7 @@ def report_fixture_errors(state, scanner, original_error):
         raise AssertionError(report)
 
 
-def wire_message(state):
+def wire_message(state, *, deadline=None):
     source = state.operator.stdout.fileno()
 
     def refuse(check, message, *, partial_frame_bytes):
@@ -291,9 +293,14 @@ def wire_message(state):
         raise error
 
     def exact(size):
-        value, end = bytearray(), time.monotonic() + 6
+        value = bytearray()
+        end = time.monotonic() + 6 if deadline is None else deadline
         while len(value) < size:
-            if not select.select([source], [], [], max(0, end - time.monotonic()))[0]:
+            remaining = end - time.monotonic()
+            readable = (deadline is None or remaining > 0) and select.select(
+                [source], [], [], max(0, remaining)
+            )[0]
+            if not readable or (deadline is not None and time.monotonic() >= end):
                 refuse(
                     "pipe_wait",
                     "Native operator frame wait expired",
@@ -366,6 +373,13 @@ def install_actors(state, ready, monkeypatch):
     monkeypatch.setattr(namespace, "read", read)
 
 
+def start_relay(state):
+    state.relay = returned.Relay(state.ledger, state.ready)
+    state.relay.started()
+    state.completion_deadline = min(state.ledger.state.finish_by, state.relay.plan.finish_by)
+    state.relay_started.set()
+
+
 def handlers(state, staged, prepared, monkeypatch, fault):
     def metadata(*, exited=False):
         value = engine.intents.metadata(state)
@@ -402,13 +416,22 @@ def handlers(state, staged, prepared, monkeypatch, fault):
                     state.operator.wait(timeout=5)
                     return
                 begin = engine.attached.begun(retained)
-                assert begin["body"]["intent_sha256"] == state.ledger.state.sha256
+                intent = state.ledger.state
+                assert begin["body"]["intent_sha256"] == intent.sha256
                 raw = operator.w.encode(begin)
                 wire = operator.w.HEADER.pack(len(raw)) + raw
                 state.operator.stdin.write(wire)
                 state.operator.stdin.flush()
-                for _ in range(3):
-                    message = wire_message(state)
+                for phase in ("started", "completed", "exited"):
+                    if phase == "completed":
+                        # The receiver must first authenticate and acknowledge the
+                        # original started frame. Borrow its existing deadline.
+                        assert state.relay_started.wait(max(0, intent.start_by - time.monotonic()))
+                        assert state.completion_deadline is not None
+                        message = wire_message(state, deadline=state.completion_deadline)
+                    else:
+                        message = wire_message(state)
+                    assert message["phase"] == phase
                     discard = (fault == "lost_completed" and message["phase"] != "started") or (
                         fault == "lost_exited" and message["phase"] == "exited"
                     )
@@ -525,6 +548,40 @@ def test_forward_frame_assertions_label_the_original_cause_without_payload(
         assert "PRIVATE_PAYLOAD" not in original.__notes__[0]
 
 
+def test_completion_frame_header_and_payload_share_the_original_deadline(monkeypatch):
+    reads = []
+    now = 100.0
+    deadline = 110.0
+    read_fd, write_fd = os.pipe()
+
+    def ready(fds, _w, _x, timeout):
+        nonlocal now
+        reads.append(timeout)
+        now += 7 if len(reads) == 1 else timeout
+        return fds, [], []
+
+    with os.fdopen(read_fd, "rb") as stdout, os.fdopen(write_fd, "wb") as writer:
+        raw = b'{"phase":"completed","body":"PRIVATE_PAYLOAD"}'
+        writer.write(operator.w.HEADER.pack(len(raw)) + raw)
+        writer.flush()
+        module = sys.modules[__name__]
+        monkeypatch.setattr(module, "select", SimpleNamespace(select=ready))
+        monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: now))
+        state = SimpleNamespace(
+            operator=SimpleNamespace(stdout=stdout, poll=lambda: None),
+            pins=SimpleNamespace(command=SimpleNamespace(ready_by=101.0)),
+            envelopes=[{"phase": "ready"}, {"phase": "started"}],
+        )
+        with pytest.raises(AssertionError, match="frame wait expired") as caught:
+            wire_message(state, deadline=deadline)
+        assert reads == [10.0, 3.0] and now == deadline
+        evidence = caught.value._relay_diagnostic
+        assert evidence["check"] == "pipe_wait"
+        assert evidence["received_phases"] == ["ready", "started"]
+        assert "PRIVATE_PAYLOAD" not in str(caught.value.__notes__)
+        assert os.read(stdout.fileno(), len(raw)) == raw
+
+
 def test_fixture_cleanup_preserves_original_failure_and_does_not_accept_forward_failure():
     original = RuntimeError("original failure")
     forward = AssertionError("PRIVATE_PAYLOAD")
@@ -567,8 +624,7 @@ def test_actual_native_recording_returns_join_host_evidence_and_separate_exit(
             start_by=now + 8,
             finish_by=now + 20,
         )
-        state.relay = returned.Relay(state.ledger, state.ready)
-        state.relay.started()
+        start_relay(state)
         assert state.ledger.state.expected is not None and not state.ledger.state.closed
         for index in range(8):
             state.rtsp.packets.sendto(
