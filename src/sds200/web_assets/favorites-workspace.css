@@ -341,7 +341,8 @@ body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.edit-summary {
+.edit-summary,
+.review-reasons {
   margin: 0 0 var(--space-3);
   padding-inline-start: var(--space-4);
 }
