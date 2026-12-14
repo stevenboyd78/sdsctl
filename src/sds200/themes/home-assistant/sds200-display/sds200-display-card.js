@@ -1169,6 +1169,12 @@ class Sds200DisplayCard extends HTMLElement {
       return {field, row, value};
     });
     this._namesDialog.append(heading, form, names);
+    this._namesDialog.addEventListener("keydown", (event) => {
+      // Keep the enclosing Home Assistant card editor from handling this Escape.
+      if (event.key === "Escape") {
+        event.stopPropagation();
+      }
+    });
     this._namesButton.addEventListener("click", () => this._namesDialog.showModal());
     this._card.append(this._namesButton, this._namesDialog);
   }

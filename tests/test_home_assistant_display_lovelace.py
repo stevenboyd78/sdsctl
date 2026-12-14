@@ -96,7 +96,7 @@ global.window = {{}};
 def test_display_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_DISPLAY_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-display-card.js?v="
-        "ad23f96db9d9b91bef92e86dfdf71f203787fcb2b442b6d61f0fff532b1652c3"
+        "bcc1967637f3e94db77f97614d63e069d86a8a665d7de4e931779e7cbbd66a2e"
     )
 
 
@@ -275,12 +275,12 @@ def test_display_card_retains_native_shell_across_auto_layout_and_fit_changes() 
 function node(tag) {
   const styles = new Map();
   return {
-    tag, styles, dataset: {}, children: [],
+    tag, styles, dataset: {}, children: [], listeners: {},
     style: {setProperty: (name, value) => styles.set(name, value)},
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = children; },
     setAttribute() {},
-    addEventListener() {},
+    addEventListener(name, callback) { this.listeners[name] = callback; },
   };
 }
 
@@ -303,6 +303,10 @@ card.setConfig(config);
 const shell = card.shadowRoot.children[1];
 const before = shell.children[0].children[0];
 const names = card._namesDialog;
+const stoppedKeys = [];
+for (const key of ["Escape", "Tab", "Enter"]) {
+  names.listeners.keydown({key, stopPropagation: () => stoppedKeys.push(key)});
+}
 const namesHiddenWithoutEntities = card._namesButton.hidden;
 const rowsWithoutEntities = card.getGridOptions().rows;
 const extension = node("style");
@@ -325,6 +329,7 @@ process.stdout.write(JSON.stringify({
   layout: [before.dataset.layout, after.dataset.layout],
   palette: after.styles.get("--frame-bg"),
   namesUnchanged: names === card._namesDialog,
+  stoppedKeys,
   namesHiddenWithoutEntities,
   namesShownWithEntity: !card._namesButton.hidden,
   defaultRows: [rowsWithoutEntities, card.getGridOptions().rows],
@@ -343,6 +348,7 @@ process.stdout.write(JSON.stringify({
         "layout": ["detail", "weather"],
         "palette": "#2E3440",
         "namesUnchanged": True,
+        "stoppedKeys": ["Escape"],
         "namesHiddenWithoutEntities": True,
         "namesShownWithEntity": True,
         "defaultRows": [6, "auto"],
