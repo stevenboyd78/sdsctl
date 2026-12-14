@@ -274,7 +274,10 @@ profile revision resumes that draft. Starting a draft for a different
 profile replaces the previous draft. Discarding the draft, logging out,
 expiry, or restarting the server drops the unsaved change. If another
 operator saves first, discard the stale draft and refresh to work from the
-latest revision. A blocked review offers Undo or Discard.
+latest revision. When a review blocks saving, the editor shows any recognized
+reason, such as an invalid source-file format or a missing list file. Use
+**Undo last change** to remove a draft edit or **Discard draft** to return to the
+saved revision.
 
 Draft routes require a native operator session and an exact workspace
 revision. Changes require same-origin JSON requests. Review creates an opaque
