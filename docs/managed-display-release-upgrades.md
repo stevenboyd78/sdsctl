@@ -20,7 +20,7 @@ path that has not been classified is not a cleanup target.
 | Class | TUI display examples | Browser-kiosk examples | Upgrade treatment |
 | --- | --- | --- | --- |
 | Versioned application payload | `/opt/sdsctl-display-vVERSION` | `/opt/sdsctl-kiosk-vVERSION` | Install fresh; remove the superseded exact version only after acceptance |
-| Stable release selector | `/opt/sdsctl-display` | `/opt/sdsctl-kiosk` | Required boot state; atomically select one accepted versioned payload |
+| Stable release selector | `/opt/sdsctl-display` | `/opt/sdsctl-kiosk` | Required boot state. Atomically select the versioned payload the service will run |
 | Portable service manifest | `/etc/sdsctl/display-client.toml` | `/etc/sdsctl/browser-kiosk.toml` | Preserve, validate with the new release, and change only through separate review |
 | Application configuration | `/var/lib/sdsctl-display/.config/sdsctl` | `/var/lib/sdsctl-kiosk/.config/sdsctl` | Preserve owner, mode, content, and path |
 | Client identity and trust | Remote-client profile, client secret, server certificate | Browser role/profile binding and public CA | Preserve exactly; do not clone to another host or rotate during a code-only update |
@@ -41,12 +41,13 @@ independent SSH or recovery-console path available.
 
 ### 1. Inventory and clean only transient artifacts
 
-Record the active release selector, exact application version, package source
-and digest where available, service and drop-in content, enablement, effective
-command, manifest, protected file metadata, runtime directories, owned
-processes, terminal or graphical seat, and recent service result. Remove only
-identified temporary acceptance artifacts and already retired releases. Do not
-remove the active selector or active payload during this phase.
+Record the active release selector, its resolved versioned path, exact
+application version, package source and digest where available, service and
+drop-in content, enablement, effective command, manifest, protected file
+metadata, runtime directories, owned processes, terminal or graphical seat,
+and recent service result. Remove only identified temporary acceptance
+artifacts and already retired releases. Do not remove the active selector or
+active payload during this phase.
 
 ### 2. Preserve and verify runtime state
 
@@ -145,6 +146,26 @@ virtual environment in place, restoring only part of a browser profile, or
 silently reverting a changed configuration schema. Configuration migration,
 credential rotation, operating-system change and browser-profile migration are
 separate changes and need their own compatibility and rollback plans.
+
+### Resume after an interrupted switch
+
+If an upgrade stops before acceptance is recorded, re-read the stable selector
+and the affected service state. Use the pre-switch inventory and the last
+recorded acceptance to identify the rollback target by its versioned path and
+exact release version. Verify that its retained `bin/sdsctl` is executable
+and reports that version. Use `sdsctl --version` through the stable path to
+check the selected release. A selected candidate remains provisional until
+the checks in step 6 pass and are recorded.
+
+If the selector already points to the accepted release, verify its version and
+service health in place. If it points to the unaccepted candidate, recheck
+quiescence even if the previous session recorded a stop, then follow the rollback
+steps above. If the selector points elsewhere or the accepted payload cannot be
+verified, resolve the discrepancy before switching the selector or starting the
+service.
+
+Preserve both versioned directories, the portable manifest, application
+configuration and runtime state while reviewing the interrupted attempt.
 
 ## Relationship to a literal uninstall-first procedure
 
