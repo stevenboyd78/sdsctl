@@ -275,37 +275,60 @@ def report_fixture_errors(state, scanner, original_error):
 def wire_message(state):
     source = state.operator.stdout.fileno()
 
+    def refuse(check, message, *, partial_frame_bytes):
+        phases = ("ready", "started", "completed", "exited")
+        error = AssertionError(message)
+        error._relay_diagnostic = {
+            "check": check,
+            "received_phases": [
+                item["phase"] if item["phase"] in phases else "other" for item in state.envelopes
+            ],
+            "operator_code": state.operator.poll(),
+            "ready_remaining": round(state.pins.command.ready_by - time.monotonic(), 6),
+            "partial_frame_bytes": partial_frame_bytes,
+        }
+        error.add_note(str(error._relay_diagnostic))
+        raise error
+
     def exact(size):
         value, end = bytearray(), time.monotonic() + 6
         while len(value) < size:
-            assert select.select([source], [], [], max(0, end - time.monotonic()))[0]
+            if not select.select([source], [], [], max(0, end - time.monotonic()))[0]:
+                refuse(
+                    "pipe_wait",
+                    "Native operator frame wait expired",
+                    partial_frame_bytes=len(value),
+                )
             raw = os.read(source, size - len(value))
             if not raw:
-                error = AssertionError("Native operator stream ended before its next frame")
-                phases = ("ready", "started", "completed", "exited")
-                error._relay_diagnostic = {
-                    "received_phases": [
-                        item["phase"] if item["phase"] in phases else "other"
-                        for item in state.envelopes
-                    ],
-                    "operator_code": state.operator.poll(),
-                    "ready_remaining": round(state.pins.command.ready_by - time.monotonic(), 6),
-                    "partial_frame_bytes": len(value),
-                }
-                error.add_note(str(error._relay_diagnostic))
-                raise error
+                refuse(
+                    "pipe_eof",
+                    "Native operator stream ended before its next frame",
+                    partial_frame_bytes=len(value),
+                )
             value.extend(raw)
         return bytes(value)
 
-    size = operator.w.HEADER.unpack(exact(4))[0]
-    assert 0 < size <= operator.w.MAX_BYTES
+    header = exact(4)
+    size = operator.w.HEADER.unpack(header)[0]
+    if not 0 < size <= operator.w.MAX_BYTES:
+        refuse(
+            "frame_length",
+            "Native operator frame length is invalid",
+            partial_frame_bytes=len(header),
+        )
     actual = json.loads(exact(size))
     state.envelopes.append(deepcopy(actual))
     # Only synthetic root metadata changes; native control/recording raw bytes,
     # times, context, PIDs/ticks and the returned file evidence remain untouched.
     mapped = deepcopy(actual)
     for role in ("guardian", "native", "watchdog"):
-        assert (actual[role]["uid"], actual[role]["gid"]) == (os.geteuid(), os.getegid())
+        if (actual[role]["uid"], actual[role]["gid"]) != (os.geteuid(), os.getegid()):
+            refuse(
+                "actor_credentials",
+                "Native operator actor credentials differ",
+                partial_frame_bytes=0,
+            )
         mapped[role].update(uid=0, gid=0)
     if "received" in mapped["body"]:
         mapped["body"]["received"].update(uid=0, gid=0)
@@ -432,6 +455,7 @@ def test_unexpected_operator_eof_reports_phase_and_original_budget_without_raw_d
         with pytest.raises(AssertionError, match="ended before its next frame") as caught:
             wire_message(state)
         evidence = caught.value._relay_diagnostic
+        assert evidence["check"] == "pipe_eof"
         assert evidence["received_phases"] == ["ready"] and evidence["operator_code"] == 0
         assert 0 < evidence["ready_remaining"] <= 8
         assert evidence["partial_frame_bytes"] == len(partial)
@@ -443,6 +467,62 @@ def test_unexpected_operator_eof_reports_phase_and_original_budget_without_raw_d
             process.wait(timeout=3)
         process.stdout.close()
         process.stderr.close()
+
+
+@pytest.mark.parametrize(
+    ("check", "partial_bytes", "phases"),
+    [
+        ("pipe_wait", 0, ["ready", "started"]),
+        ("frame_length", 4, ["ready", "started"]),
+        ("actor_credentials", 0, ["ready", "started", "completed"]),
+    ],
+)
+def test_forward_frame_assertions_label_the_original_cause_without_payload(
+    monkeypatch, check, partial_bytes, phases
+):
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, "rb") as stdout, os.fdopen(write_fd, "wb") as writer:
+        if check == "pipe_wait":
+
+            def expired(_r, _w, _x, timeout):
+                assert 0 < timeout <= 6
+                return [], [], []
+
+            monkeypatch.setattr(sys.modules[__name__], "select", SimpleNamespace(select=expired))
+        elif check == "frame_length":
+            writer.write(operator.w.HEADER.pack(0))
+            writer.flush()
+        else:
+            raw = json.dumps(
+                {
+                    "phase": "completed",
+                    "guardian": {"uid": os.geteuid() + 1, "gid": os.getegid()},
+                    "body": "PRIVATE_PAYLOAD",
+                }
+            ).encode()
+            writer.write(operator.w.HEADER.pack(len(raw)) + raw)
+            writer.flush()
+
+        ready_by = time.monotonic() + 8
+        state = SimpleNamespace(
+            operator=SimpleNamespace(stdout=stdout, poll=lambda: None),
+            pins=SimpleNamespace(command=SimpleNamespace(ready_by=ready_by)),
+            envelopes=[{"phase": "ready"}, {"phase": "started"}],
+            errors=[],
+        )
+        with pytest.raises(AssertionError) as caught:
+            wire_message(state)
+        evidence = caught.value._relay_diagnostic
+        assert evidence["check"] == check
+        assert evidence["received_phases"] == phases
+        assert evidence["partial_frame_bytes"] == partial_bytes
+        assert evidence["operator_code"] is None and 0 < evidence["ready_remaining"] <= 8
+        assert state.pins.command.ready_by == ready_by
+        state.errors.append(caught.value)
+        original = RuntimeError("original failure")
+        report_fixture_errors(state, SimpleNamespace(reads=[], errors=[]), original)
+        assert check in original.__notes__[0]
+        assert "PRIVATE_PAYLOAD" not in original.__notes__[0]
 
 
 def test_fixture_cleanup_preserves_original_failure_and_does_not_accept_forward_failure():
