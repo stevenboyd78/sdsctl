@@ -1658,7 +1658,8 @@
       const row = hierarchyPreview?.rows.find(({node}) => node === entryNode);
       entryNode = null;
       syncDraftControls();
-      row?.item.querySelector(".edit-entry")?.focus();
+      const button = row?.item.hidden ? null : row?.item.querySelector(".edit-entry");
+      (button ?? hierarchySearch).focus();
     });
     edit["entry-operation"].addEventListener("change", () => {
       const operation = edit["entry-operation"].value;
