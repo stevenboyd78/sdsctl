@@ -66,12 +66,12 @@ def test_late_accept_refuses_before_next_phase_without_renewing_original_cutoff(
     monkeypatch.setattr(command.p.listeners.Listener, "accept", accepted)
     monkeypatch.setattr(command.p, "send_observer_plan", sent)
     assert s.sender.send() is None
-    with pytest.raises(command.delivery_tests.m.UnconfirmedDelivery):
+    with pytest.raises(command.delivery_tests.m.UnconfirmedDelivery) as refusal:
         command.finish(s, monkeypatch, arm)
     expected = ["plan_accept"]
     if after == "writer":
         expected += ["plan_send", "writer_accept"]
-    assert events == expected
+    assert events == expected, command.failure_locations(refusal.value)
     assert s.watch.finished and s.watch.closed
     assert s.pair.passive_completion_attempted and not s.pair.channel_delivery_attempted
     files = {path.name: path.read_bytes() for path in s.case_root.iterdir() if path.is_file()}

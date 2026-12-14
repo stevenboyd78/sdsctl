@@ -26,10 +26,20 @@ family = probe.family
 @pytest.fixture
 def mapped(family, monkeypatch):
     init = subprocess.Popen(
-        [sys.executable, "-I", "-B", "-c", "import sys;sys.stdin.read()"], stdin=subprocess.PIPE
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-c",
+            "import os,sys;os.write(1,b'R');sys.stdin.read()",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
     )
     initial = None
     try:
+        # Popen can return before Python reaches the fixture's input wait.
+        assert select.select([init.stdout], [], [], 3)[0] and init.stdout.read(1) == b"R"
         init_ticks = int(Path(f"/proc/{init.pid}/stat").read_text().rpartition(") ")[2].split()[19])
         identity = m.host_process.ProcessIdentity(init.pid, init_ticks, namespace.CID)
         monkeypatch.setattr(m.host_process, "read_identity", lambda *_: identity)
@@ -70,7 +80,10 @@ def mapped(family, monkeypatch):
         if initial is not None:
             initial.close()
         init.stdin.close()
-        init.wait(timeout=3)
+        try:
+            init.wait(timeout=3)
+        finally:
+            init.stdout.close()
         assert init.returncode == 0
 
 
