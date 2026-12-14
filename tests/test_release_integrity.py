@@ -272,6 +272,21 @@ def test_ci_and_release_workflows_share_the_measured_coverage_floor() -> None:
     assert sdist_gallery_command in releasing
 
 
+def test_only_documentation_pull_requests_skip_real_chrome_audits() -> None:
+    ci = _read(".github/workflows/ci.yml")
+    release = _read(".github/workflows/release.yml")
+    condition = (
+        "if: github.event_name != 'pull_request' || "
+        "needs.classify.outputs.scope != 'documentation'"
+    )
+
+    for step in ("Real-Chrome dashboard acceptance", "Real-Chrome Mimic card acceptance"):
+        assert f"- name: {step}\n        {condition}\n" in ci
+
+    assert ci.count(condition) == 2
+    assert condition not in release
+
+
 def test_ci_uploads_only_retained_same_chrome_mismatch_evidence() -> None:
     ci = _read(".github/workflows/ci.yml")
     release = _read(".github/workflows/release.yml")

@@ -212,9 +212,11 @@ jobs:
           python scripts/generate_web_dashboard_screenshots.py --verify-gallery
 
       - name: Real-Chrome dashboard acceptance
+        if: github.event_name != 'pull_request' || needs.classify.outputs.scope != 'documentation'
         run: node scripts/audit_web_dashboard_browser.mjs --startup-timeout-ms 90000 --timeout-ms 30000
 
       - name: Real-Chrome Mimic card acceptance
+        if: github.event_name != 'pull_request' || needs.classify.outputs.scope != 'documentation'
         run: node scripts/audit_home_assistant_mimic.mjs --timeout-ms 30000
 
       - name: Same-Chrome screenshot repeatability
