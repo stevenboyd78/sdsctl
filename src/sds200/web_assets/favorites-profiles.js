@@ -19,6 +19,7 @@
   const DEPARTMENT_KINDS = new Set(["conventional_department", "trunk_department"]);
   const CHANNEL_DELAY_VALUES = new Set(["-10", "-5", "0", "1", "2", "3", "4", "5", "10", "30"]);
   const CHANNEL_MODULATION_VALUES = new Set(["AUTO", "AM", "NFM", "FM"]);
+  const CHANNEL_AUDIO_OPTIONS = Object.freeze({all: "All", "tone-search": "Analog Only / Tone Search"});
   const CHANNEL_VOLUME_OFFSET_VALUES = new Set(["-3", "-2", "-1", "0", "1", "2", "3"]);
   const CHANNEL_ALERT_TONE_VALUES = new Set(["Off", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
   const CHANNEL_ALERT_VOLUME_VALUES = new Set([
@@ -34,6 +35,7 @@
     "channel-delay": "channel_delay",
     "channel-priority": "channel_priority",
     "channel-modulation": "channel_modulation",
+    "channel-audio-option": "channel_audio_option",
     "channel-volume-offset": "channel_volume_offset",
     "channel-alert-tone": "channel_alert_tone",
     "channel-alert-volume": "channel_alert_volume",
@@ -41,6 +43,7 @@
     "channel-alert-pattern": "channel_alert_pattern",
     "channel-service-type": "channel_service_type",
     "channel-number-tag": "channel_number_tag",
+    "channel-tdma-slot": "channel_tdma_slot",
   });
   const DRAFT_OPERATIONS = Object.freeze({
     rename: {verb: "Rename", apply: "Apply rename", fields: ["Before", "After"]},
@@ -53,6 +56,7 @@
     "channel-delay": {verb: "Change delay", apply: "Apply change", fields: ["Before", "After"]},
     "channel-priority": {verb: "Change Priority", apply: "Apply change", fields: ["Before", "After"]},
     "channel-modulation": {verb: "Change modulation", apply: "Apply change", fields: ["Before", "After"]},
+    "channel-audio-option": {verb: "Change audio option", apply: "Apply change", fields: ["Before", "After"]},
     "channel-volume-offset": {verb: "Change volume offset", apply: "Apply change", fields: ["Before", "After"]},
     "channel-alert-tone": {verb: "Change alert tone", apply: "Apply change", fields: ["Before", "After"]},
     "channel-alert-volume": {verb: "Change alert volume", apply: "Apply change", fields: ["Before", "After"]},
@@ -60,6 +64,7 @@
     "channel-alert-pattern": {verb: "Change alert pattern", apply: "Apply change", fields: ["Before", "After"]},
     "channel-service-type": {verb: "Change service type", apply: "Apply change", fields: ["Before", "After"]},
     "channel-number-tag": {verb: "Change number tag", apply: "Apply change", fields: ["Before", "After"]},
+    "channel-tdma-slot": {verb: "Change TDMA slot", apply: "Apply change", fields: ["Before", "After"]},
     delete: {verb: "Remove", apply: "Remove from draft", fields: ["Removed channel"]},
   });
   const PROFILE_KEYS = Object.freeze([
@@ -103,9 +108,9 @@
   const DRAFT_NODE_KEYS = Object.freeze([
     "can_create_channel", "can_receive_channel_copy", "can_supply_channel_copy",
     "channel_alert_color", "channel_alert_pattern", "channel_alert_tone", "channel_alert_volume",
-    "channel_attenuation", "channel_avoid",
+    "channel_attenuation", "channel_audio_option", "channel_avoid",
     "channel_delay", "channel_modulation", "channel_number_tag", "channel_priority",
-    "channel_saved_settings", "channel_service_type",
+    "channel_saved_settings", "channel_service_type", "channel_tdma_slot",
     "channel_value", "channel_volume_offset",
   ]);
   const SAVED_CHANNEL_FIELDS = Object.freeze(["Service type ID", "Alert color", "Alert pattern"]);
@@ -166,12 +171,14 @@
     "entry-operation-field", "entry-name-field", "entry-apply", "review-state", "review-summary",
     "channel-value", "channel-value-field", "channel-value-label", "channel-value-help",
     "channel-avoid", "channel-avoid-field", "channel-attenuation", "channel-attenuation-field",
-    "channel-delay", "channel-delay-field", "channel-priority", "channel-priority-field",
+    "channel-delay", "channel-delay-field", "channel-delay-help", "channel-priority", "channel-priority-field",
+    "channel-audio-option", "channel-audio-option-field",
     "channel-modulation", "channel-modulation-field",
     "channel-volume-offset", "channel-volume-offset-field", "channel-alert-tone", "channel-alert-tone-field",
     "channel-alert-volume", "channel-alert-volume-field", "channel-alert-color", "channel-alert-color-field",
     "channel-alert-pattern", "channel-alert-pattern-field",
     "channel-service-type", "channel-service-type-field", "channel-number-tag", "channel-number-tag-field",
+    "channel-tdma-slot", "channel-tdma-slot-field",
     "copy-source", "copy-source-field",
     "new-channel-service-type", "new-channel-service-type-field",
     "review-help", "review-draft", "save-draft", "discard-draft",
@@ -316,10 +323,14 @@
 
   function validChannelSetting(kind, operation, value, choices = serviceTypes) {
     if (operation === "channel-delay") {
-      return kind === "conventional_channel" && CHANNEL_DELAY_VALUES.has(value);
+      return CHANNEL_DELAY_VALUES.has(value) && (kind === "conventional_channel"
+        || (kind === "trunk_channel" && !value.startsWith("-")));
     }
     if (operation === "channel-modulation") {
       return kind === "conventional_channel" && CHANNEL_MODULATION_VALUES.has(value);
+    }
+    if (operation === "channel-audio-option") {
+      return kind === "conventional_channel" && Object.hasOwn(CHANNEL_AUDIO_OPTIONS, value);
     }
     if (operation === "channel-volume-offset") {
       return kind === "conventional_channel" && CHANNEL_VOLUME_OFFSET_VALUES.has(value);
@@ -339,6 +350,9 @@
     if (operation === "channel-number-tag") {
       return CHANNEL_KINDS.has(kind) && typeof value === "string" && /^(?:Off|[0-9]{1,3})$/.test(value);
     }
+    if (operation === "channel-tdma-slot") {
+      return kind === "trunk_channel" && ["Any", "1", "2"].includes(value);
+    }
     if (operation === "channel-service-type") {
       return CHANNEL_KINDS.has(kind) && typeof value === "string" && Object.hasOwn(choices, value);
     }
@@ -348,6 +362,19 @@
   }
 
   function resetChannelSettings(node) {
+    const talkgroup = node?.kind === "trunk_channel";
+    const delay = edit["channel-delay"];
+    for (const option of delay.options) {
+      const unavailable = talkgroup && !validChannelSetting(node.kind, "channel-delay", option.value);
+      option.disabled = unavailable;
+      option.hidden = unavailable;
+    }
+    edit["channel-delay-help"].hidden = talkgroup;
+    if (talkgroup) {
+      delay.removeAttribute("aria-describedby");
+    } else {
+      delay.setAttribute("aria-describedby", "favorites-channel-delay-help");
+    }
     for (const [operation, field] of Object.entries(CHANNEL_SETTING_FIELDS)) {
       edit[operation].value = node?.[field] ?? "";
     }
@@ -1002,12 +1029,16 @@
             const duration = value === "1" ? "second" : "seconds";
             display = value.startsWith("-")
               ? `−${value.slice(1)} seconds (forced resume)` : `${value} ${duration}`;
+          } else if (change.operation === "channel-audio-option") {
+            display = CHANNEL_AUDIO_OPTIONS[value];
           } else if (change.operation === "channel-volume-offset" && Number(value) > 0) {
             display = `+${value}`;
           } else if (change.operation === "channel-alert-tone" && value !== "Off") {
             display = `Alert ${value}`;
           } else if (change.operation === "channel-service-type") {
             display = `${serviceTypes[value]} (ID ${value})`;
+          } else if (change.operation === "channel-tdma-slot" && value !== "Any") {
+            display = `Slot ${value}`;
           } else if (tuning && frequency) {
             display = `${value} MHz`;
           }

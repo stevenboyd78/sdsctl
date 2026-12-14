@@ -180,14 +180,20 @@ previews through its shared admission context.
    **Change Avoid** to set the saved channel to **On** or **Off**. Choose
    **Change attenuation** to switch the saved attenuator or **Change delay**
    to select the saved scan delay in seconds on a supported conventional
-   channel. Zero adds no wait after a transmission. Negative values force
+   channel or a standard P25 talkgroup. P25 talkgroups offer **0**, **1**,
+   **2**, **3**, **4**, **5**, **10**, and **30** seconds. For conventional
+   channels, zero adds no wait after a transmission. Negative values force
    scanning to resume after that many seconds, even during a transmission.
    See the channel settings in the
    [Easier to Read SDS100/200 Digital Scanner Manual](https://new.marksscanners.com/SDS/100_200.shtml).
    Choose **Change Priority** to set the saved channel priority to **On** or
    **Off** on a supported conventional or trunked channel. Choose
    **Change modulation** to select **AUTO**, **AM**, **NFM**, or **FM** for a
-   supported conventional channel. Choose **Change volume offset** to set a
+   supported conventional channel. Choose **Change audio option** to switch
+   between **All** and **Analog Only / Tone Search** on an unbound standard NFM
+   channel with one of those saved values. Review shows both choices.
+   The editor preserves all other saved audio options during import and export.
+   Choose **Change volume offset** to set a
    saved conventional channel's volume offset from **−3** to **+3**. Zero
    leaves the volume at its normal level. Choose **Change alert tone** to
    select **Off** or one of nine alerts for when a supported conventional
@@ -200,6 +206,8 @@ previews through its shared admission context.
    of the scanner's Favorites List, System, and Channel navigation shortcut.
    [Uniden SDS100/150/200 file specification](https://info.uniden.com/twiki/pub/UnidenMan4/SDS100FirmwareUpdate/SDS_Series_File_Specification_V2_00.pdf#page=16) ·
    [SDS100 number-tag controls](https://www.uniden.info/download/ompdf/SDS100om.pdf#page=30).
+   Choose **Change TDMA slot** to save **Any**, **Slot 1**, or **Slot 2** on a
+   supported standard P25 talkgroup. **Any** allows the scanner to use either slot.
    Other hierarchy entries offer **Rename**.
    Names must contain 1–64 printable
    ASCII characters. The editor offers tuning changes only for the documented
@@ -208,9 +216,10 @@ previews through its shared admission context.
    applies to the documented conventional and trunked channel shapes with
    an existing On or Off setting. Attenuation editing applies to standard
    conventional rows with blank ID fields and an existing On or Off setting.
-   Delay editing applies to those standard conventional row shapes when the
-   saved delay is one of the documented values. Priority editing applies to
-   standard rows with blank ID fields and an existing On or Off priority flag.
+   Delay editing requires a supported existing delay. For P25, the talkgroup
+   must also be a standard unbound record in a standard P25 department.
+   Priority editing applies to standard rows with blank ID fields and an
+   existing On or Off priority flag.
    Modulation editing applies to standard conventional rows with blank ID
    fields, a supported frequency and a documented saved modulation. Volume
    offset editing applies to that same row shape with a documented saved

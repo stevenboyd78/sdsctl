@@ -40,6 +40,7 @@ from .favorites_editing import (
     favorites_channel_service_type,
     favorites_channel_value,
     favorites_channel_volume_offset,
+    favorites_p25_tdma_slot,
 )
 from .favorites_editor import (
     FavoritesEditorError,
@@ -49,6 +50,8 @@ from .favorites_editor import (
     can_create_favorites_conventional_channel,
     can_create_favorites_p25_talkgroup,
     open_favorites_copied_tree_editor,
+    owned_favorites_channel_audio_option,
+    owned_favorites_p25_channel_record,
 )
 from .favorites_file import FavoritesFileParseError
 from .favorites_hierarchy import (
@@ -91,8 +94,10 @@ _TokenFactory = Callable[[], str]
 _Clock = Callable[[], float]
 FavoritesChannelSettingOperation = Literal[
     "channel-value", "channel-avoid", "channel-attenuation", "channel-delay", "channel-priority",
-    "channel-modulation", "channel-volume-offset", "channel-alert-tone", "channel-alert-volume",
+    "channel-modulation", "channel-audio-option", "channel-volume-offset",
+    "channel-alert-tone", "channel-alert-volume",
     "channel-alert-color", "channel-alert-pattern", "channel-service-type", "channel-number-tag",
+    "channel-tdma-slot",
 ]
 _ProfileOperation = Literal[
     "rename", "duplicate", "delete", "copy-channel", "create-channel",
@@ -221,6 +226,7 @@ class FavoritesWebNode:
     channel_delay: str | None = None
     channel_priority: str | None = None
     channel_modulation: str | None = None
+    channel_audio_option: str | None = None
     channel_volume_offset: str | None = None
     channel_alert_tone: str | None = None
     channel_alert_volume: str | None = None
@@ -229,6 +235,7 @@ class FavoritesWebNode:
     channel_alert_pattern: str | None = None
     channel_service_type: str | None = None
     channel_number_tag: str | None = None
+    channel_tdma_slot: str | None = None
     can_create_channel: bool = False
 
 
@@ -788,18 +795,39 @@ class FavoritesWebWorkspaces:
             profile_draft = not workspace.read_only and workspace.source_revision is not None
             editor = workspace.editor
             visible_nodes = editor.nodes(text)
-            systems = {
+            owners = {
                 node.path: node for node in (visible_nodes if text is None else editor.nodes())
-                if node.kind is FavoritesNavigationKind.TRUNK_SYSTEM
+                if node.kind in (
+                    FavoritesNavigationKind.CONVENTIONAL_SYSTEM,
+                    FavoritesNavigationKind.CONVENTIONAL_DEPARTMENT,
+                    FavoritesNavigationKind.TRUNK_SYSTEM,
+                    FavoritesNavigationKind.TRUNK_DEPARTMENT,
+                )
             } if profile_draft else {}
             nodes = []
             for node in visible_nodes:
+                parent_path = node.path.parent
+                parent = owners.get(parent_path) if parent_path is not None else None
+                system_path = parent.path.parent if parent is not None else None
+                p25_channel = (
+                    owned_favorites_p25_channel_record(node, parent, owners.get(system_path))
+                    if system_path is not None else None
+                )
                 channel = (
                     node.source.source.record
                     if profile_draft
                     and isinstance(
                         node.source, FavoritesConventionalChannel | FavoritesTrunkChannel,
                     )
+                    else None
+                )
+                department_path = node.path.parent
+                system_path = department_path.parent if department_path is not None else None
+                audio_option = (
+                    owned_favorites_channel_audio_option(
+                        node, owners.get(department_path), owners.get(system_path),
+                    )
+                    if profile_draft and department_path is not None and system_path is not None
                     else None
                 )
                 copy_settings = (
@@ -809,8 +837,8 @@ class FavoritesWebWorkspaces:
                     node_id=self._node_id_locked(workspace, node.path),
                     parent_node_id=(
                         None
-                        if node.path.parent is None
-                        else self._node_id_locked(workspace, node.path.parent)
+                        if parent_path is None
+                        else self._node_id_locked(workspace, parent_path)
                     ),
                     kind=node.kind,
                     name=node.name,
@@ -823,13 +851,17 @@ class FavoritesWebWorkspaces:
                     channel_attenuation=(
                         favorites_channel_attenuation(channel) if channel is not None else None
                     ),
-                    channel_delay=favorites_channel_delay(channel) if channel is not None else None,
+                    channel_delay=(
+                        favorites_channel_delay(channel, owned_p25=p25_channel is not None)
+                        if channel is not None else None
+                    ),
                     channel_priority=(
                         favorites_channel_priority(channel) if channel is not None else None
                     ),
                     channel_modulation=(
                         favorites_channel_modulation(channel) if channel is not None else None
                     ),
+                    channel_audio_option=audio_option,
                     channel_volume_offset=(
                         favorites_channel_volume_offset(channel) if channel is not None else None
                     ),
@@ -847,6 +879,9 @@ class FavoritesWebWorkspaces:
                     ),
                     channel_number_tag=(
                         favorites_channel_number_tag(channel) if channel is not None else None
+                    ),
+                    channel_tdma_slot=(
+                        favorites_p25_tdma_slot(p25_channel) if p25_channel is not None else None
                     ),
                     channel_service_type=(
                         favorites_channel_service_type(channel) if channel is not None else None
@@ -868,9 +903,7 @@ class FavoritesWebWorkspaces:
                     can_create_channel=(
                         profile_draft and (
                             can_create_favorites_conventional_channel(node)
-                            or (node.path.parent is not None and can_create_favorites_p25_talkgroup(
-                                node, systems.get(node.path.parent),
-                            ))
+                            or can_create_favorites_p25_talkgroup(node, parent)
                         )
                     ),
                 ))
@@ -994,6 +1027,7 @@ class FavoritesWebWorkspaces:
                 "channel-delay": workspace.editor.set_channel_delay,
                 "channel-priority": workspace.editor.set_channel_priority,
                 "channel-modulation": workspace.editor.set_channel_modulation,
+                "channel-audio-option": workspace.editor.set_channel_audio_option,
                 "channel-volume-offset": workspace.editor.set_channel_volume_offset,
                 "channel-alert-tone": workspace.editor.set_channel_alert_tone,
                 "channel-alert-volume": workspace.editor.set_channel_alert_volume,
@@ -1001,6 +1035,7 @@ class FavoritesWebWorkspaces:
                 "channel-alert-pattern": workspace.editor.set_channel_alert_pattern,
                 "channel-service-type": workspace.editor.set_channel_service_type,
                 "channel-number-tag": workspace.editor.set_channel_number_tag,
+                "channel-tdma-slot": workspace.editor.set_channel_tdma_slot,
             }
             before, after = setters[operation](path, value)
             return self._after_mutation_locked(

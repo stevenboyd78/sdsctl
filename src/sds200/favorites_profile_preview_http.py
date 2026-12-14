@@ -964,6 +964,12 @@ class FavoritesProfilePreviewHTTP:
         async def set_draft_channel_modulation(workspace_id: str, request: Request) -> JSONResponse:
             return await set_draft_channel_setting(workspace_id, request, "channel-modulation")
 
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-audio-option", include_in_schema=False)
+        async def set_draft_channel_audio_option(
+            workspace_id: str, request: Request,
+        ) -> JSONResponse:
+            return await set_draft_channel_setting(workspace_id, request, "channel-audio-option")
+
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-volume-offset", include_in_schema=False)
         async def set_draft_channel_volume_offset(
             workspace_id: str, request: Request,
@@ -997,6 +1003,10 @@ class FavoritesProfilePreviewHTTP:
             workspace_id: str, request: Request,
         ) -> JSONResponse:
             return await set_draft_channel_setting(workspace_id, request, "channel-number-tag")
+
+        @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-tdma-slot", include_in_schema=False)
+        async def set_draft_channel_tdma_slot(workspace_id: str, request: Request) -> JSONResponse:
+            return await set_draft_channel_setting(workspace_id, request, "channel-tdma-slot")
 
         @app.post(f"{_DRAFT_PATH}/{{workspace_id}}/channel-service-type", include_in_schema=False)
         async def set_draft_channel_service_type(

@@ -109,6 +109,8 @@ _CHANNEL_AVOID_FIELD_INDEX = 3
 _CHANNEL_VALUE_FIELD_INDEX = 4
 # The v1.08 C-Freq table puts saved modulation immediately after frequency.
 _CHANNEL_MODULATION_FIELD_INDEX = 5
+_CONVENTIONAL_AUDIO_OPTION_FIELD_INDEX = 6
+_CONVENTIONAL_AUDIO_OPTION_TOKENS = {"all": "", "tone-search": "TONE=Srch"}
 _CONVENTIONAL_CHANNEL_MODULATION_VALUES = frozenset({"AUTO", "AM", "NFM", "FM"})
 # HPD FuncTagId uses the file specification's Service Type Table, not remote command IDs.
 _CHANNEL_SERVICE_TYPE_FIELD_INDICES = {"C-Freq": 7, "TGID": 6}
@@ -156,6 +158,7 @@ FAVORITES_CHANNEL_SERVICE_TYPES = MappingProxyType({
 # The v1.08 C-Freq table places Attenuator between FuncTagId and Delay.
 _CHANNEL_ATTENUATION_FIELD_INDEX = 8
 _CHANNEL_DELAY_FIELD_INDEX = 9
+_TGID_DELAY_FIELD_INDEX = 7
 _CHANNEL_VOLUME_OFFSET_FIELD_INDEX = 10
 _CHANNEL_ALERT_TONE_FIELD_INDEX = 11
 _CHANNEL_ALERT_VOLUME_FIELD_INDEX = 12
@@ -168,13 +171,13 @@ _CONVENTIONAL_CHANNEL_ALERT_COLORS = frozenset(
 )
 _CONVENTIONAL_CHANNEL_ALERT_PATTERNS = frozenset({"On", "Slow Blink", "Fast Blink"})
 _CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES = frozenset({"-3", "-2", "-1", "0", "1", "2", "3"})
-_CONVENTIONAL_CHANNEL_DELAY_VALUES = frozenset(
-    {"-10", "-5", "0", "1", "2", "3", "4", "5", "10", "30"},
-)
+_P25_TALKGROUP_DELAY_VALUES = frozenset({"0", "1", "2", "3", "4", "5", "10", "30"})
+_CONVENTIONAL_CHANNEL_DELAY_VALUES = _P25_TALKGROUP_DELAY_VALUES | {"-10", "-5"}
 _CHANNEL_FIELD_COUNTS = {"C-Freq": 18, "TGID": 17}
 # Priority follows Number tag in both rows and precedes TDMA Slot in TGID.
 _CHANNEL_PRIORITY_FIELD_INDICES = {"C-Freq": 16, "TGID": 14}
 _CHANNEL_NUMBER_TAG = re.compile(r"Off|[0-9]{1,3}")
+_TGID_TDMA_SLOT_FIELD_INDEX = 15
 _TGID_TDMA_SLOTS = frozenset({"1", "2", "Any"})
 _CHANNEL_TOGGLE_VALUES = frozenset({"Off", "On"})
 _DECIMAL_CHANNEL_VALUE = re.compile(r"0|[1-9][0-9]{0,9}")
@@ -694,28 +697,48 @@ def replace_favorites_channel_attenuation(
     return intended, before, value
 
 
-def favorites_channel_delay(record: FavoritesSourceRecord) -> str | None:
-    """Return the canonical saved delay in seconds for a supported C-Freq row."""
+def _channel_delay_field(
+    record: FavoritesSourceRecord, *, owned_p25: bool,
+) -> tuple[int, frozenset[str]] | None:
+    if _is_standard_conventional_channel(record):
+        return _CHANNEL_DELAY_FIELD_INDEX, _CONVENTIONAL_CHANNEL_DELAY_VALUES
+    if owned_p25 and favorites_p25_tdma_slot(record) is not None:
+        return _TGID_DELAY_FIELD_INDEX, _P25_TALKGROUP_DELAY_VALUES
+    return None
 
-    if not _is_standard_conventional_channel(record):
+
+def favorites_channel_delay(
+    record: FavoritesSourceRecord, *, owned_p25: bool = False,
+) -> str | None:
+    """Return the saved delay for a standard conventional or owned P25 record."""
+
+    setting = _channel_delay_field(record, owned_p25=owned_p25)
+    if setting is None:
         return None
-    value = record.fields[_CHANNEL_DELAY_FIELD_INDEX]
-    return value if value in _CONVENTIONAL_CHANNEL_DELAY_VALUES else None
+    field, choices = setting
+    value = record.fields[field]
+    return value if value in choices else None
 
 
 def replace_favorites_channel_delay(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    owned_p25: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Apply one saved delay without rewriting any other source bytes."""
 
-    before = favorites_channel_delay(target.record)
-    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+    setting = _channel_delay_field(target.record, owned_p25=owned_p25)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or setting is None:
         raise FavoritesRecordEditError("This channel does not have a supported delay setting.")
-    if type(value) is not str or value not in _CONVENTIONAL_CHANNEL_DELAY_VALUES or value == before:
+    field, choices = setting
+    before = target.record.fields[field]
+    if before not in choices:
+        raise FavoritesRecordEditError("This channel does not have a supported delay setting.")
+    if type(value) is not str or value not in choices or value == before:
         raise FavoritesRecordEditError("Choose a different supported delay in seconds.")
-    intended = _replace_favorites_record_field(snapshot, target, _CHANNEL_DELAY_FIELD_INDEX, value)
+    intended = _replace_favorites_record_field(snapshot, target, field, value)
     return intended, before, value
 
 
@@ -821,6 +844,35 @@ def replace_favorites_channel_modulation(
         raise FavoritesRecordEditError("Choose a different supported modulation setting.")
     intended = _replace_favorites_record_field(
         snapshot, target, _CHANNEL_MODULATION_FIELD_INDEX, value,
+    )
+    return intended, before, value
+
+
+def favorites_channel_audio_option(record: FavoritesSourceRecord) -> str | None:
+    """Return one of the supported saved NFM Audio Option choices."""
+    if favorites_channel_modulation(record) != "NFM":
+        return None
+    token = record.fields[_CONVENTIONAL_AUDIO_OPTION_FIELD_INDEX]
+    return next(
+        (choice for choice, saved in _CONVENTIONAL_AUDIO_OPTION_TOKENS.items() if saved == token),
+        None,
+    )
+
+
+def replace_favorites_channel_audio_option(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace one exact Audio Option token and preserve the remaining HPD bytes."""
+    before = favorites_channel_audio_option(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This channel has no supported Audio Option setting.")
+    if type(value) is not str or value not in _CONVENTIONAL_AUDIO_OPTION_TOKENS or value == before:
+        raise FavoritesRecordEditError("Choose a different supported Audio Option.")
+    intended = _replace_favorites_record_field(
+        snapshot, target, _CONVENTIONAL_AUDIO_OPTION_FIELD_INDEX,
+        _CONVENTIONAL_AUDIO_OPTION_TOKENS[value],
     )
     return intended, before, value
 
@@ -1056,6 +1108,37 @@ def favorites_channel_priority(record: FavoritesSourceRecord) -> str | None:
         return None
     value = record.fields[_CHANNEL_PRIORITY_FIELD_INDICES[record.command]]
     return value if value in _CHANNEL_TOGGLE_VALUES else None
+
+
+def favorites_p25_tdma_slot(record: FavoritesSourceRecord) -> str | None:
+    """Return an editable slot on an ordinary unbound digital TGID row."""
+
+    fields = record.fields
+    if (
+        record.command != "TGID" or record.field_count != _CHANNEL_FIELD_COUNTS["TGID"]
+        or not record.line_ending or fields[:2] != ("", "")
+        or _P25_TALKGROUP_ID.fullmatch(fields[4]) is None or int(fields[4]) >= 65535
+        or fields[5] != "DIGITAL"
+    ):
+        return None
+    value = fields[_TGID_TDMA_SLOT_FIELD_INDEX]
+    return value if value in _TGID_TDMA_SLOTS else None
+
+
+def replace_favorites_p25_tdma_slot(
+    snapshot: FavoritesStorageSnapshot,
+    target: FavoritesRecordTarget,
+    value: str,
+) -> tuple[FavoritesStorageSnapshot, str, str]:
+    """Replace the saved slot while retaining every other HPD field."""
+
+    before = favorites_p25_tdma_slot(target.record)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+        raise FavoritesRecordEditError("This talkgroup does not have a supported TDMA slot.")
+    if type(value) is not str or value not in _TGID_TDMA_SLOTS or value == before:
+        raise FavoritesRecordEditError("Choose a different TDMA slot: Any, 1, or 2.")
+    intended = _replace_favorites_record_field(snapshot, target, _TGID_TDMA_SLOT_FIELD_INDEX, value)
+    return intended, before, value
 
 
 def replace_favorites_channel_priority(
