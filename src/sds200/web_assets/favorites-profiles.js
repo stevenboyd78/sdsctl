@@ -1513,7 +1513,7 @@
     }
   }
 
-  function showDraft(payload) {
+  function showDraft(payload, {keepSearch = false} = {}) {
     const next = decodePreview(payload.draft, activeProfile, false);
     const choices = payload.channel_service_types;
     if (!Array.isArray(payload.nodes) || payload.nodes.length > MAX_NODES
@@ -1539,7 +1539,7 @@
     text(selectionMessage, draft.dirty
       ? "Make another change or review your changes before saving."
       : "Choose Edit or Rename next to an entry in the hierarchy.");
-    if (hierarchySearch.value) hierarchySearch.value = "";
+    if (!keepSearch) hierarchySearch.value = "";
     renderHierarchy(nodes);
   }
 
@@ -1593,10 +1593,13 @@
     const listen = (id, action, focusAfter) =>
       edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
     listen("open-draft", async () => {
-      showDraft(await requestDraft("", {
+      const payload = await requestDraft("", {
         profile_id: activeProfile.profile_id, profile_revision: activeProfile.revision,
-      }));
-      hierarchy.querySelector(".edit-entry")?.focus();
+      });
+      const keepSearch = Boolean(hierarchySearch.value.trim());
+      showDraft(payload, {keepSearch});
+      const focusTarget = keepSearch ? hierarchySearch : hierarchy.querySelector(".edit-entry");
+      focusTarget?.focus();
     });
     listen("undo-draft", async () => {
       showDraft(await requestDraft("/undo", {revision: draft.revision}));
@@ -1655,7 +1658,8 @@
       const row = hierarchyPreview?.rows.find(({node}) => node === entryNode);
       entryNode = null;
       syncDraftControls();
-      row?.item.querySelector(".edit-entry")?.focus();
+      const button = row?.item.hidden ? null : row?.item.querySelector(".edit-entry");
+      (button ?? hierarchySearch).focus();
     });
     edit["entry-operation"].addEventListener("change", () => {
       const operation = edit["entry-operation"].value;
