@@ -54,7 +54,8 @@ The ordinary CI workflow classifies each pull request before selecting tests.
 - **Documentation only.** Changes confined to `docs/`, `wiki/`, or
   Markdown/reStructuredText files run the Documentation and package job. The
   Python and browser namespace jobs report a short scope check to preserve the
-  required check names.
+  required check names. The two Real-Chrome acceptance audits are skipped for
+  these pull requests.
 - **Favorites only.** Changes confined to the recognized Favorites source,
   assets, tests, fixtures, and documentation may include an entry in the
   root `CHANGELOG.md`. The Python 3.11–3.15 matrix runs Ruff, MyPy, Favorites
@@ -65,10 +66,11 @@ The ordinary CI workflow classifies each pull request before selecting tests.
   and browser namespace matrices. Shared runtime, CI, packaging, dependency,
   and configuration changes require this scope.
 
-The Documentation and package job covers links, Real-Chrome acceptance,
-screenshot verification, and distribution builds for every scope. The classifier
-checks both sides of a rename. An unresolved comparison selects full CI, and
-a classifier job failure blocks CI.
+The Documentation and package job checks links, fonts, the screenshot gallery,
+screenshot repeatability and built distributions for every scope. Favorites-only
+and full validation run both Real-Chrome acceptance audits. The classifier checks
+both sides of a rename. An unresolved comparison selects full CI, and a
+classifier job failure blocks CI.
 
 The selective policy applies only to the ordinary CI workflow. Release and image
 validation/publication workflows retain their existing independent gates. Test
