@@ -2099,8 +2099,30 @@ def test_draft_reviews_and_exports_exact_channel_volume_offset(
     assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 
+@pytest.mark.parametrize(
+    ("name", "kind", "system", "department", "before_field", "after_field"),
+    [
+        (
+            "Synthetic Channel", "conventional_channel",
+            "Synthetic Conventional", "Synthetic Department",
+            b"\tNFM\t\t2\tOff\t2\t0\tOff\tAuto\t", b"\tNFM\t\t2\tOff\t2\t0\t8\tAuto\t",
+        ),
+        (
+            "Synthetic Dispatch", "trunk_channel",
+            "Synthetic P25", "Synthetic Talkgroups",
+            b"\t1000\tDIGITAL\t2\t2\t0\tOff\tAuto\t", b"\t1000\tDIGITAL\t2\t2\t0\t8\tAuto\t",
+        ),
+    ],
+    ids=["conventional", "p25"],
+)
 def test_draft_reviews_and_exports_exact_channel_alert_tone(
     profile_store: FavoritesProfileStore,
+    name: str,
+    kind: str,
+    system: str,
+    department: str,
+    before_field: bytes,
+    after_field: bytes,
 ) -> None:
     original = profile_store.get_profile(PROFILE_ID)
     app = create_web_dashboard_app(
@@ -2109,8 +2131,6 @@ def test_draft_reviews_and_exports_exact_channel_alert_tone(
         favorites_profile_store=profile_store,
         favorites_profile_editing=True,
     )
-    name = "Synthetic Channel"
-
     def edit(client: TestClient, state: dict, value: object, *, entry: str = name):
         node = next(node for node in state["nodes"] if node["name"] == entry)
         return _draft_post(
@@ -2128,9 +2148,9 @@ def test_draft_reviews_and_exports_exact_channel_alert_tone(
             (node["name"], node["channel_alert_tone"])
             for node in initial["nodes"] if "channel_alert_tone" in node
         ]
-        assert eligible == [(name, "Off")]
+        assert eligible == [("Synthetic Channel", "Off"), ("Synthetic Dispatch", "Off")]
         assert edit(display, initial, "8").status_code == 403
-        assert edit(client, initial, "8", entry="Synthetic Dispatch").status_code == 422
+        assert edit(client, initial, "8", entry="Synthetic Talkgroup").status_code == 422
         for invalid in ("Off", "off", "0", "01", "10", "Alert 8", "8 ", 8, True):
             assert edit(client, initial, invalid).status_code == 422
 
@@ -2140,13 +2160,18 @@ def test_draft_reviews_and_exports_exact_channel_alert_tone(
         undone = _draft_post(client, temporary["draft"], "undo").json()
         channel = next(node for node in undone["nodes"] if node["name"] == name)
         assert channel["channel_alert_tone"] == "8"
-        assert channel["channel_volume_offset"] == "0"
+        if kind == "conventional_channel":
+            assert channel["channel_volume_offset"] == "0"
+            assert channel["channel_alert_volume"] == "Auto"
+        else:
+            assert channel["channel_tdma_slot"] == "Any"
+            assert "channel_alert_volume" not in channel
 
         review = _draft_post(client, undone["draft"], "review").json()["review"]
         assert review["edits"] == [{
             "operation": "channel-alert-tone",
-            "kind": "conventional_channel",
-            "parents": ["Synthetic Favorites", "Synthetic Conventional", "Synthetic Department"],
+            "kind": kind,
+            "parents": ["Synthetic Favorites", system, department],
             "entry": name,
             "before": "Off",
             "after": "8",
@@ -2161,9 +2186,7 @@ def test_draft_reviews_and_exports_exact_channel_alert_tone(
             json={"profile_id": PROFILE_ID, "profile_revision": 2},
         )
         assert response.status_code == 200
-        expected_hpd = original.snapshot.documents[0].content.replace(
-            b"\tNFM\t\t2\tOff\t2\t0\tOff\tAuto\t", b"\tNFM\t\t2\tOff\t2\t0\t8\tAuto\t", 1,
-        )
+        expected_hpd = original.snapshot.documents[0].content.replace(before_field, after_field, 1)
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             assert archive.read("favorites_lists/f_list.cfg") == original.snapshot.catalog_bytes
             assert archive.read("favorites_lists/f_000001.hpd") == expected_hpd

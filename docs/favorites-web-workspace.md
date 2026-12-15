@@ -200,6 +200,8 @@ previews through its shared admission context.
    channel becomes active. Choose **Change alert volume** to save **Auto**
    or a level from **1** to **15**, including while the tone is **Off**.
    Changing the tone preserves the saved volume.
+   **Change alert tone** also applies to standard unbound P25 talkgroups
+   when their saved tone and alert volume both use documented values.
    Choose **Change number tag** to assign a saved channel shortcut from
    **0** through **999** or clear it with **Off**. This applies to supported
    conventional channels and talkgroups. A number tag is the channel part

@@ -351,7 +351,7 @@
       return kind === "conventional_channel" && CHANNEL_VOLUME_OFFSET_VALUES.has(value);
     }
     if (operation === "channel-alert-tone") {
-      return kind === "conventional_channel" && CHANNEL_ALERT_TONE_VALUES.has(value);
+      return CHANNEL_KINDS.has(kind) && CHANNEL_ALERT_TONE_VALUES.has(value);
     }
     if (operation === "channel-alert-volume") {
       return kind === "conventional_channel" && CHANNEL_ALERT_VOLUME_VALUES.has(value);

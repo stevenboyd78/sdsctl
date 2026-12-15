@@ -164,8 +164,10 @@ _CHANNEL_ALERT_TONE_FIELD_INDEX = 11
 _CHANNEL_ALERT_VOLUME_FIELD_INDEX = 12
 _CHANNEL_ALERT_COLOR_FIELD_INDEX = 13
 _CHANNEL_ALERT_PATTERN_FIELD_INDEX = 14
-_CONVENTIONAL_CHANNEL_ALERT_TONE = re.compile(r"Off|[1-9]")
-_CONVENTIONAL_CHANNEL_ALERT_VOLUME = re.compile(r"Auto|[1-9]|1[0-5]")
+_TGID_ALERT_TONE_FIELD_INDEX = 9
+_TGID_ALERT_VOLUME_FIELD_INDEX = 10
+_CHANNEL_ALERT_TONE = re.compile(r"Off|[1-9]")
+_CHANNEL_ALERT_VOLUME = re.compile(r"Auto|[1-9]|1[0-5]")
 _CONVENTIONAL_CHANNEL_ALERT_COLORS = frozenset(
     {"Off", "Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"},
 )
@@ -908,38 +910,51 @@ def replace_favorites_channel_volume_offset(
     return intended, before, value
 
 
-def favorites_channel_alert_tone(record: FavoritesSourceRecord) -> str | None:
-    """Return the activation alert tone of a standard, unbound C-Freq row."""
+def _saved_channel_alert_tone(
+    record: FavoritesSourceRecord, *, owned_p25: bool,
+) -> tuple[int, str] | None:
+    if _is_standard_conventional_channel(record) and favorites_channel_value(record) is not None:
+        tone_field = _CHANNEL_ALERT_TONE_FIELD_INDEX
+        volume_field = _CHANNEL_ALERT_VOLUME_FIELD_INDEX
+    elif owned_p25 and favorites_p25_tdma_slot(record) is not None:
+        tone_field = _TGID_ALERT_TONE_FIELD_INDEX
+        volume_field = _TGID_ALERT_VOLUME_FIELD_INDEX
+    else:
+        return None
+    tone = record.fields[tone_field]
+    if (
+        _CHANNEL_ALERT_TONE.fullmatch(tone) is None
+        or _CHANNEL_ALERT_VOLUME.fullmatch(record.fields[volume_field]) is None
+    ):
+        return None
+    return tone_field, tone
 
-    if not _is_standard_conventional_channel(record) or favorites_channel_value(record) is None:
-        return None
-    fields = record.fields
-    alert_volume = fields[_CHANNEL_ALERT_VOLUME_FIELD_INDEX]
-    if _CONVENTIONAL_CHANNEL_ALERT_VOLUME.fullmatch(alert_volume) is None:
-        return None
-    value = fields[_CHANNEL_ALERT_TONE_FIELD_INDEX]
-    return value if _CONVENTIONAL_CHANNEL_ALERT_TONE.fullmatch(value) is not None else None
+
+def favorites_channel_alert_tone(
+    record: FavoritesSourceRecord, *, owned_p25: bool = False,
+) -> str | None:
+    """Return the saved activation alert tone for a standard conventional or owned P25 record."""
+
+    saved = _saved_channel_alert_tone(record, owned_p25=owned_p25)
+    return None if saved is None else saved[1]
 
 
 def replace_favorites_channel_alert_tone(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    owned_p25: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Replace the saved activation alert tone while retaining other record bytes."""
 
-    before = favorites_channel_alert_tone(target.record)
-    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+    saved = _saved_channel_alert_tone(target.record, owned_p25=owned_p25)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or saved is None:
         raise FavoritesRecordEditError("This channel does not have a supported alert tone.")
-    if (
-        type(value) is not str
-        or _CONVENTIONAL_CHANNEL_ALERT_TONE.fullmatch(value) is None
-        or value == before
-    ):
+    field, before = saved
+    if type(value) is not str or _CHANNEL_ALERT_TONE.fullmatch(value) is None or value == before:
         raise FavoritesRecordEditError("Choose a different supported alert tone.")
-    intended = _replace_favorites_record_field(
-        snapshot, target, _CHANNEL_ALERT_TONE_FIELD_INDEX, value,
-    )
+    intended = _replace_favorites_record_field(snapshot, target, field, value)
     return intended, before, value
 
 
@@ -963,7 +978,7 @@ def replace_favorites_channel_alert_volume(
         raise FavoritesRecordEditError("This channel does not have a supported alert volume.")
     if (
         type(value) is not str
-        or _CONVENTIONAL_CHANNEL_ALERT_VOLUME.fullmatch(value) is None
+        or _CHANNEL_ALERT_VOLUME.fullmatch(value) is None
         or value == before
     ):
         raise FavoritesRecordEditError("Choose a different supported alert volume.")
