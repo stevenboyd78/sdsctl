@@ -193,8 +193,8 @@ previews through its shared admission context.
    between **All** and **Analog Only / Tone Search** on an unbound standard NFM
    channel with one of those saved values. Review shows both choices.
    The editor preserves all other saved audio options during import and export.
-   Choose **Change volume offset** to set a
-   saved conventional channel's volume offset from **−3** to **+3**. Zero
+   Choose **Change volume offset** to set a saved conventional channel or
+   standard P25 talkgroup's volume offset from **−3** to **+3**. Zero
    leaves the volume at its normal level. Choose **Change alert tone** to
    select **Off** or one of nine alerts for when a supported conventional
    channel becomes active. Choose **Change alert volume** to save **Auto**
@@ -226,8 +226,10 @@ previews through its shared admission context.
    existing On or Off priority flag.
    Modulation editing applies to standard conventional rows with blank ID
    fields, a supported frequency and a documented saved modulation. Volume
-   offset editing applies to that same row shape with a documented saved
-   offset. Alert tone and alert volume edits apply to that row shape when
+   offset editing applies to standard conventional rows with a supported
+   frequency and standard unbound talkgroups in a P25 Standard department.
+   Both require a documented saved offset. Alert tone and alert volume edits
+   apply to the standard conventional row shape when
    both saved alert settings use documented values. For a conventional row
    with a documented alert light setting and pattern, choose **Change alert
    color** to select a color or turn the light **Off**. This keeps the saved

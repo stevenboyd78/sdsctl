@@ -850,6 +850,45 @@ def test_volume_offset_ignores_unproven_conventional_rows(old: bytes, new: bytes
     assert snapshot.documents[0].content == existing
 
 
+@pytest.mark.parametrize("value", ["-3", "3"])
+def test_p25_volume_offset_requires_owner_and_preserves_exact_bytes(value: str) -> None:
+    original = _snapshot()
+    target = select_favorites_record_target(original, 14, document_index=0)
+    assert favorites_channel_volume_offset(target.record) is None
+    assert favorites_channel_volume_offset(target.record, owned_p25=True) == "0"
+    with pytest.raises(FavoritesRecordEditError, match="supported volume offset"):
+        replace_favorites_channel_volume_offset(original, target, value)
+
+    changed, before, after = replace_favorites_channel_volume_offset(
+        original, target, value, owned_p25=True,
+    )
+    assert (before, after) == ("0", value)
+    assert changed.catalog_bytes == original.catalog_bytes
+    assert changed.documents[0].content == _HPD.replace(
+        b"\t1000\tDIGITAL\t2\t2\t0\tOff\t",
+        f"\t1000\tDIGITAL\t2\t2\t{value}\tOff\t".encode("ascii"), 1,
+    )
+    edited = select_favorites_record_target(changed, 14, document_index=0)
+    restored, _, _ = replace_favorites_channel_volume_offset(
+        changed, edited, "0", owned_p25=True,
+    )
+    assert restored == original
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_volume_offset(changed, target, "-2", owned_p25=True)
+
+
+def test_p25_unknown_volume_offset_is_preserved() -> None:
+    hpd = _HPD.replace(
+        b"\t1000\tDIGITAL\t2\t2\t0\tOff\t", b"\t1000\tDIGITAL\t2\t2\t+2\tOff\t", 1,
+    )
+    snapshot = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(snapshot, 14, document_index=0)
+    assert favorites_channel_volume_offset(target.record, owned_p25=True) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported volume offset"):
+        replace_favorites_channel_volume_offset(snapshot, target, "2", owned_p25=True)
+    assert snapshot.documents[0].content == hpd
+
+
 _ALERT_TONE_FIELD = b"\tNFM\t\t2\tOff\t2\t0\tOff\tAuto\t"
 
 

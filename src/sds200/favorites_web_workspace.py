@@ -863,7 +863,8 @@ class FavoritesWebWorkspaces:
                     ),
                     channel_audio_option=audio_option,
                     channel_volume_offset=(
-                        favorites_channel_volume_offset(channel) if channel is not None else None
+                        favorites_channel_volume_offset(channel, owned_p25=p25_channel is not None)
+                        if channel is not None else None
                     ),
                     channel_alert_tone=(
                         favorites_channel_alert_tone(channel, owned_p25=p25_channel is not None)

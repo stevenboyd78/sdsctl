@@ -160,6 +160,7 @@ _CHANNEL_ATTENUATION_FIELD_INDEX = 8
 _CHANNEL_DELAY_FIELD_INDEX = 9
 _TGID_DELAY_FIELD_INDEX = 7
 _CHANNEL_VOLUME_OFFSET_FIELD_INDEX = 10
+_TGID_VOLUME_OFFSET_FIELD_INDEX = 8
 _CHANNEL_ALERT_TONE_FIELD_INDEX = 11
 _CHANNEL_ALERT_VOLUME_FIELD_INDEX = 12
 _CHANNEL_ALERT_COLOR_FIELD_INDEX = 13
@@ -172,7 +173,7 @@ _CONVENTIONAL_CHANNEL_ALERT_COLORS = frozenset(
     {"Off", "Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"},
 )
 _CONVENTIONAL_CHANNEL_ALERT_PATTERNS = frozenset({"On", "Slow Blink", "Fast Blink"})
-_CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES = frozenset({"-3", "-2", "-1", "0", "1", "2", "3"})
+_CHANNEL_VOLUME_OFFSET_VALUES = frozenset({"-3", "-2", "-1", "0", "1", "2", "3"})
 _P25_TALKGROUP_DELAY_VALUES = frozenset({"0", "1", "2", "3", "4", "5", "10", "30"})
 _CONVENTIONAL_CHANNEL_DELAY_VALUES = _P25_TALKGROUP_DELAY_VALUES | {"-10", "-5"}
 _CHANNEL_FIELD_COUNTS = {"C-Freq": 18, "TGID": 17}
@@ -879,34 +880,44 @@ def replace_favorites_channel_audio_option(
     return intended, before, value
 
 
-def favorites_channel_volume_offset(record: FavoritesSourceRecord) -> str | None:
-    """Return the saved volume offset for a standard, unbound C-Freq row."""
+def _channel_volume_offset_field(record: FavoritesSourceRecord, *, owned_p25: bool) -> int | None:
+    if _is_standard_conventional_channel(record) and favorites_channel_value(record) is not None:
+        return _CHANNEL_VOLUME_OFFSET_FIELD_INDEX
+    if owned_p25 and favorites_p25_tdma_slot(record) is not None:
+        return _TGID_VOLUME_OFFSET_FIELD_INDEX
+    return None
 
-    if not _is_standard_conventional_channel(record) or favorites_channel_value(record) is None:
+
+def favorites_channel_volume_offset(
+    record: FavoritesSourceRecord, *, owned_p25: bool = False,
+) -> str | None:
+    """Return the saved volume offset for a standard conventional or owned P25 record."""
+
+    field = _channel_volume_offset_field(record, owned_p25=owned_p25)
+    if field is None:
         return None
-    value = record.fields[_CHANNEL_VOLUME_OFFSET_FIELD_INDEX]
-    return value if value in _CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES else None
+    value = record.fields[field]
+    return value if value in _CHANNEL_VOLUME_OFFSET_VALUES else None
 
 
 def replace_favorites_channel_volume_offset(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    owned_p25: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Replace only the saved volume offset of the exact channel record."""
 
-    before = favorites_channel_volume_offset(target.record)
-    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+    field = _channel_volume_offset_field(target.record, owned_p25=owned_p25)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or field is None:
         raise FavoritesRecordEditError("This channel does not have a supported volume offset.")
-    if (
-        type(value) is not str
-        or value not in _CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES
-        or value == before
-    ):
+    before = target.record.fields[field]
+    if before not in _CHANNEL_VOLUME_OFFSET_VALUES:
+        raise FavoritesRecordEditError("This channel does not have a supported volume offset.")
+    if type(value) is not str or value not in _CHANNEL_VOLUME_OFFSET_VALUES or value == before:
         raise FavoritesRecordEditError("Choose a different supported volume offset.")
-    intended = _replace_favorites_record_field(
-        snapshot, target, _CHANNEL_VOLUME_OFFSET_FIELD_INDEX, value,
-    )
+    intended = _replace_favorites_record_field(snapshot, target, field, value)
     return intended, before, value
 
 

@@ -2027,8 +2027,30 @@ def test_audio_option_requires_standard_unbound_nfm_owner(
             assert store.get_profile(PROFILE_ID).snapshot == snapshot
 
 
+@pytest.mark.parametrize(
+    ("name", "kind", "system", "department", "before_field", "after_field"),
+    [
+        (
+            "Synthetic Channel", "conventional_channel",
+            "Synthetic Conventional", "Synthetic Department",
+            b"\tNFM\t\t2\tOff\t2\t0\tOff\t", b"\tNFM\t\t2\tOff\t2\t2\tOff\t",
+        ),
+        (
+            "Synthetic Dispatch", "trunk_channel",
+            "Synthetic P25", "Synthetic Talkgroups",
+            b"\t1000\tDIGITAL\t2\t2\t0\tOff\t", b"\t1000\tDIGITAL\t2\t2\t2\tOff\t",
+        ),
+    ],
+    ids=["conventional", "p25"],
+)
 def test_draft_reviews_and_exports_exact_channel_volume_offset(
     profile_store: FavoritesProfileStore,
+    name: str,
+    kind: str,
+    system: str,
+    department: str,
+    before_field: bytes,
+    after_field: bytes,
 ) -> None:
     original = profile_store.get_profile(PROFILE_ID)
     app = create_web_dashboard_app(
@@ -2037,8 +2059,6 @@ def test_draft_reviews_and_exports_exact_channel_volume_offset(
         favorites_profile_store=profile_store,
         favorites_profile_editing=True,
     )
-    name = "Synthetic Channel"
-
     def edit(client: TestClient, state: dict, value: object, *, entry: str = name):
         node = next(node for node in state["nodes"] if node["name"] == entry)
         return _draft_post(
@@ -2056,9 +2076,9 @@ def test_draft_reviews_and_exports_exact_channel_volume_offset(
             (node["name"], node["channel_volume_offset"])
             for node in initial["nodes"] if "channel_volume_offset" in node
         ]
-        assert eligible == [(name, "0")]
+        assert eligible == [("Synthetic Channel", "0"), ("Synthetic Dispatch", "0")]
         assert edit(display, initial, "2").status_code == 403
-        assert edit(client, initial, "-2", entry="Synthetic Dispatch").status_code == 422
+        assert edit(client, initial, "-2", entry="Synthetic Talkgroup").status_code == 422
         for invalid in ("0", "+2", "-0", "02", "-4", "2 ", 2, True):
             assert edit(client, initial, invalid).status_code == 422
 
@@ -2073,8 +2093,8 @@ def test_draft_reviews_and_exports_exact_channel_volume_offset(
         review = _draft_post(client, undone["draft"], "review").json()["review"]
         assert review["edits"] == [{
             "operation": "channel-volume-offset",
-            "kind": "conventional_channel",
-            "parents": ["Synthetic Favorites", "Synthetic Conventional", "Synthetic Department"],
+            "kind": kind,
+            "parents": ["Synthetic Favorites", system, department],
             "entry": name,
             "before": "0",
             "after": "2",
@@ -2089,9 +2109,7 @@ def test_draft_reviews_and_exports_exact_channel_volume_offset(
             json={"profile_id": PROFILE_ID, "profile_revision": 2},
         )
         assert response.status_code == 200
-        expected_hpd = original.snapshot.documents[0].content.replace(
-            b"\tNFM\t\t2\tOff\t2\t0\tOff\t", b"\tNFM\t\t2\tOff\t2\t2\tOff\t", 1,
-        )
+        expected_hpd = original.snapshot.documents[0].content.replace(before_field, after_field, 1)
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             assert archive.read("favorites_lists/f_list.cfg") == original.snapshot.catalog_bytes
             assert archive.read("favorites_lists/f_000001.hpd") == expected_hpd

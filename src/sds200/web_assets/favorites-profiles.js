@@ -348,7 +348,7 @@
       return kind === "conventional_channel" && Object.hasOwn(CHANNEL_AUDIO_OPTIONS, value);
     }
     if (operation === "channel-volume-offset") {
-      return kind === "conventional_channel" && CHANNEL_VOLUME_OFFSET_VALUES.has(value);
+      return CHANNEL_KINDS.has(kind) && CHANNEL_VOLUME_OFFSET_VALUES.has(value);
     }
     if (operation === "channel-alert-tone") {
       return CHANNEL_KINDS.has(kind) && CHANNEL_ALERT_TONE_VALUES.has(value);
