@@ -519,15 +519,21 @@ def test_actual_feed_worker_and_trigger_lifecycle(
             handler = signal.getsignal(signal.SIGUSR1)
             # A coverage-loaded runner may not schedule the trigger worker immediately.
             # This bounds fixture startup only; the lifecycle assertions below stay exact.
-            assert handler.__self__._armed.wait(5.0)
+            trigger = handler.__self__
+            assert trigger._armed.wait(5.0)
             assert not scanner.reads
             if outcome != "expiry":
                 handler(signal.SIGUSR1, None)
                 handler(signal.SIGUSR1, None)
             if outcome == "cancel":
                 wait_for(lambda: len(scanner.reads) >= 1)
-                handler.__self__.cancel()
-            wait_for(result_file.exists)
+                trigger.cancel()
+            # Join the bounded trigger so the terminal JSON write has finished.
+            trigger.join()
+            assert not result_file.with_name("launcher-error.json").exists(), (
+                "Synthetic supplemental launcher reported a terminal error."
+            )
+            assert result_file.is_file(), "Synthetic supplemental launcher did not write a result."
             # The worker still exists, but cannot perform additional reads.
             count = len(scanner.reads)
             assert count <= limit
