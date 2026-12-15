@@ -74,6 +74,7 @@ from .scanner_display_ingress import (
 )
 from .state import RadioStateSnapshot
 from .tui_controls import HoldScope, hold_selection
+from .web_asset_compression import packaged_asset_response
 from .web_auth import (
     WebDashboardAuthentication,
     WebDashboardAuthenticationMiddleware,
@@ -781,7 +782,7 @@ def create_web_dashboard_app(
         include_in_schema=False,
         response_class=Response,
     )
-    def stylesheet(sdsctl_source: str | None = None) -> Response:
+    def stylesheet(request: Request, sdsctl_source: str | None = None) -> Response:
         if sdsctl_source is None:
             return Response(
                 content=(
@@ -798,23 +799,23 @@ def create_web_dashboard_app(
                 detail="Stylesheet source not found.",
                 headers=dict(_WEB_RESPONSE_HEADERS),
             )
-        return _asset_response("dashboard.css", media_type="text/css")
+        return _asset_response("dashboard.css", media_type="text/css", request=request)
 
     @app.get(
         "/assets/dashboard-viewport.css",
         include_in_schema=False,
         response_class=Response,
     )
-    def viewport_stylesheet() -> Response:
-        return _asset_response("dashboard-viewport.css", media_type="text/css")
+    def viewport_stylesheet(request: Request) -> Response:
+        return _asset_response("dashboard-viewport.css", media_type="text/css", request=request)
 
     @app.get("/assets/lcars-v2.css", include_in_schema=False, response_class=Response)
-    def lcars_v2_stylesheet() -> Response:
-        return _asset_response("lcars-v2.css", media_type="text/css")
+    def lcars_v2_stylesheet(request: Request) -> Response:
+        return _asset_response("lcars-v2.css", media_type="text/css", request=request)
 
     @app.get("/assets/lcars-v2.js", include_in_schema=False, response_class=Response)
-    def lcars_v2_script() -> Response:
-        return _asset_response("lcars-v2.js", media_type="application/javascript")
+    def lcars_v2_script(request: Request) -> Response:
+        return _asset_response("lcars-v2.js", media_type="application/javascript", request=request)
 
     @app.get("/assets/fonts/antonio-variable.ttf", include_in_schema=False)
     def lcars_v2_font() -> Response:
@@ -828,12 +829,16 @@ def create_web_dashboard_app(
         return _asset_response("fonts/antonio-OFL.txt", media_type="text/plain")
 
     @app.get("/assets/theme-typography.css", include_in_schema=False)
-    def theme_typography_stylesheet() -> Response:
-        return _asset_response("theme-typography.css", media_type="text/css")
+    def theme_typography_stylesheet(request: Request) -> Response:
+        return _asset_response("theme-typography.css", media_type="text/css", request=request)
 
     @app.get("/assets/theme-typography.js", include_in_schema=False)
-    def theme_typography_script() -> Response:
-        return _asset_response("theme-typography.js", media_type="application/javascript")
+    def theme_typography_script(request: Request) -> Response:
+        return _asset_response(
+            "theme-typography.js",
+            media_type="application/javascript",
+            request=request,
+        )
 
     @app.get("/assets/fonts/{name}", include_in_schema=False)
     def theme_typography_font(name: str) -> Response:
@@ -846,8 +851,8 @@ def create_web_dashboard_app(
         )
 
     @app.get("/assets/mimic-sds.css", include_in_schema=False, response_class=Response)
-    def mimic_stylesheet() -> Response:
-        return _asset_response("mimic-sds.css", media_type="text/css")
+    def mimic_stylesheet(request: Request) -> Response:
+        return _asset_response("mimic-sds.css", media_type="text/css", request=request)
 
     @app.get("/assets/mimic-sds.js", include_in_schema=False, response_class=Response)
     def mimic_script() -> Response:
@@ -915,6 +920,7 @@ def create_web_dashboard_app(
         response_class=Response,
     )
     def theme_stylesheet(
+        request: Request,
         theme_id: str,
         asset_name: str,
         sdsctl_source: str | None = None,
@@ -941,7 +947,6 @@ def create_web_dashboard_app(
                 detail="Theme asset not found.",
                 headers=dict(_WEB_RESPONSE_HEADERS),
             ) from exc
-        response_content: bytes | str
         if asset.origin == "built-in":
             if sdsctl_source is not None:
                 raise HTTPException(
@@ -949,28 +954,29 @@ def create_web_dashboard_app(
                     detail="Theme asset not found.",
                     headers=dict(_WEB_RESPONSE_HEADERS),
                 )
+            return packaged_asset_response(
+                request, content, media_type="text/css", headers=_WEB_RESPONSE_HEADERS,
+            )
+        if asset.package_sha256 is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Theme asset not found.",
+                headers=dict(_WEB_RESPONSE_HEADERS),
+            )
+        if sdsctl_source is None:
+            response_content = (
+                f"@layer {_WEB_STYLESHEET_CASCADE_LAYERS};\n"
+                f'@import url("{asset_name}?sdsctl_source='
+                f'{asset.package_sha256}") layer(sdsctl-managed-theme);\n'
+            )
+        elif sdsctl_source == asset.package_sha256:
             response_content = content
         else:
-            if asset.package_sha256 is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail="Theme asset not found.",
-                    headers=dict(_WEB_RESPONSE_HEADERS),
-                )
-            if sdsctl_source is None:
-                response_content = (
-                    f"@layer {_WEB_STYLESHEET_CASCADE_LAYERS};\n"
-                    f'@import url("{asset_name}?sdsctl_source='
-                    f'{asset.package_sha256}") layer(sdsctl-managed-theme);\n'
-                )
-            elif sdsctl_source == asset.package_sha256:
-                response_content = content
-            else:
-                raise HTTPException(
-                    status_code=404,
-                    detail="Theme asset not found.",
-                    headers=dict(_WEB_RESPONSE_HEADERS),
-                )
+            raise HTTPException(
+                status_code=404,
+                detail="Theme asset not found.",
+                headers=dict(_WEB_RESPONSE_HEADERS),
+            )
         return Response(
             content=response_content,
             media_type="text/css",
@@ -982,10 +988,11 @@ def create_web_dashboard_app(
         include_in_schema=False,
         response_class=Response,
     )
-    def matrix_rain_script() -> Response:
+    def matrix_rain_script(request: Request) -> Response:
         return _asset_response(
             "matrix-rain.js",
             media_type="application/javascript",
+            request=request,
         )
 
     @app.get(
@@ -993,10 +1000,11 @@ def create_web_dashboard_app(
         include_in_schema=False,
         response_class=Response,
     )
-    def script() -> Response:
+    def script(request: Request) -> Response:
         return _asset_response(
             "dashboard.js",
             media_type="application/javascript",
+            request=request,
         )
 
     @app.get(
@@ -1673,9 +1681,16 @@ def _system_palette_stylesheet() -> str:
     return "\n\n".join(blocks) + "\n"
 
 
-def _asset_response(name: str, *, media_type: str) -> Response:
+def _asset_response(
+    name: str, *, media_type: str, request: Request | None = None,
+) -> Response:
+    content = _read_web_asset(name)
+    if request is not None:
+        return packaged_asset_response(
+            request, content, media_type=media_type, headers=_WEB_RESPONSE_HEADERS,
+        )
     return Response(
-        content=_read_web_asset(name),
+        content=content,
         media_type=media_type,
         headers=dict(_WEB_RESPONSE_HEADERS),
     )

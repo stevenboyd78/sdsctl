@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import sds200.web_theme_runtime as web_runtime
@@ -182,20 +182,17 @@ def test_managed_route_returns_404_for_bounded_enumeration_failure(
         "_bounded_package_names",
         fail_bounded_enumeration,
     )
-    endpoint = next(
-        route.endpoint
-        for route in app.routes
-        if getattr(route, "path", None) == "/assets/themes/{theme_id}/{asset_name}"
-    )
+    with TestClient(app) as client:
+        response = client.get(
+            f"/assets/themes/solarized/theme.css?sdsctl_source={asset.package_sha256}",
+            headers={"Accept-Encoding": "gzip"},
+        )
 
-    with pytest.raises(HTTPException) as captured:
-        endpoint("solarized", "theme.css", asset.package_sha256)
-
-    assert captured.value.status_code == 404
-    assert captured.value.detail == "Theme asset not found."
-    assert captured.value.headers is not None
-    assert captured.value.headers["Cache-Control"] == "no-store"
-    assert captured.value.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Theme asset not found."}
+    assert "content-encoding" not in response.headers
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
 
 
 def test_runtime_isolates_malformed_and_cross_interface_entries(tmp_path: Path) -> None:
@@ -263,6 +260,7 @@ def test_dashboard_picker_bootstrap_and_route_include_managed_theme(tmp_path: Pa
         "const storedSelection = readStoredTheme()"
     )
     assert stylesheet.status_code == 200
+    assert "content-encoding" not in stylesheet.headers
     assert css not in stylesheet.text
     assert (
         "@layer sdsctl-viewport-contract, sdsctl-shared, sdsctl-managed-theme;"
@@ -272,6 +270,7 @@ def test_dashboard_picker_bootstrap_and_route_include_managed_theme(tmp_path: Pa
         "layer(sdsctl-managed-theme);"
     ) in stylesheet.text
     assert stylesheet_source.status_code == 200
+    assert "content-encoding" not in stylesheet_source.headers
     assert stylesheet_source.text == css
     assert stylesheet.headers["content-type"].startswith("text/css")
     assert stylesheet.headers["cache-control"] == "no-store"
