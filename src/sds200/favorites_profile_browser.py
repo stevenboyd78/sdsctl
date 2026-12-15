@@ -29,6 +29,10 @@ _HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
 }
+_BROWSER_HEADERS = {
+    **_HEADERS,
+    "Content-Security-Policy": f"{_HEADERS['Content-Security-Policy']}; img-src 'self'",
+}
 
 
 def _asset(name: str, media_type: str) -> Response:
@@ -44,7 +48,10 @@ def attach_favorites_profile_browser_routes(app: FastAPI, *, editing: bool = Fal
 
     @app.get(FAVORITES_PROFILE_BROWSER_PATH, include_in_schema=False)
     def favorites_profile_browser(request: Request) -> HTMLResponse:
-        content = read_favorites_web_asset("favorites-workspace.html")
+        # The standalone preview uses a sibling icon. Reuse the Dashboard route here.
+        content = read_favorites_web_asset("favorites-workspace.html").replace(
+            b'href="favicon.svg"', b'href="assets/favicon.svg"', 1,
+        )
         if editing and favorites_profile_editing_available(request):
             content = content.replace(
                 b'<body data-workspace-state="profiles-loading">',
@@ -53,7 +60,7 @@ def attach_favorites_profile_browser_routes(app: FastAPI, *, editing: bool = Fal
             )
         return HTMLResponse(
             content=content,
-            headers=dict(_HEADERS),
+            headers=dict(_BROWSER_HEADERS),
         )
 
     @app.get("/favorites-appearance.js", include_in_schema=False)
