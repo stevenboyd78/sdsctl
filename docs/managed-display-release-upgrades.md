@@ -72,6 +72,15 @@ manifest parsing, effective command, terminal/browser prerequisites and
 read-only service preflight. The stable selector must still reference the
 accepted old release throughout candidate preparation.
 
+When migrating a legacy TUI service to a portable manifest, compare the
+previously effective launch with the candidate executable's
+`service-config show-sources --manifest PATH` and
+`service-config show-command --manifest PATH`. Carry any custom audio buffer
+and history limits into the manifest's `[audio]` table as `buffer_ms` and
+`history_limit`. If those fields are omitted, the managed launcher passes
+250 ms and 100 history entries as TUI arguments. Those arguments take
+precedence over the layered application TOML.
+
 This is a clean installation even though the old directory remains available
 for rollback. Deleting the only working release before the candidate passes
 offline preflight creates downtime without increasing cleanliness.
@@ -175,8 +184,12 @@ access requirements in the
 If preflight reports an unsupported application setting, compare the layered
 TOML with the pre-switch inventory. If a separate configuration migration
 changed it, preserve both copies and use that migration's rollback plan to
-restore the matching application file before retrying preflight. Start the
-service after the rollback preflight passes.
+restore the matching application file before retrying preflight. Restore it
+under the service's original XDG paths so the rollback launch receives the
+prior inherited PSI interval and stale threshold. Use `show-sources` and
+`show-command` with the rollback executable and manifest to compare the
+portable audio limits with the pre-switch inventory. Start the service after
+the rollback preflight passes and the settings match that inventory.
 
 Preserve both versioned directories, the portable manifest, application
 configuration and runtime state while reviewing the interrupted attempt.
