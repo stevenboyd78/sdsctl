@@ -161,6 +161,7 @@ Install that policy as `/etc/logrotate.d/sdsctl`, then verify it with the
 distribution's normal logrotate tooling. Do not combine `copytruncate` with the
 watched-file handler; rename-and-create rotation is preferred.
 
-When a dedicated file is selected in a systemd unit, journald still receives
-stderr warnings and errors while the file receives all messages allowed by the
-chosen level.
+When systemd captures stderr in journald, the journal and a configured log file
+receive package messages at the same selected threshold. During a full-screen
+TUI session, the in-app log panel receives those messages in place of stderr,
+and the file continues to receive them. Stderr logging resumes when the TUI exits.
