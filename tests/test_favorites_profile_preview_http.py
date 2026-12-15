@@ -1900,12 +1900,14 @@ def test_draft_reviews_undoes_and_exports_exact_conventional_audio_option(tmp_pa
     original = next(row for row in source.splitlines(keepends=True) if row.startswith(b"C-Freq\t"))
     opaque = (
         (b"Opaque NAC", b"NAC=00C"), (b"Digital Search", b"NAC=Srch"),
-        (b"Fixed DCS", b"TONE=D006"), (b"Lockout", b"TONE=C103.5,L/O"),
+        (b"CTCSS lockout", b"TONE=C103.5,L/O"), (b"DCS lockout", b"TONE=D006,L/O"),
+        (b"DCS suffix", b"TONE=D006I"), (b"DCS without padding", b"TONE=D6"),
+        (b"Unlisted DCS", b"TONE=D001"), (b"DCS unknown digit", b"TONE=D888"),
         (b"Unknown audio", b"Tone=1035"), (b"Signed audio", b"NAC=-1"),
         (b"Unlisted tone", b"TONE=C100.1"), (b"Noncanonical tone", b"TONE=C0100.0"),
     )
     extra = []
-    for label, token in (*opaque, (b"Fixed tone", b"TONE=C103.5")):
+    for label, token in (*opaque, (b"Fixed tone", b"TONE=C103.5"), (b"Fixed DCS", b"TONE=D006")):
         fields = original.split(b"\t")
         fields[3], fields[7] = label, token
         extra.append(b"\t".join(fields))
@@ -1942,15 +1944,17 @@ def test_draft_reviews_undoes_and_exports_exact_conventional_audio_option(tmp_pa
             assert [
                 (node["name"], node["channel_audio_option"])
                 for node in initial["nodes"] if "channel_audio_option" in node
-            ] == [(name, "all"), ("Fixed tone", "ctcss-103.5")]
+            ] == [(name, "all"), ("Fixed tone", "ctcss-103.5"), ("Fixed DCS", "dcs-006")]
             assert edit(display, initial, search).status_code == 403
             for hidden in [*(label.decode() for label, _ in opaque), "Synthetic Dispatch"]:
                 assert edit(client, initial, search, hidden).status_code == 422
                 assert edit(client, initial, "ctcss-103.5", hidden).status_code == 422
+                assert edit(client, initial, "dcs-006", hidden).status_code == 422
             for invalid in (
                 "all", "TONE=Srch", "NAC=Srch", "TONE=C103.5", "Analog Only", "", True,
                 "ctcss-100", "ctcss-100.1", "ctcss-0100.0", "ctcss-103.50",
-                "ctcss-103.5,L/O", "ctcss-103.5 ", "dcs-006", "nac-293",
+                "ctcss-103.5,L/O", "ctcss-103.5 ", "nac-293",
+                "dcs-6", "dcs-0006", "dcs-001", "dcs-888", "dcs-006I", "dcs-006,L/O", "TONE=D006",
             ):
                 assert edit(client, initial, invalid).status_code == 422
 
@@ -2025,7 +2029,7 @@ def test_audio_option_requires_standard_unbound_nfm_owner(
             initial = _open_draft(client).json()
             node = next(node for node in initial["nodes"] if node["name"] == "Synthetic Channel")
             assert "channel_audio_option" not in node
-            for value in ("tone-search", "ctcss-103.5"):
+            for value in ("tone-search", "ctcss-103.5", "dcs-006"):
                 response = _draft_post(
                     client, initial["draft"], "channel-audio-option", node_id=node["node_id"],
                     value=value,
@@ -2092,6 +2096,78 @@ def test_fixed_ctcss_audio_option_undo_and_exact_archive(
         assert save.json() == {"profile_id": PROFILE_ID, "revision": 2}
         baseline = original.snapshot.documents[0].content
         expected = baseline.replace(b"\tNFM\t\t", b"\tNFM\tTONE=C67.0\t", 1)
+        assert baseline != expected
+        for revision, hpd in ((1, baseline), (2, expected)):
+            response = client.post(
+                _EXPORT_PATH, headers=_CREATION_HEADERS,
+                json={"profile_id": PROFILE_ID, "profile_revision": revision},
+            )
+            assert response.status_code == 200
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                assert archive.read("favorites_lists/f_list.cfg") == original.snapshot.catalog_bytes
+                assert archive.read("favorites_lists/f_000001.hpd") == hpd
+
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == original
+
+
+def test_fixed_dcs_audio_option_undo_and_exact_archive(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Fixed DCS draft edits must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    name = "Synthetic Channel"
+    action = "channel-audio-option"
+
+    def setting(state: dict) -> dict:
+        return next(node for node in state["nodes"] if node["name"] == name)
+
+    def edit(client: TestClient, state: dict, value: str):
+        return _draft_post(
+            client, state["draft"], action, node_id=setting(state)["node_id"], value=value,
+        )
+
+    with (
+        TestClient(app, base_url=ORIGIN) as client,
+        TestClient(app, base_url=ORIGIN) as display,
+    ):
+        _login(client)
+        _login(display, display=True)
+        initial = _open_draft(client).json()
+        assert setting(initial)["channel_audio_option"] == "all"
+        assert edit(display, initial, "dcs-006").status_code == 403
+        applied = edit(client, initial, "dcs-006")
+        assert applied.status_code == 200
+        assert edit(client, initial, "dcs-023").status_code == 409
+        exact = applied.json()
+        assert setting(exact)["channel_audio_option"] == "dcs-006"
+        assert edit(client, exact, "dcs-006").status_code == 422
+
+        changed_tone = edit(client, exact, "dcs-754").json()
+        assert setting(changed_tone)["channel_audio_option"] == "dcs-754"
+        search = edit(client, changed_tone, "tone-search").json()
+        assert setting(search)["channel_audio_option"] == "tone-search"
+        undo_search = _draft_post(client, search["draft"], "undo").json()
+        assert setting(undo_search)["channel_audio_option"] == "dcs-754"
+        undo_tone = _draft_post(client, undo_search["draft"], "undo").json()
+        assert setting(undo_tone)["channel_audio_option"] == "dcs-006"
+        review = _draft_post(client, undo_tone["draft"], "review").json()["review"]
+        assert review["edits"] == [{
+            "operation": action, "kind": "conventional_channel",
+            "parents": ["Synthetic Favorites", "Synthetic Conventional", "Synthetic Department"],
+            "entry": name, "before": "all", "after": "dcs-006",
+        }]
+        assert profile_store.get_profile(PROFILE_ID) == original
+        save = _draft_post(
+            client, undo_tone["draft"], "save", confirmation_token=review["confirmation_token"],
+        )
+        assert save.json() == {"profile_id": PROFILE_ID, "revision": 2}
+        baseline = original.snapshot.documents[0].content
+        expected = baseline.replace(b"\tNFM\t\t", b"\tNFM\tTONE=D006\t", 1)
         assert baseline != expected
         for revision, hpd in ((1, baseline), (2, expected)):
             response = client.post(
