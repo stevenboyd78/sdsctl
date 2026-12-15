@@ -224,10 +224,11 @@ previews through its shared admission context.
    fields, a supported frequency and a documented saved modulation. Volume
    offset editing applies to that same row shape with a documented saved
    offset. Alert tone and alert volume edits apply to that row shape when
-   both saved alert settings use documented values. For a conventional row
-   with a documented alert light setting and pattern, choose **Change alert
-   color** to select a color or turn the light **Off**. This keeps the saved
-   pattern and audio alert settings. While a color is selected, **Change alert
+   both saved alert settings use documented values. On a standard conventional
+   channel or an eligible unbound P25 Standard talkgroup with a documented
+   saved color and pattern, choose **Change alert color** to select a color or
+   turn the light **Off**. This keeps the saved pattern and audio alert settings.
+   While a color is selected, **Change alert
    pattern** offers **On**, **Slow Blink**, and **Fast Blink**. These edits
    create a saved profile revision after review.
    Open **Saved channel settings** in the draft entry form to see the saved

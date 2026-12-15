@@ -2298,9 +2298,12 @@ def test_draft_reviews_and_exports_exact_channel_alert_color(tmp_path: Path) -> 
             assert [
                 (node["name"], node["channel_alert_color"])
                 for node in initial["nodes"] if "channel_alert_color" in node
-            ] == [("Synthetic Channel", "Cyan"), ("Off channel", "Off")]
+            ] == [
+                ("Synthetic Channel", "Cyan"), ("Off channel", "Off"),
+                ("Synthetic Dispatch", "Off"),
+            ]
             assert edit(display, initial, "Red").status_code == 403
-            for entry in ("Unknown pattern", "Synthetic Dispatch"):
+            for entry in ("Unknown pattern", "Synthetic Talkgroup"):
                 assert edit(client, initial, "Red", entry=entry).status_code == 422
             for value in ("Cyan", "blue", "blue ", "#00f", 1, False, None):
                 assert edit(client, initial, value).status_code == 422
@@ -2418,7 +2421,7 @@ def test_draft_reviews_and_exports_exact_channel_alert_pattern(tmp_path: Path) -
             )
             assert denied.status_code == 403
             assert edit(display, initial, "Slow Blink").status_code == 403
-            for entry in ("Off channel", "Opaque pattern", "Synthetic Dispatch"):
+            for entry in ("Off channel", "Opaque pattern", "Synthetic Talkgroup"):
                 assert edit(client, initial, "Slow Blink", entry=entry).status_code == 422
             for value in ("Fast Blink", "Off", "slow blink", "On ", "Future", 1, False, None):
                 assert edit(client, initial, value).status_code == 422
@@ -2799,6 +2802,118 @@ def test_draft_edits_only_owned_p25_tdma_slots_and_exports_exact_bytes(tmp_path:
                 with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
                     assert archive.read("favorites_lists/f_list.cfg") == catalog
                     assert archive.read("favorites_lists/f_000001.hpd") == hpd_bytes
+
+
+def test_draft_reviews_and_exports_owned_p25_alert_light(tmp_path: Path) -> None:
+    snapshot, normal = _p25_talkgroup_draft_snapshot()
+    existing = b"\t0\tOff\tAuto\tOff\tOn\t"
+    paired = b"\t-2\t8\t7\tBlue\tOn\t"
+    selected = normal.replace(existing, paired, 1)
+    assert selected != normal
+    opaque_color = selected.replace(b"Synthetic Dispatch", b"Opaque color").replace(
+        b"\tBlue\t", b"\tAmber\t", 1,
+    )
+    opaque_pattern = selected.replace(b"Synthetic Dispatch", b"Opaque pattern").replace(
+        b"\tOn\t", b"\tPulse\t", 1,
+    )
+    baseline = snapshot.documents[0].content.replace(
+        normal, selected + opaque_color + opaque_pattern, 1,
+    )
+    expected = baseline.replace(
+        selected, selected.replace(paired, b"\t-2\t8\t7\tRed\tFast Blink\t", 1), 1,
+    )
+    snapshot = FavoritesStorageSnapshot(
+        snapshot.catalog_bytes, (FavoritesStorageDocument("f_000001.hpd", baseline),),
+    )
+
+    def node(state: dict, name: str = "Synthetic Dispatch") -> dict:
+        return next(item for item in state["nodes"] if item["name"] == name)
+
+    def edit(client: TestClient, state: dict, field: str, value: object, **target):
+        return _draft_post(
+            client, state["draft"], f"channel-alert-{field}",
+            node_id=node(state, **target)["node_id"], value=value,
+        )
+
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        original = store.create_profile("Lights", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Saved P25 alert lights must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with (
+            TestClient(app, base_url=ORIGIN) as client,
+            TestClient(app, base_url=ORIGIN) as display,
+            TestClient(app, base_url=ORIGIN) as other_operator,
+        ):
+            _login(client)
+            _login(display, display=True)
+            _login(other_operator)
+            initial = _open_draft(client).json()
+            assert node(initial)["channel_alert_color"] == "Blue"
+            assert node(initial)["channel_alert_pattern"] == "On"
+            for field, value in (("color", "Red"), ("pattern", "Fast Blink")):
+                assert edit(display, initial, field, value).status_code == 403
+                assert edit(other_operator, initial, field, value).status_code == 404
+                for name in (
+                    "Synthetic Talkgroup", "Unknown slot", "Bound channel", "Individual ID",
+                    "Bound group child", "Intervening row child", "DMR child", "Bound system child",
+                    "Opaque color", "Opaque pattern",
+                ):
+                    assert f"channel_alert_{field}" not in node(initial, name)
+                    assert edit(client, initial, field, value, name=name).status_code == 422, name
+            assert node(initial, "Opaque color")["channel_saved_settings"]["Alert color"] == "Amber"
+            opaque_settings = node(initial, "Opaque pattern")["channel_saved_settings"]
+            assert opaque_settings["Alert pattern"] == "Pulse"
+            for color in ("Blue", "red", "Red ", "Amber", 1, False, None):
+                assert edit(client, initial, "color", color).status_code == 422
+            for pattern in ("On", "Off", "fast blink", "Fast Blink ", "Pulse", False, None):
+                assert edit(client, initial, "pattern", pattern).status_code == 422
+
+            disabled = edit(client, initial, "color", "Off")
+            assert disabled.status_code == 200
+            assert edit(client, initial, "pattern", "Slow Blink").status_code == 409
+            off = disabled.json()
+            assert node(off)["channel_alert_color"] == "Off"
+            assert "channel_alert_pattern" not in node(off)
+            assert node(off)["channel_saved_settings"]["Alert pattern"] == "On"
+            assert edit(client, off, "pattern", "Fast Blink").status_code == 422
+            restored = _draft_post(client, off["draft"], "undo").json()
+            assert node(restored)["channel_alert_color"] == "Blue"
+            assert node(restored)["channel_alert_pattern"] == "On"
+
+            color = edit(client, restored, "color", "Red").json()
+            pattern = edit(client, color, "pattern", "Fast Blink").json()
+            temporary = edit(client, pattern, "pattern", "Slow Blink").json()
+            final = _draft_post(client, temporary["draft"], "undo").json()
+            assert node(final)["channel_alert_color"] == "Red"
+            assert node(final)["channel_alert_pattern"] == "Fast Blink"
+            assert node(final)["channel_tdma_slot"] == "Any"
+            review = _draft_post(client, final["draft"], "review").json()["review"]
+            assert review["edits"] == [{
+                "operation": operation, "kind": "trunk_channel",
+                "parents": ["Synthetic Favorites", "Synthetic P25", "Synthetic Talkgroups"],
+                "entry": "Synthetic Dispatch", "before": before, "after": after,
+            } for operation, before, after in (
+                ("channel-alert-color", "Blue", "Red"),
+                ("channel-alert-pattern", "On", "Fast Blink"),
+            )]
+            assert store.get_profile(PROFILE_ID) == original
+            saved = _draft_post(
+                client, final["draft"], "save", confirmation_token=review["confirmation_token"],
+            )
+            assert saved.json() == {"profile_id": PROFILE_ID, "revision": 2}
+            for revision, hpd in ((1, baseline), (2, expected)):
+                export = client.post(
+                    _EXPORT_PATH, headers=_CREATION_HEADERS,
+                    json={"profile_id": PROFILE_ID, "profile_revision": revision},
+                )
+                assert export.status_code == 200
+                with zipfile.ZipFile(io.BytesIO(export.content)) as archive:
+                    assert archive.read("favorites_lists/f_list.cfg") == snapshot.catalog_bytes
+                    assert archive.read("favorites_lists/f_000001.hpd") == hpd
 
 
 def test_draft_reviews_and_exports_owned_p25_talkgroup_delay(tmp_path: Path) -> None:

@@ -1672,3 +1672,63 @@ def test_create_requires_exact_template_type() -> None:
             anchor,
             object(),
         )
+
+
+@pytest.mark.parametrize("pattern", ("On", "Slow Blink", "Fast Blink"))
+@pytest.mark.parametrize(
+    "color", ("Off", "Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"),
+)
+def test_p25_alert_light_edits_preserve_exact_pair_bytes(color: str, pattern: str) -> None:
+    lines = _HPD.splitlines(keepends=True)
+    index = next(i for i, line in enumerate(lines) if line.startswith(b"TGID\t"))
+    fields = lines[index].split(b"\t")
+    assert len(fields) == 17 and fields[10:14] == [b"Off", b"Auto", b"Off", b"On"]
+    fields[9:14] = [b"-2", b"8", b"7", color.encode("ascii"), pattern.encode("ascii")]
+
+    def exact_snapshot(row: list[bytes]) -> FavoritesStorageSnapshot:
+        hpd = b"".join((*lines[:index], b"\t".join(row), *lines[index + 1:]))
+        return _snapshot(documents=(("f_000001.hpd", hpd), ("f_000002.hpd", _HPD)))
+
+    original = exact_snapshot(fields)
+    target = select_favorites_record_target(original, index, document_index=0)
+    assert favorites_channel_alert_color(target.record) is None
+    assert favorites_channel_alert_pattern(target.record) is None
+    assert favorites_channel_alert_color(target.record, owned_p25=True) == color
+    assert favorites_channel_alert_pattern(target.record, owned_p25=True) == (
+        None if color == "Off" else pattern
+    )
+
+    new_color = "Blue" if color == "Off" else "Off"
+    changed, before, after = replace_favorites_channel_alert_color(
+        original, target, new_color, owned_p25=True,
+    )
+    expected_fields = fields.copy()
+    expected_fields[12] = new_color.encode("ascii")
+    assert (before, after) == (color, new_color)
+    assert changed == exact_snapshot(expected_fields)
+    next_target = select_favorites_record_target(changed, index, document_index=0)
+    assert replace_favorites_channel_alert_color(
+        changed, next_target, color, owned_p25=True,
+    )[0] == original
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_alert_color(changed, target, new_color, owned_p25=True)
+
+    lit, lit_target = (changed, next_target) if color == "Off" else (original, target)
+    new_pattern = "Slow Blink" if pattern == "On" else "On"
+    changed_pattern, before, after = replace_favorites_channel_alert_pattern(
+        lit, lit_target, new_pattern, owned_p25=True,
+    )
+    expected_fields = fields.copy()
+    if color == "Off":
+        expected_fields[12] = b"Blue"
+    expected_fields[13] = new_pattern.encode("ascii")
+    assert (before, after) == (pattern, new_pattern)
+    assert changed_pattern == exact_snapshot(expected_fields)
+    next_target = select_favorites_record_target(changed_pattern, index, document_index=0)
+    assert replace_favorites_channel_alert_pattern(
+        changed_pattern, next_target, pattern, owned_p25=True,
+    )[0] == lit
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_alert_pattern(
+            changed_pattern, lit_target, new_pattern, owned_p25=True,
+        )
