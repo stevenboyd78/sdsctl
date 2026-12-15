@@ -357,10 +357,10 @@
       return CHANNEL_KINDS.has(kind) && CHANNEL_ALERT_VOLUME_VALUES.has(value);
     }
     if (operation === "channel-alert-color") {
-      return kind === "conventional_channel" && CHANNEL_ALERT_COLOR_VALUES.has(value);
+      return CHANNEL_KINDS.has(kind) && CHANNEL_ALERT_COLOR_VALUES.has(value);
     }
     if (operation === "channel-alert-pattern") {
-      return kind === "conventional_channel" && CHANNEL_ALERT_PATTERN_VALUES.has(value);
+      return CHANNEL_KINDS.has(kind) && CHANNEL_ALERT_PATTERN_VALUES.has(value);
     }
     if (operation === "channel-number-tag") {
       return CHANNEL_KINDS.has(kind) && typeof value === "string" && /^(?:Off|[0-9]{1,3})$/.test(value);

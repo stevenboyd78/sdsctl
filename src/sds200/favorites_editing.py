@@ -167,12 +167,14 @@ _CHANNEL_ALERT_COLOR_FIELD_INDEX = 13
 _CHANNEL_ALERT_PATTERN_FIELD_INDEX = 14
 _TGID_ALERT_TONE_FIELD_INDEX = 9
 _TGID_ALERT_VOLUME_FIELD_INDEX = 10
+_TGID_ALERT_COLOR_FIELD_INDEX = 11
+_TGID_ALERT_PATTERN_FIELD_INDEX = 12
 _CHANNEL_ALERT_TONE = re.compile(r"Off|[1-9]")
 _CHANNEL_ALERT_VOLUME = re.compile(r"Auto|[1-9]|1[0-5]")
-_CONVENTIONAL_CHANNEL_ALERT_COLORS = frozenset(
+_CHANNEL_ALERT_COLORS = frozenset(
     {"Off", "Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"},
 )
-_CONVENTIONAL_CHANNEL_ALERT_PATTERNS = frozenset({"On", "Slow Blink", "Fast Blink"})
+_CHANNEL_ALERT_PATTERNS = frozenset({"On", "Slow Blink", "Fast Blink"})
 _CHANNEL_VOLUME_OFFSET_VALUES = frozenset({"-3", "-2", "-1", "0", "1", "2", "3"})
 _P25_TALKGROUP_DELAY_VALUES = frozenset({"0", "1", "2", "3", "4", "5", "10", "30"})
 _CONVENTIONAL_CHANNEL_DELAY_VALUES = _P25_TALKGROUP_DELAY_VALUES | {"-10", "-5"}
@@ -1009,68 +1011,86 @@ def replace_favorites_channel_alert_volume(
     return intended, before, value
 
 
-def favorites_channel_alert_color(record: FavoritesSourceRecord) -> str | None:
+def _saved_channel_alert_light_fields(
+    record: FavoritesSourceRecord, *, owned_p25: bool,
+) -> tuple[int, int] | None:
+    if _is_standard_conventional_channel(record) and favorites_channel_value(record) is not None:
+        color_field = _CHANNEL_ALERT_COLOR_FIELD_INDEX
+        pattern_field = _CHANNEL_ALERT_PATTERN_FIELD_INDEX
+    elif owned_p25 and favorites_p25_tdma_slot(record) is not None:
+        color_field = _TGID_ALERT_COLOR_FIELD_INDEX
+        pattern_field = _TGID_ALERT_PATTERN_FIELD_INDEX
+    else:
+        return None
+    if (
+        record.fields[color_field] not in _CHANNEL_ALERT_COLORS
+        or record.fields[pattern_field] not in _CHANNEL_ALERT_PATTERNS
+    ):
+        return None
+    return color_field, pattern_field
+
+
+def favorites_channel_alert_color(
+    record: FavoritesSourceRecord, *, owned_p25: bool = False,
+) -> str | None:
     """Return an editable alert light setting when the saved pattern is recognized."""
 
-    if not _is_standard_conventional_channel(record) or favorites_channel_value(record) is None:
-        return None
-    fields = record.fields
-    if fields[_CHANNEL_ALERT_PATTERN_FIELD_INDEX] not in _CONVENTIONAL_CHANNEL_ALERT_PATTERNS:
-        return None
-    value = fields[_CHANNEL_ALERT_COLOR_FIELD_INDEX]
-    return value if value in _CONVENTIONAL_CHANNEL_ALERT_COLORS else None
+    fields = _saved_channel_alert_light_fields(record, owned_p25=owned_p25)
+    return None if fields is None else record.fields[fields[0]]
 
 
 def replace_favorites_channel_alert_color(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    owned_p25: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Replace one saved alert light setting while preserving the pattern."""
 
-    before = favorites_channel_alert_color(target.record)
-    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+    fields = _saved_channel_alert_light_fields(target.record, owned_p25=owned_p25)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or fields is None:
         raise FavoritesRecordEditError("This channel does not have a supported alert color.")
-    if (
-        type(value) is not str
-        or value not in _CONVENTIONAL_CHANNEL_ALERT_COLORS
-        or value == before
-    ):
+    color_field, _ = fields
+    before = target.record.fields[color_field]
+    if type(value) is not str or value not in _CHANNEL_ALERT_COLORS or value == before:
         raise FavoritesRecordEditError("Choose a different supported alert color.")
-    intended = _replace_favorites_record_field(
-        snapshot, target, _CHANNEL_ALERT_COLOR_FIELD_INDEX, value,
-    )
+    intended = _replace_favorites_record_field(snapshot, target, color_field, value)
     return intended, before, value
 
 
-def favorites_channel_alert_pattern(record: FavoritesSourceRecord) -> str | None:
+def favorites_channel_alert_pattern(
+    record: FavoritesSourceRecord, *, owned_p25: bool = False,
+) -> str | None:
     """Return the editable pattern for a supported named alert light."""
 
-    color = favorites_channel_alert_color(record)
-    if color is None or color == "Off":
+    fields = _saved_channel_alert_light_fields(record, owned_p25=owned_p25)
+    if fields is None:
         return None
-    return record.fields[_CHANNEL_ALERT_PATTERN_FIELD_INDEX]
+    color_field, pattern_field = fields
+    return None if record.fields[color_field] == "Off" else record.fields[pattern_field]
 
 
 def replace_favorites_channel_alert_pattern(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    owned_p25: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Replace one saved alert pattern while preserving its named color."""
 
-    before = favorites_channel_alert_pattern(target.record)
-    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+    record = target.record
+    fields = _saved_channel_alert_light_fields(record, owned_p25=owned_p25)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or fields is None:
         raise FavoritesRecordEditError("This channel does not have a supported alert pattern.")
-    if (
-        type(value) is not str
-        or value not in _CONVENTIONAL_CHANNEL_ALERT_PATTERNS
-        or value == before
-    ):
+    color_field, pattern_field = fields
+    if record.fields[color_field] == "Off":
+        raise FavoritesRecordEditError("This channel does not have a supported alert pattern.")
+    before = record.fields[pattern_field]
+    if type(value) is not str or value not in _CHANNEL_ALERT_PATTERNS or value == before:
         raise FavoritesRecordEditError("Choose a different supported alert pattern.")
-    intended = _replace_favorites_record_field(
-        snapshot, target, _CHANNEL_ALERT_PATTERN_FIELD_INDEX, value,
-    )
+    intended = _replace_favorites_record_field(snapshot, target, pattern_field, value)
     return intended, before, value
 
 
