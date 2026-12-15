@@ -159,6 +159,13 @@
         if (!ready) {
           link.removeAttribute("href");
           link.media = "not all";
+          if (startup) {
+            // WebKit can keep a stalled stylesheet blocking startup after its
+            // href is cleared. Detach it while preserving its cascade position.
+            const placeholder = link.cloneNode();
+            link.replaceWith(placeholder);
+            stylesheet.link = placeholder;
+          }
         }
         stylesheet.ready = ready;
         resolve(ready);

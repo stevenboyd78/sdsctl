@@ -282,8 +282,9 @@ def test_dashboard_picker_bootstrap_and_route_include_managed_theme(tmp_path: Pa
     assert "overflow: hidden !important" in viewport_stylesheet.text
 
 
+@pytest.mark.parametrize("startup", ["loaded", "timed-out"])
 def test_browser_bootstrap_enables_only_selected_managed_theme_and_falls_back(
-    tmp_path: Path,
+    tmp_path: Path, startup: str,
 ) -> None:
     node = shutil.which("node")
     if node is None:
@@ -297,6 +298,7 @@ const listeners = {{}};
 const attributes = new Map();
 const lifecycle = [];
 let timer;
+let replacement;
 const link = {{
   dataset: {{
     sdsctlManagedTheme: "solarized",
@@ -317,6 +319,14 @@ const link = {{
     attributes.delete(name);
     lifecycle.push(`remove-${{name}}`);
   }},
+  cloneNode: () => ({{
+    ...link,
+    setAttribute: (name, value) => {{
+      attributes.set(name, value);
+      lifecycle.push(`replacement-set-${{name}}`);
+    }},
+  }}),
+  replaceWith: (placeholder) => {{ replacement = placeholder; }},
 }};
 const colorScheme = {{ content: "" }};
 const themeColor = {{ content: "" }};
@@ -370,6 +380,25 @@ global.window = {{
   }}
   pickerAvailable = true;
   listeners.DOMContentLoaded();
+  if (process.argv[1] === "timed-out") {{
+    timer();
+    await tick();
+    if (theme.current() !== "system" || theme.pendingManual() !== null || stored !== "system" ||
+        attributes.has("href") || attributes.has("blocking") || replacement?.media !== "not all" ||
+        listeners.load !== undefined || listeners.error !== undefined) {{
+      throw new Error("startup timeout retained the failed link, listeners or selection");
+    }}
+    theme.select("solarized");
+    if (!lifecycle.includes("replacement-set-href") || attributes.has("blocking")) {{
+      throw new Error("manual retry did not use the replacement in normal loading mode");
+    }}
+    listeners.load();
+    await tick();
+    if (theme.current() !== "solarized" || stored !== "solarized" || replacement.media !== "all") {{
+      throw new Error("retry failed to commit the replacement stylesheet");
+    }}
+    return;
+  }}
   listeners.load();
   await tick();
   if (theme.current() !== "solarized" || document.documentElement.dataset.theme !== "solarized") {{
@@ -397,7 +426,7 @@ global.window = {{
 """
 
     completed = subprocess.run(
-        [node, "-e", harness],
+        [node, "-e", harness, startup],
         check=False,
         capture_output=True,
         text=True,
