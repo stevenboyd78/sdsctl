@@ -1372,8 +1372,11 @@ class Sds200WaterfallCard extends HTMLElement {
     let releaseAuthentication = null;
     this._controller = controller;
     try {
-      releaseAuthentication =
-        await sds200WaterfallIngressSession.acquire(this._api, controller.signal);
+      releaseAuthentication = await sds200WaterfallIngressSession
+        .acquire(this._api, controller.signal)
+        .catch(() => {
+          throw new WaterfallCardError("Home Assistant App authentication is unavailable.");
+        });
       if (generation !== this._generation || controller.signal.aborted) {
         return;
       }

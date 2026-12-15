@@ -96,7 +96,7 @@ global.window = {{}};
 def test_display_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_DISPLAY_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-display-card.js?v="
-        "06574d26f38fdae03cc9ee041425a175d7c7091c139d492063497abe2ccc1233"
+        "fbfde424c15c44a6280d7b9cf7365aedef6ce57bb7bf27efaeb3f1484a55dbf8"
     )
 
 
@@ -148,6 +148,15 @@ def test_display_card_uses_exact_existing_discovery_fields() -> None:
     )
 
     assert fields == EXPECTED_ENTITY_FIELDS
+
+
+def test_scanner_names_uses_home_assistant_dialog_and_card_background_tokens() -> None:
+    dialog_style = re.search(r"\.scanner-names\s*\{([^}]+)\}", display_card_text())
+    assert dialog_style is not None
+    assert (
+        "background: var(--ha-dialog-surface-background, "
+        "var(--card-background-color, var(--ha-color-surface-default, Canvas)));"
+    ) in " ".join(dialog_style.group(1).split())
 
 
 def test_display_card_has_all_layout_palette_and_fit_presets() -> None:
@@ -275,11 +284,12 @@ def test_display_card_retains_native_shell_across_auto_layout_and_fit_changes() 
 function node(tag) {
   const styles = new Map();
   return {
-    tag, styles, dataset: {}, children: [],
+    tag, styles, dataset: {}, children: [], listeners: {},
     style: {setProperty: (name, value) => styles.set(name, value)},
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = children; },
     setAttribute() {},
+    addEventListener(name, callback) { this.listeners[name] = callback; },
   };
 }
 
@@ -301,10 +311,23 @@ const config = {
 card.setConfig(config);
 const shell = card.shadowRoot.children[1];
 const before = shell.children[0].children[0];
+const names = card._namesDialog;
+const stoppedKeys = [];
+for (const key of ["Escape", "Tab", "Enter"]) {
+  names.listeners.keydown({key, stopPropagation: () => stoppedKeys.push(key)});
+}
+const namesHiddenWithoutEntities = card._namesButton.hidden;
+const rowsWithoutEntities = card.getGridOptions().rows;
 const extension = node("style");
 shell.append(extension);
-card._updateStates({"sensor.fixture_screen_kind": {state: "weather"}}, () => {});
-card.setConfig({...config, fit: "viewport"});
+card.setConfig({
+  ...config, fit: "viewport", entities: {...config.entities, channel: "sensor.fixture_channel"},
+});
+const channel = "Central Valley Interagency Emergency Coordination and Dispatch 32C";
+card._updateStates({
+  "sensor.fixture_screen_kind": {state: "weather"},
+  "sensor.fixture_channel": {state: channel},
+}, () => {});
 const after = shell.children[0].children[0];
 process.stdout.write(JSON.stringify({
   shellTag: shell.tag,
@@ -314,6 +337,13 @@ process.stdout.write(JSON.stringify({
   fit: shell.dataset.fit,
   layout: [before.dataset.layout, after.dataset.layout],
   palette: after.styles.get("--frame-bg"),
+  namesUnchanged: names === card._namesDialog,
+  stoppedKeys,
+  namesHiddenWithoutEntities,
+  namesShownWithEntity: !card._namesButton.hidden,
+  defaultRows: [rowsWithoutEntities, card.getGridOptions().rows],
+  names: card._namesRows.filter(({row}) => !row.hidden)
+    .map(({field, value}) => [field, value.textContent]),
 }));
 """
     )
@@ -326,6 +356,17 @@ process.stdout.write(JSON.stringify({
         "fit": "viewport",
         "layout": ["detail", "weather"],
         "palette": "#2E3440",
+        "namesUnchanged": True,
+        "stoppedKeys": ["Escape"],
+        "namesHiddenWithoutEntities": True,
+        "namesShownWithEntity": True,
+        "defaultRows": [6, "auto"],
+        "names": [
+            [
+                "channel",
+                "Central Valley Interagency Emergency Coordination and Dispatch 32C",
+            ],
+        ],
     }
 
 

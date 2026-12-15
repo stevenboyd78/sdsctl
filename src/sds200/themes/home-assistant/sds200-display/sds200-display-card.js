@@ -1,5 +1,6 @@
 const SDS200_DISPLAY_CARD_TYPE = "sds200-display-card";
 const SDS200_DISPLAY_CARD_TAG = "sds200-display-card";
+const SDS200_DISPLAY_NAME_FIELDS = ["system", "department", "channel", "site"];
 
 const SDS200_DISPLAY_LAYOUTS = Object.freeze([
   Object.freeze({ value: "simple", label: "Simple" }),
@@ -407,6 +408,7 @@ class Sds200DisplayCard extends HTMLElement {
     this._card = null;
     this._states = {};
     this._unsubscribe = null;
+    this._namesObserver = null;
     this._updateStates = this._updateStates.bind(this);
     this.attachShadow({ mode: "open" });
   }
@@ -434,6 +436,11 @@ class Sds200DisplayCard extends HTMLElement {
       this._unsubscribe();
     }
     this._unsubscribe = null;
+    this._namesObserver?.disconnect();
+    this._namesObserver = null;
+    if (this._namesDialog?.open) {
+      this._namesDialog.close();
+    }
   }
 
   setConfig(config) {
@@ -449,11 +456,15 @@ class Sds200DisplayCard extends HTMLElement {
 
   getGridOptions() {
     return {
-      rows: 6,
+      rows: this._hasScannerNames() ? "auto" : 6,
       columns: 12,
       min_rows: 4,
       min_columns: 4,
     };
+  }
+
+  _hasScannerNames() {
+    return SDS200_DISPLAY_NAME_FIELDS.some((field) => this._config?.entities[field]);
   }
 
   _updateStates(states, unsubscribe) {
@@ -1049,13 +1060,124 @@ class Sds200DisplayCard extends HTMLElement {
         font-size: 0.85rem;
         text-align: center;
       }
+
+      .scanner-names-button:not([hidden]) {
+        display: block;
+        max-inline-size: 100%;
+        margin-block-start: 0.5rem;
+        overflow-wrap: anywhere;
+      }
+
+      /* Sections exposes row variables only for cards with an explicit height. */
+      .viewport:has(.scanner-names-button:not([hidden])) .scanner-frame {
+        --sections-height: calc(var(--row-size) * (var(--row-height) + var(--row-gap)) - var(--row-gap));
+        --names-height: calc(var(--scanner-names-height, 3rem) + 0.5rem);
+        --shell-inset: calc(2 * (var(--ha-space-2, 8px) + var(--ha-card-border-width, 1px)));
+        max-inline-size: max(0px, calc((var(--sections-height) - var(--names-height) - var(--shell-inset)) * 4 / 3));
+        margin-inline: auto;
+      }
+
+      .scanner-names-button,
+      .scanner-names-close {
+        padding: 0.4rem 0.6rem;
+        border: 1px solid var(--ha-card-border-color, currentColor);
+        border-radius: 0.35rem;
+        background: transparent;
+        color: var(--primary-text-color, CanvasText);
+        font: inherit;
+        cursor: pointer;
+      }
+
+      .scanner-names-button:focus-visible,
+      .scanner-names-close:focus-visible {
+        outline: 2px solid var(--primary-color, currentColor);
+        outline-offset: 2px;
+      }
+
+      .scanner-names {
+        box-sizing: border-box;
+        inline-size: min(28rem, calc(100% - 2rem));
+        max-block-size: calc(100dvh - 2rem);
+        padding: 0.75rem;
+        border: 1px solid var(--ha-card-border-color, currentColor);
+        border-radius: 0.5rem;
+        background: var(--ha-dialog-surface-background,
+          var(--card-background-color, var(--ha-color-surface-default, Canvas)));
+        color: var(--primary-text-color, CanvasText);
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+        overscroll-behavior: contain;
+      }
+
+      .scanner-names h2 {
+        margin: 0 0 0.5rem;
+        font-size: 1.15rem;
+      }
+
+      .scanner-names dl {
+        margin: 0.75rem 0 0;
+      }
+
+      .scanner-name-row + .scanner-name-row {
+        margin-block-start: 0.45rem;
+      }
+
+      .scanner-names dt {
+        color: var(--secondary-text-color, inherit);
+        font-size: 0.85rem;
+      }
+
+      .scanner-names dd {
+        margin: 0;
+        font-size: 1rem;
+        font-weight: 600;
+      }
     `;
 
     this._card = documentObject.createElement("ha-card");
     this._card.className = "viewport";
     this._content = documentObject.createElement("div");
     this._card.append(this._content);
+    this._buildScannerNames(documentObject);
     this.shadowRoot.append(style, this._card);
+  }
+
+  _buildScannerNames(documentObject) {
+    this._namesButton = textElement(documentObject, "button", "scanner-names-button", "Scanner names");
+    this._namesButton.type = "button";
+    this._namesButton.setAttribute("aria-haspopup", "dialog");
+
+    this._namesDialog = documentObject.createElement("dialog");
+    this._namesDialog.className = "scanner-names";
+    this._namesDialog.setAttribute("aria-labelledby", "scanner-names-heading");
+    const heading = textElement(documentObject, "h2", "", "Scanner names");
+    heading.id = "scanner-names-heading";
+
+    const form = documentObject.createElement("form");
+    form.method = "dialog";
+    const close = textElement(documentObject, "button", "scanner-names-close", "Close");
+    close.autofocus = true;
+    form.append(close);
+
+    const names = documentObject.createElement("dl");
+    this._namesRows = SDS200_DISPLAY_NAME_FIELDS.map((field) => {
+      const {label} = SDS200_DISPLAY_ENTITY_FIELDS.find(({key}) => key === field);
+      const row = documentObject.createElement("div");
+      row.className = "scanner-name-row";
+      const value = documentObject.createElement("dd");
+      row.append(textElement(documentObject, "dt", "", label), value);
+      names.append(row);
+      return {field, row, value};
+    });
+    this._namesDialog.append(heading, form, names);
+    this._namesDialog.addEventListener("keydown", (event) => {
+      // Keep the enclosing Home Assistant card editor from handling this Escape.
+      if (event.key === "Escape") {
+        event.stopPropagation();
+      }
+    });
+    this._namesButton.addEventListener("click", () => this._namesDialog.showModal());
+    this._card.append(this._namesButton, this._namesDialog);
   }
 
   _render() {
@@ -1066,6 +1188,20 @@ class Sds200DisplayCard extends HTMLElement {
       this._build();
     }
     this._card.dataset.fit = this._config.fit;
+    this._namesButton.hidden = !this._hasScannerNames();
+    if (this.isConnected && this._namesObserver === null && typeof ResizeObserver === "function") {
+      this._namesObserver = new ResizeObserver(([entry]) => {
+        this._card.style.setProperty("--scanner-names-height", `${entry.target.getBoundingClientRect().height}px`);
+      });
+      this._namesObserver.observe(this._namesButton, {box: "border-box"});
+    }
+    for (const {field, row, value} of this._namesRows) {
+      row.hidden = !this._config.entities[field];
+      const name = this._stateText(field);
+      if (value.textContent !== name) {
+        value.textContent = name;
+      }
+    }
 
     const documentObject = this.ownerDocument;
     const layout = this._resolvedLayout();

@@ -631,6 +631,91 @@ def test_waterfall_card_shares_ingress_authentication_across_card_leases() -> No
     }
 
 
+def test_waterfall_card_distinguishes_app_setup_from_stream_failures() -> None:
+    result = run_waterfall_card_javascript(
+        """
+(async () => {
+  class TestCard extends Sds200WaterfallCard {
+    attachShadow() {}
+    _build() {
+      this._status = {dataset: {}};
+      this._telemetryValues = {session: {}, rate: {}, age: {}, loss: {}, sequence: {}};
+    }
+    _schedulePaint() {}
+  }
+  const app = {component_name: "app", config: {addon: "sds200"}};
+  const outcomes = {};
+  for (const scenario of [
+    "auth", "missing", "stopped", "401", "403", "503", "format", "malformed",
+  ]) {
+    const card = new TestCard();
+    let fetches = 0;
+    let retryDelay = null;
+    window.setTimeout = (callback, delay) => {
+      if (delay === 2000) {
+        retryDelay = delay;
+        return 31;
+      }
+      return setTimeout(callback, delay);
+    };
+    card._connected = true;
+    card._intersecting = true;
+    card._ui = {panels: scenario === "missing" ? {} : {app}};
+    card._api = {callWS: async ({endpoint}) => {
+      if (endpoint === "/ingress/session") {
+        if (scenario === "auth") throw new Error("Private Supervisor error detail.");
+        return {session: "valid_session_value_1234"};
+      }
+      return {
+        state: scenario === "stopped" ? "stopped" : "started",
+        ingress: true,
+        ingress_url: "/api/hassio_ingress/valid_ingress_key/",
+      };
+    }};
+    global.fetch = async () => {
+      fetches++;
+      const status = Number(scenario);
+      if (Number.isInteger(status)) return new Response(null, {status});
+      return new Response("not JSON\\n", {
+        headers: {"content-type": scenario === "format" ? "text/html" : "application/x-ndjson"},
+      });
+    };
+    await card._startStream();
+    outcomes[scenario] = [
+      card._status.dataset.state, card._status.textContent, fetches, retryDelay,
+      sds200WaterfallIngressSession._leases,
+    ];
+  }
+  process.stdout.write(JSON.stringify(outcomes));
+})().catch((error) => {
+  process.stderr.write(error.stack);
+  process.exitCode = 1;
+});
+"""
+    )
+
+    messages = {
+        "auth": "Home Assistant App authentication is unavailable.",
+        "missing": "No sds200 Home Assistant App panel is available.",
+        "stopped": "Start the sds200 Home Assistant App to view scanner data.",
+        "401": "Home Assistant App authentication expired.",
+        "403": "Home Assistant App authentication expired.",
+        "503": "Waterfall stream is unavailable.",
+        "format": "Waterfall stream returned an unsupported format.",
+        "malformed": "Waterfall data was rejected.",
+    }
+    assert result == {
+        scenario: [
+            "error",
+            f"{message} Reconnecting…",
+            0 if scenario in {"auth", "missing", "stopped"} else 1,
+            2000,
+            0,
+        ]
+        for scenario, message in messages.items()
+    }
+
+
 def test_waterfall_card_uses_current_home_assistant_context_and_ingress_contract() -> None:
     text = waterfall_card_text()
 
