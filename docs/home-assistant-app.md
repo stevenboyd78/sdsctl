@@ -341,7 +341,10 @@ number of committed daemon audio destinations. Zero indicates an active empty
 configuration. Temporary browser audio and manual recordings leave the count
 unchanged. A reload that fails before commit preserves the previous count.
 The entity becomes unavailable when the destination coordinator or daemon is
-unavailable.
+unavailable. Check the destination itself to verify PCM delivery. On MQTT
+reconnect, the daemon publishes the current count before announcing `online`.
+The [Daemon MQTT publication guide](daemon-mqtt.md#home-assistant-mqtt-discovery)
+explains how the count is retained.
 
 The App keeps the generic daemon MQTT request-envelope command transport
 disabled. Home Assistant controls instead use seven exact dedicated QoS 0,
@@ -384,8 +387,9 @@ scanner controls.
 ### Example dashboard with native Home Assistant cards
 
 The [SDS scanner dashboard example](examples/home-assistant-mqtt-dashboard.yaml)
-uses six native Entities cards in a Sections view. It shows all 22 read-only MQTT
-Discovery entities and uses your active Home Assistant theme.
+uses six native Entities cards in a Sections view. It shows the 22 read-only
+MQTT Discovery entities that are enabled by default and uses your active Home
+Assistant theme.
 
 1. In **Settings > Devices & services**, open the MQTT integration and find your
    Uniden scanner device. Check the entity IDs on its device page and update your
@@ -602,7 +606,8 @@ You can include `uix` or `card_mod` styling settings in the YAML for any
 bundled card. If you already use [UIX](https://github.com/Lint-Free-Technology/uix)
 or [card-mod](https://github.com/thomasloven/lovelace-card-mod), the extension
 applies these settings to the card. The cards inherit Home Assistant theme
-styles without either extension.
+styles without either extension. See [Native card themes](#native-card-themes)
+for the tested setup and an example of per-card styling.
 
 After registering the resource, add **SDS200 Scanner** from the Home Assistant
 card picker. The card uses Home Assistant's built-in graphical form editor.
@@ -643,9 +648,7 @@ With `palette: theme`, the compact Scanner card follows the active Home
 Assistant theme through the native `ha-card` element. This includes the card's
 background, border, and shadow, plus the theme's title and text styling.
 Choose the theme in Home Assistant's dashboard or profile settings.
-[UIX's custom card styling](https://github.com/Lint-Free-Technology/uix/blob/master/docs/source/developers/cards.md)
-can target the native `ha-card` surface. An explicit scanner palette sets the
-scanner colors independently.
+An explicit scanner palette sets the scanner colors independently.
 
 Use the actual entity IDs created by the SDS200 MQTT Discovery device. The card
 remains deliberately read-only. Milestone 20.12.3 scanner controls are separate
@@ -828,6 +831,37 @@ node scripts/audit_web_dashboard_browser.mjs \
   --timeout-ms 30000 \
   --waterfall-screenshot-dir docs/assets/home-assistant
 ```
+
+### Native card themes
+
+Choose a Home Assistant theme for the dashboard view or profile. For example,
+select **LCARS Default** after installing HA-LCARS. The compact **SDS200
+Scanner** card follows native theme variables such as `--ha-card-background`,
+`--ha-card-border-color`, and `--ha-card-header-color` with `palette: theme`.
+The outer **SDS200 Display** card follows the same Home Assistant theme. Its
+scanner face uses the selected palette, such as `black_on_white`.
+
+If you already use UIX, add this top-level block to the YAML of the card you
+want to outline. It targets the outer card surface and leaves the Display
+scanner face in its selected palette.
+
+```yaml
+uix:
+  style: |
+    ha-card, :host(ha-card) {
+      outline: 2px dashed rgb(29, 211, 162);
+      outline-offset: -3px;
+    }
+```
+
+The stock Markdown, SDS200 Scanner, and SDS200 Display cards were compared
+in a disposable Lovelace Sections view on Home Assistant Core `2026.12.2`
+with frontend `20261125.5`. The comparison covered the default theme and
+HA-LCARS `4.1.4` with UIX `9.2.1`, at desktop (1280 × 800) and phone
+(390 × 844) viewports on initial load and refresh. The fixture used fictional
+entities and fallback fonts and focused on native cards in Lovelace.
+[HA-LCARS release](https://github.com/th3jesta/ha-lcars/releases/tag/HA-LCARS-4.1.4)
+· [UIX card styling for the tested version](https://github.com/Lint-Free-Technology/uix/blob/dba5753f481dd2da826811f8a1a17af03d64cc2a/docs/source/using/cards.md)
 
 ## Security boundary
 
