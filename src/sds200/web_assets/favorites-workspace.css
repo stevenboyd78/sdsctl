@@ -327,7 +327,9 @@ body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--
 
 :is(.edit-tools, .export-tools) { margin-top: var(--space-3); }
 .edit-tools form { margin-top: var(--space-3); }
-:is(.edit-tools, .export-tools) p:empty { display: none; }
+:is(.edit-tools, .export-tools) p:empty,
+#favorites-save-status:empty { display: none; }
+:is(#favorites-edit-status, #favorites-save-status) { scroll-margin-block-start: var(--space-2); }
 #favorites-ftp-compare-tools p { overflow-wrap: anywhere; }
 .edit-tools :is(input, select) { width: 100%; }
 .edit-tools form > div + div { margin-top: var(--space-2); }
