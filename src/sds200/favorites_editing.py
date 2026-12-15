@@ -110,7 +110,23 @@ _CHANNEL_VALUE_FIELD_INDEX = 4
 # The v1.08 C-Freq table puts saved modulation immediately after frequency.
 _CHANNEL_MODULATION_FIELD_INDEX = 5
 _CONVENTIONAL_AUDIO_OPTION_FIELD_INDEX = 6
-_CONVENTIONAL_AUDIO_OPTION_TOKENS = {"all": "", "tone-search": "TONE=Srch"}
+# The v1.08 and v2.00 Uniden Sub Audio tables list these exact saved CTCSS values.
+_CONVENTIONAL_CTCSS_TONES = (
+    "67.0", "69.3", "71.9", "74.4", "77.0", "79.7", "82.5", "85.4", "88.5",
+    "91.5", "94.8", "97.4", "100.0", "103.5", "107.2", "110.9", "114.8", "118.8",
+    "123.0", "127.3", "131.8", "136.5", "141.3", "146.2", "151.4", "156.7", "159.8",
+    "162.2", "165.5", "167.9", "171.3", "173.8", "177.3", "179.9", "183.5", "186.2",
+    "189.9", "192.8", "196.6", "199.5", "203.5", "206.5", "210.7", "218.1", "225.7",
+    "229.1", "233.6", "241.8", "250.3", "254.1",
+)
+_CONVENTIONAL_AUDIO_OPTION_TOKENS = {
+    "all": "",
+    "tone-search": "TONE=Srch",
+    **{f"ctcss-{tone}": f"TONE=C{tone}" for tone in _CONVENTIONAL_CTCSS_TONES},
+}
+_CONVENTIONAL_AUDIO_OPTIONS_BY_TOKEN = {
+    token: choice for choice, token in _CONVENTIONAL_AUDIO_OPTION_TOKENS.items()
+}
 _CONVENTIONAL_CHANNEL_MODULATION_VALUES = frozenset({"AUTO", "AM", "NFM", "FM"})
 # HPD FuncTagId uses the file specification's Service Type Table, not remote command IDs.
 _CHANNEL_SERVICE_TYPE_FIELD_INDICES = {"C-Freq": 7, "TGID": 6}
@@ -858,10 +874,7 @@ def favorites_channel_audio_option(record: FavoritesSourceRecord) -> str | None:
     if favorites_channel_modulation(record) != "NFM":
         return None
     token = record.fields[_CONVENTIONAL_AUDIO_OPTION_FIELD_INDEX]
-    return next(
-        (choice for choice, saved in _CONVENTIONAL_AUDIO_OPTION_TOKENS.items() if saved == token),
-        None,
-    )
+    return _CONVENTIONAL_AUDIO_OPTIONS_BY_TOKEN.get(token)
 
 
 def replace_favorites_channel_audio_option(

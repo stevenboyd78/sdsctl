@@ -19,7 +19,21 @@
   const DEPARTMENT_KINDS = new Set(["conventional_department", "trunk_department"]);
   const CHANNEL_DELAY_VALUES = new Set(["-10", "-5", "0", "1", "2", "3", "4", "5", "10", "30"]);
   const CHANNEL_MODULATION_VALUES = new Set(["AUTO", "AM", "NFM", "FM"]);
-  const CHANNEL_AUDIO_OPTIONS = Object.freeze({all: "All", "tone-search": "Analog Only / Tone Search"});
+  const CHANNEL_CTCSS_TONES = [
+    "67.0", "69.3", "71.9", "74.4", "77.0", "79.7", "82.5", "85.4", "88.5",
+    "91.5", "94.8", "97.4", "100.0", "103.5", "107.2", "110.9", "114.8", "118.8",
+    "123.0", "127.3", "131.8", "136.5", "141.3", "146.2", "151.4", "156.7", "159.8",
+    "162.2", "165.5", "167.9", "171.3", "173.8", "177.3", "179.9", "183.5", "186.2",
+    "189.9", "192.8", "196.6", "199.5", "203.5", "206.5", "210.7", "218.1", "225.7",
+    "229.1", "233.6", "241.8", "250.3", "254.1",
+  ];
+  const CHANNEL_AUDIO_OPTIONS = Object.freeze({
+    all: "All",
+    "tone-search": "Analog Only / Tone Search",
+    ...Object.fromEntries(CHANNEL_CTCSS_TONES.map(tone => [
+      `ctcss-${tone}`, `Analog Only / CTCSS ${tone} Hz`,
+    ])),
+  });
   const CHANNEL_VOLUME_OFFSET_VALUES = new Set(["-3", "-2", "-1", "0", "1", "2", "3"]);
   const CHANNEL_ALERT_TONE_VALUES = new Set(["Off", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
   const CHANNEL_ALERT_VOLUME_VALUES = new Set([
@@ -1581,6 +1595,12 @@
   }
 
   if (edit !== null) {
+    const ctcss = document.createElement("optgroup");
+    ctcss.label = "Analog Only / CTCSS";
+    for (const tone of CHANNEL_CTCSS_TONES) {
+      ctcss.append(new Option(`${tone} Hz`, `ctcss-${tone}`));
+    }
+    edit["channel-audio-option"].append(ctcss);
     const importFiles = edit["import-files"];
     if ("webkitdirectory" in importFiles) {
       importFiles.webkitdirectory = true;
