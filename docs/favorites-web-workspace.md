@@ -199,6 +199,8 @@ previews through its shared admission context.
    select **Off** or one of nine alerts for when a supported conventional
    channel becomes active. Choose **Change alert volume** to save **Auto**
    or a level from **1** to **15**, including while the tone is **Off**.
+   **Change alert volume** also applies to standard unbound P25 talkgroups
+   with documented saved alert tone and volume values.
    Changing the tone preserves the saved volume.
    **Change alert tone** also applies to standard unbound P25 talkgroups
    when their saved tone and alert volume both use documented values.

@@ -660,10 +660,12 @@ class FavoritesEditorSession:
     def set_channel_alert_volume(
         self, path: FavoritesNavigationPath, value: str,
     ) -> tuple[str, str]:
-        """Apply a saved conventional-channel alert volume and return its reviewed values."""
+        """Apply a saved conventional or owned P25 alert volume and return its reviewed values."""
 
+        target = self.target(path)
         intended, before, after = replace_favorites_channel_alert_volume(
-            self._intended_snapshot, self.target(path), value,
+            self._intended_snapshot, target, value,
+            owned_p25=target.record.command == "TGID" and self._owned_p25_record(path) is not None,
         )
         self._replace_intended(intended)
         return before, after

@@ -870,7 +870,8 @@ class FavoritesWebWorkspaces:
                         if channel is not None else None
                     ),
                     channel_alert_volume=(
-                        favorites_channel_alert_volume(channel) if channel is not None else None
+                        favorites_channel_alert_volume(channel, owned_p25=p25_channel is not None)
+                        if channel is not None else None
                     ),
                     channel_alert_color=(
                         favorites_channel_alert_color(channel) if channel is not None else None

@@ -958,33 +958,43 @@ def replace_favorites_channel_alert_tone(
     return intended, before, value
 
 
-def favorites_channel_alert_volume(record: FavoritesSourceRecord) -> str | None:
-    """Return the activation alert volume of a standard, unbound C-Freq row."""
-
-    if favorites_channel_alert_tone(record) is None:
+def _saved_channel_alert_volume(
+    record: FavoritesSourceRecord, *, owned_p25: bool,
+) -> tuple[int, str] | None:
+    if _saved_channel_alert_tone(record, owned_p25=owned_p25) is None:
         return None
-    return record.fields[_CHANNEL_ALERT_VOLUME_FIELD_INDEX]
+    field = (
+        _TGID_ALERT_VOLUME_FIELD_INDEX
+        if record.command == "TGID" else _CHANNEL_ALERT_VOLUME_FIELD_INDEX
+    )
+    return field, record.fields[field]
+
+
+def favorites_channel_alert_volume(
+    record: FavoritesSourceRecord, *, owned_p25: bool = False,
+) -> str | None:
+    """Return the saved alert volume for a standard conventional or owned P25 record."""
+
+    saved = _saved_channel_alert_volume(record, owned_p25=owned_p25)
+    return None if saved is None else saved[1]
 
 
 def replace_favorites_channel_alert_volume(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    owned_p25: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Replace the saved activation alert volume while keeping all other bytes."""
 
-    before = favorites_channel_alert_volume(target.record)
-    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+    saved = _saved_channel_alert_volume(target.record, owned_p25=owned_p25)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or saved is None:
         raise FavoritesRecordEditError("This channel does not have a supported alert volume.")
-    if (
-        type(value) is not str
-        or _CHANNEL_ALERT_VOLUME.fullmatch(value) is None
-        or value == before
-    ):
+    field, before = saved
+    if type(value) is not str or _CHANNEL_ALERT_VOLUME.fullmatch(value) is None or value == before:
         raise FavoritesRecordEditError("Choose a different supported alert volume.")
-    intended = _replace_favorites_record_field(
-        snapshot, target, _CHANNEL_ALERT_VOLUME_FIELD_INDEX, value,
-    )
+    intended = _replace_favorites_record_field(snapshot, target, field, value)
     return intended, before, value
 
 

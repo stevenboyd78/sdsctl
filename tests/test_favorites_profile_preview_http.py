@@ -2165,7 +2165,7 @@ def test_draft_reviews_and_exports_exact_channel_alert_tone(
             assert channel["channel_alert_volume"] == "Auto"
         else:
             assert channel["channel_tdma_slot"] == "Any"
-            assert "channel_alert_volume" not in channel
+            assert channel["channel_alert_volume"] == "Auto"
 
         review = _draft_post(client, undone["draft"], "review").json()["review"]
         assert review["edits"] == [{
@@ -2194,8 +2194,30 @@ def test_draft_reviews_and_exports_exact_channel_alert_tone(
     assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 
+@pytest.mark.parametrize(
+    ("name", "kind", "system", "department", "before_field", "after_field"),
+    [
+        (
+            "Synthetic Channel", "conventional_channel",
+            "Synthetic Conventional", "Synthetic Department",
+            b"\tNFM\t\t2\tOff\t2\t0\tOff\tAuto\t", b"\tNFM\t\t2\tOff\t2\t0\tOff\t15\t",
+        ),
+        (
+            "Synthetic Dispatch", "trunk_channel",
+            "Synthetic P25", "Synthetic Talkgroups",
+            b"\t1000\tDIGITAL\t2\t2\t0\tOff\tAuto\t", b"\t1000\tDIGITAL\t2\t2\t0\tOff\t15\t",
+        ),
+    ],
+    ids=["conventional", "p25"],
+)
 def test_draft_reviews_and_exports_exact_channel_alert_volume(
     profile_store: FavoritesProfileStore,
+    name: str,
+    kind: str,
+    system: str,
+    department: str,
+    before_field: bytes,
+    after_field: bytes,
 ) -> None:
     original = profile_store.get_profile(PROFILE_ID)
     app = create_web_dashboard_app(
@@ -2204,8 +2226,6 @@ def test_draft_reviews_and_exports_exact_channel_alert_volume(
         favorites_profile_store=profile_store,
         favorites_profile_editing=True,
     )
-    name = "Synthetic Channel"
-
     def edit(client: TestClient, state: dict, value: object, *, entry: str = name):
         node = next(node for node in state["nodes"] if node["name"] == entry)
         return _draft_post(
@@ -2223,9 +2243,9 @@ def test_draft_reviews_and_exports_exact_channel_alert_volume(
             (node["name"], node["channel_alert_volume"])
             for node in initial["nodes"] if "channel_alert_volume" in node
         ]
-        assert eligible == [(name, "Auto")]
+        assert eligible == [("Synthetic Channel", "Auto"), ("Synthetic Dispatch", "Auto")]
         assert edit(display, initial, "15").status_code == 403
-        assert edit(client, initial, "15", entry="Synthetic Dispatch").status_code == 422
+        assert edit(client, initial, "15", entry="Synthetic Talkgroup").status_code == 422
         for invalid in ("Auto", "AUTO", "Off", "0", "01", "16", "15 ", 15, True, None):
             assert edit(client, initial, invalid).status_code == 422
 
@@ -2235,14 +2255,17 @@ def test_draft_reviews_and_exports_exact_channel_alert_volume(
         undone = _draft_post(client, temporary["draft"], "undo").json()
         channel = next(node for node in undone["nodes"] if node["name"] == name)
         assert channel["channel_alert_volume"] == "15"
-        assert channel["channel_alert_tone"] == "Off"
-        assert channel["channel_volume_offset"] == "0"
+        if kind == "conventional_channel":
+            assert channel["channel_alert_tone"] == "Off"
+            assert channel["channel_volume_offset"] == "0"
+        else:
+            assert channel["channel_tdma_slot"] == "Any"
 
         review = _draft_post(client, undone["draft"], "review").json()["review"]
         assert review["edits"] == [{
             "operation": "channel-alert-volume",
-            "kind": "conventional_channel",
-            "parents": ["Synthetic Favorites", "Synthetic Conventional", "Synthetic Department"],
+            "kind": kind,
+            "parents": ["Synthetic Favorites", system, department],
             "entry": name,
             "before": "Auto",
             "after": "15",
@@ -2253,11 +2276,7 @@ def test_draft_reviews_and_exports_exact_channel_alert_volume(
         ).json() == {"profile_id": PROFILE_ID, "revision": 2}
 
         baseline_hpd = original.snapshot.documents[0].content
-        expected_hpd = baseline_hpd.replace(
-            b"\tNFM\t\t2\tOff\t2\t0\tOff\tAuto\t",
-            b"\tNFM\t\t2\tOff\t2\t0\tOff\t15\t",
-            1,
-        )
+        expected_hpd = baseline_hpd.replace(before_field, after_field, 1)
         for revision, hpd in ((1, baseline_hpd), (2, expected_hpd)):
             response = client.post(
                 _EXPORT_PATH, headers=_CREATION_HEADERS,
