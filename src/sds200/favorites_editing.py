@@ -110,7 +110,38 @@ _CHANNEL_VALUE_FIELD_INDEX = 4
 # The v1.08 C-Freq table puts saved modulation immediately after frequency.
 _CHANNEL_MODULATION_FIELD_INDEX = 5
 _CONVENTIONAL_AUDIO_OPTION_FIELD_INDEX = 6
-_CONVENTIONAL_AUDIO_OPTION_TOKENS = {"all": "", "tone-search": "TONE=Srch"}
+# The v1.08 and v2.00 Uniden Sub Audio tables list these exact saved CTCSS values.
+_CONVENTIONAL_CTCSS_TONES = (
+    "67.0", "69.3", "71.9", "74.4", "77.0", "79.7", "82.5", "85.4", "88.5",
+    "91.5", "94.8", "97.4", "100.0", "103.5", "107.2", "110.9", "114.8", "118.8",
+    "123.0", "127.3", "131.8", "136.5", "141.3", "146.2", "151.4", "156.7", "159.8",
+    "162.2", "165.5", "167.9", "171.3", "173.8", "177.3", "179.9", "183.5", "186.2",
+    "189.9", "192.8", "196.6", "199.5", "203.5", "206.5", "210.7", "218.1", "225.7",
+    "229.1", "233.6", "241.8", "250.3", "254.1",
+)
+# The same tables give these three-character unlocked DCS spellings.
+_CONVENTIONAL_DCS_CODES = (
+    "006", "007", "015", "017", "021", "023", "025", "026", "031", "032", "036",
+    "043", "047", "050", "051", "053", "054", "065", "071", "072", "073", "074",
+    "114", "115", "116", "122", "125", "131", "132", "134", "141", "143", "145",
+    "152", "155", "156", "162", "165", "172", "174", "205", "212", "214", "223",
+    "225", "226", "243", "244", "245", "246", "251", "252", "255", "261", "263",
+    "265", "266", "271", "274", "306", "311", "315", "325", "331", "332", "343",
+    "346", "351", "356", "364", "365", "371", "411", "412", "413", "423", "431",
+    "432", "445", "446", "452", "454", "455", "462", "464", "465", "466", "503",
+    "506", "516", "523", "526", "532", "546", "565", "606", "612", "624", "627",
+    "631", "632", "654", "662", "664", "703", "712", "723", "731", "732", "734",
+    "743", "754",
+)
+_CONVENTIONAL_AUDIO_OPTION_TOKENS = {
+    "all": "",
+    "tone-search": "TONE=Srch",
+    **{f"ctcss-{tone}": f"TONE=C{tone}" for tone in _CONVENTIONAL_CTCSS_TONES},
+    **{f"dcs-{code}": f"TONE=D{code}" for code in _CONVENTIONAL_DCS_CODES},
+}
+_CONVENTIONAL_AUDIO_OPTIONS_BY_TOKEN = {
+    token: choice for choice, token in _CONVENTIONAL_AUDIO_OPTION_TOKENS.items()
+}
 _CONVENTIONAL_CHANNEL_MODULATION_VALUES = frozenset({"AUTO", "AM", "NFM", "FM"})
 # HPD FuncTagId uses the file specification's Service Type Table, not remote command IDs.
 _CHANNEL_SERVICE_TYPE_FIELD_INDICES = {"C-Freq": 7, "TGID": 6}
@@ -160,17 +191,22 @@ _CHANNEL_ATTENUATION_FIELD_INDEX = 8
 _CHANNEL_DELAY_FIELD_INDEX = 9
 _TGID_DELAY_FIELD_INDEX = 7
 _CHANNEL_VOLUME_OFFSET_FIELD_INDEX = 10
+_TGID_VOLUME_OFFSET_FIELD_INDEX = 8
 _CHANNEL_ALERT_TONE_FIELD_INDEX = 11
 _CHANNEL_ALERT_VOLUME_FIELD_INDEX = 12
 _CHANNEL_ALERT_COLOR_FIELD_INDEX = 13
 _CHANNEL_ALERT_PATTERN_FIELD_INDEX = 14
-_CONVENTIONAL_CHANNEL_ALERT_TONE = re.compile(r"Off|[1-9]")
-_CONVENTIONAL_CHANNEL_ALERT_VOLUME = re.compile(r"Auto|[1-9]|1[0-5]")
-_CONVENTIONAL_CHANNEL_ALERT_COLORS = frozenset(
+_TGID_ALERT_TONE_FIELD_INDEX = 9
+_TGID_ALERT_VOLUME_FIELD_INDEX = 10
+_TGID_ALERT_COLOR_FIELD_INDEX = 11
+_TGID_ALERT_PATTERN_FIELD_INDEX = 12
+_CHANNEL_ALERT_TONE = re.compile(r"Off|[1-9]")
+_CHANNEL_ALERT_VOLUME = re.compile(r"Auto|[1-9]|1[0-5]")
+_CHANNEL_ALERT_COLORS = frozenset(
     {"Off", "Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"},
 )
-_CONVENTIONAL_CHANNEL_ALERT_PATTERNS = frozenset({"On", "Slow Blink", "Fast Blink"})
-_CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES = frozenset({"-3", "-2", "-1", "0", "1", "2", "3"})
+_CHANNEL_ALERT_PATTERNS = frozenset({"On", "Slow Blink", "Fast Blink"})
+_CHANNEL_VOLUME_OFFSET_VALUES = frozenset({"-3", "-2", "-1", "0", "1", "2", "3"})
 _P25_TALKGROUP_DELAY_VALUES = frozenset({"0", "1", "2", "3", "4", "5", "10", "30"})
 _CONVENTIONAL_CHANNEL_DELAY_VALUES = _P25_TALKGROUP_DELAY_VALUES | {"-10", "-5"}
 _CHANNEL_FIELD_COUNTS = {"C-Freq": 18, "TGID": 17}
@@ -853,10 +889,7 @@ def favorites_channel_audio_option(record: FavoritesSourceRecord) -> str | None:
     if favorites_channel_modulation(record) != "NFM":
         return None
     token = record.fields[_CONVENTIONAL_AUDIO_OPTION_FIELD_INDEX]
-    return next(
-        (choice for choice, saved in _CONVENTIONAL_AUDIO_OPTION_TOKENS.items() if saved == token),
-        None,
-    )
+    return _CONVENTIONAL_AUDIO_OPTIONS_BY_TOKEN.get(token)
 
 
 def replace_favorites_channel_audio_option(
@@ -877,164 +910,215 @@ def replace_favorites_channel_audio_option(
     return intended, before, value
 
 
-def favorites_channel_volume_offset(record: FavoritesSourceRecord) -> str | None:
-    """Return the saved volume offset for a standard, unbound C-Freq row."""
+def _channel_volume_offset_field(record: FavoritesSourceRecord, *, owned_p25: bool) -> int | None:
+    if _is_standard_conventional_channel(record) and favorites_channel_value(record) is not None:
+        return _CHANNEL_VOLUME_OFFSET_FIELD_INDEX
+    if owned_p25 and favorites_p25_tdma_slot(record) is not None:
+        return _TGID_VOLUME_OFFSET_FIELD_INDEX
+    return None
 
-    if not _is_standard_conventional_channel(record) or favorites_channel_value(record) is None:
+
+def favorites_channel_volume_offset(
+    record: FavoritesSourceRecord, *, owned_p25: bool = False,
+) -> str | None:
+    """Return the saved volume offset for a standard conventional or owned P25 record."""
+
+    field = _channel_volume_offset_field(record, owned_p25=owned_p25)
+    if field is None:
         return None
-    value = record.fields[_CHANNEL_VOLUME_OFFSET_FIELD_INDEX]
-    return value if value in _CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES else None
+    value = record.fields[field]
+    return value if value in _CHANNEL_VOLUME_OFFSET_VALUES else None
 
 
 def replace_favorites_channel_volume_offset(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    owned_p25: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Replace only the saved volume offset of the exact channel record."""
 
-    before = favorites_channel_volume_offset(target.record)
-    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+    field = _channel_volume_offset_field(target.record, owned_p25=owned_p25)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or field is None:
         raise FavoritesRecordEditError("This channel does not have a supported volume offset.")
-    if (
-        type(value) is not str
-        or value not in _CONVENTIONAL_CHANNEL_VOLUME_OFFSET_VALUES
-        or value == before
-    ):
+    before = target.record.fields[field]
+    if before not in _CHANNEL_VOLUME_OFFSET_VALUES:
+        raise FavoritesRecordEditError("This channel does not have a supported volume offset.")
+    if type(value) is not str or value not in _CHANNEL_VOLUME_OFFSET_VALUES or value == before:
         raise FavoritesRecordEditError("Choose a different supported volume offset.")
-    intended = _replace_favorites_record_field(
-        snapshot, target, _CHANNEL_VOLUME_OFFSET_FIELD_INDEX, value,
-    )
+    intended = _replace_favorites_record_field(snapshot, target, field, value)
     return intended, before, value
 
 
-def favorites_channel_alert_tone(record: FavoritesSourceRecord) -> str | None:
-    """Return the activation alert tone of a standard, unbound C-Freq row."""
+def _saved_channel_alert_tone(
+    record: FavoritesSourceRecord, *, owned_p25: bool,
+) -> tuple[int, str] | None:
+    if _is_standard_conventional_channel(record) and favorites_channel_value(record) is not None:
+        tone_field = _CHANNEL_ALERT_TONE_FIELD_INDEX
+        volume_field = _CHANNEL_ALERT_VOLUME_FIELD_INDEX
+    elif owned_p25 and favorites_p25_tdma_slot(record) is not None:
+        tone_field = _TGID_ALERT_TONE_FIELD_INDEX
+        volume_field = _TGID_ALERT_VOLUME_FIELD_INDEX
+    else:
+        return None
+    tone = record.fields[tone_field]
+    if (
+        _CHANNEL_ALERT_TONE.fullmatch(tone) is None
+        or _CHANNEL_ALERT_VOLUME.fullmatch(record.fields[volume_field]) is None
+    ):
+        return None
+    return tone_field, tone
 
-    if not _is_standard_conventional_channel(record) or favorites_channel_value(record) is None:
-        return None
-    fields = record.fields
-    alert_volume = fields[_CHANNEL_ALERT_VOLUME_FIELD_INDEX]
-    if _CONVENTIONAL_CHANNEL_ALERT_VOLUME.fullmatch(alert_volume) is None:
-        return None
-    value = fields[_CHANNEL_ALERT_TONE_FIELD_INDEX]
-    return value if _CONVENTIONAL_CHANNEL_ALERT_TONE.fullmatch(value) is not None else None
+
+def favorites_channel_alert_tone(
+    record: FavoritesSourceRecord, *, owned_p25: bool = False,
+) -> str | None:
+    """Return the saved activation alert tone for a standard conventional or owned P25 record."""
+
+    saved = _saved_channel_alert_tone(record, owned_p25=owned_p25)
+    return None if saved is None else saved[1]
 
 
 def replace_favorites_channel_alert_tone(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    owned_p25: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Replace the saved activation alert tone while retaining other record bytes."""
 
-    before = favorites_channel_alert_tone(target.record)
-    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+    saved = _saved_channel_alert_tone(target.record, owned_p25=owned_p25)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or saved is None:
         raise FavoritesRecordEditError("This channel does not have a supported alert tone.")
-    if (
-        type(value) is not str
-        or _CONVENTIONAL_CHANNEL_ALERT_TONE.fullmatch(value) is None
-        or value == before
-    ):
+    field, before = saved
+    if type(value) is not str or _CHANNEL_ALERT_TONE.fullmatch(value) is None or value == before:
         raise FavoritesRecordEditError("Choose a different supported alert tone.")
-    intended = _replace_favorites_record_field(
-        snapshot, target, _CHANNEL_ALERT_TONE_FIELD_INDEX, value,
-    )
+    intended = _replace_favorites_record_field(snapshot, target, field, value)
     return intended, before, value
 
 
-def favorites_channel_alert_volume(record: FavoritesSourceRecord) -> str | None:
-    """Return the activation alert volume of a standard, unbound C-Freq row."""
-
-    if favorites_channel_alert_tone(record) is None:
+def _saved_channel_alert_volume(
+    record: FavoritesSourceRecord, *, owned_p25: bool,
+) -> tuple[int, str] | None:
+    if _saved_channel_alert_tone(record, owned_p25=owned_p25) is None:
         return None
-    return record.fields[_CHANNEL_ALERT_VOLUME_FIELD_INDEX]
+    field = (
+        _TGID_ALERT_VOLUME_FIELD_INDEX
+        if record.command == "TGID" else _CHANNEL_ALERT_VOLUME_FIELD_INDEX
+    )
+    return field, record.fields[field]
+
+
+def favorites_channel_alert_volume(
+    record: FavoritesSourceRecord, *, owned_p25: bool = False,
+) -> str | None:
+    """Return the saved alert volume for a standard conventional or owned P25 record."""
+
+    saved = _saved_channel_alert_volume(record, owned_p25=owned_p25)
+    return None if saved is None else saved[1]
 
 
 def replace_favorites_channel_alert_volume(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    owned_p25: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Replace the saved activation alert volume while keeping all other bytes."""
 
-    before = favorites_channel_alert_volume(target.record)
-    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+    saved = _saved_channel_alert_volume(target.record, owned_p25=owned_p25)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or saved is None:
         raise FavoritesRecordEditError("This channel does not have a supported alert volume.")
-    if (
-        type(value) is not str
-        or _CONVENTIONAL_CHANNEL_ALERT_VOLUME.fullmatch(value) is None
-        or value == before
-    ):
+    field, before = saved
+    if type(value) is not str or _CHANNEL_ALERT_VOLUME.fullmatch(value) is None or value == before:
         raise FavoritesRecordEditError("Choose a different supported alert volume.")
-    intended = _replace_favorites_record_field(
-        snapshot, target, _CHANNEL_ALERT_VOLUME_FIELD_INDEX, value,
-    )
+    intended = _replace_favorites_record_field(snapshot, target, field, value)
     return intended, before, value
 
 
-def favorites_channel_alert_color(record: FavoritesSourceRecord) -> str | None:
+def _saved_channel_alert_light_fields(
+    record: FavoritesSourceRecord, *, owned_p25: bool,
+) -> tuple[int, int] | None:
+    if _is_standard_conventional_channel(record) and favorites_channel_value(record) is not None:
+        color_field = _CHANNEL_ALERT_COLOR_FIELD_INDEX
+        pattern_field = _CHANNEL_ALERT_PATTERN_FIELD_INDEX
+    elif owned_p25 and favorites_p25_tdma_slot(record) is not None:
+        color_field = _TGID_ALERT_COLOR_FIELD_INDEX
+        pattern_field = _TGID_ALERT_PATTERN_FIELD_INDEX
+    else:
+        return None
+    if (
+        record.fields[color_field] not in _CHANNEL_ALERT_COLORS
+        or record.fields[pattern_field] not in _CHANNEL_ALERT_PATTERNS
+    ):
+        return None
+    return color_field, pattern_field
+
+
+def favorites_channel_alert_color(
+    record: FavoritesSourceRecord, *, owned_p25: bool = False,
+) -> str | None:
     """Return an editable alert light setting when the saved pattern is recognized."""
 
-    if not _is_standard_conventional_channel(record) or favorites_channel_value(record) is None:
-        return None
-    fields = record.fields
-    if fields[_CHANNEL_ALERT_PATTERN_FIELD_INDEX] not in _CONVENTIONAL_CHANNEL_ALERT_PATTERNS:
-        return None
-    value = fields[_CHANNEL_ALERT_COLOR_FIELD_INDEX]
-    return value if value in _CONVENTIONAL_CHANNEL_ALERT_COLORS else None
+    fields = _saved_channel_alert_light_fields(record, owned_p25=owned_p25)
+    return None if fields is None else record.fields[fields[0]]
 
 
 def replace_favorites_channel_alert_color(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    owned_p25: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Replace one saved alert light setting while preserving the pattern."""
 
-    before = favorites_channel_alert_color(target.record)
-    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+    fields = _saved_channel_alert_light_fields(target.record, owned_p25=owned_p25)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or fields is None:
         raise FavoritesRecordEditError("This channel does not have a supported alert color.")
-    if (
-        type(value) is not str
-        or value not in _CONVENTIONAL_CHANNEL_ALERT_COLORS
-        or value == before
-    ):
+    color_field, _ = fields
+    before = target.record.fields[color_field]
+    if type(value) is not str or value not in _CHANNEL_ALERT_COLORS or value == before:
         raise FavoritesRecordEditError("Choose a different supported alert color.")
-    intended = _replace_favorites_record_field(
-        snapshot, target, _CHANNEL_ALERT_COLOR_FIELD_INDEX, value,
-    )
+    intended = _replace_favorites_record_field(snapshot, target, color_field, value)
     return intended, before, value
 
 
-def favorites_channel_alert_pattern(record: FavoritesSourceRecord) -> str | None:
+def favorites_channel_alert_pattern(
+    record: FavoritesSourceRecord, *, owned_p25: bool = False,
+) -> str | None:
     """Return the editable pattern for a supported named alert light."""
 
-    color = favorites_channel_alert_color(record)
-    if color is None or color == "Off":
+    fields = _saved_channel_alert_light_fields(record, owned_p25=owned_p25)
+    if fields is None:
         return None
-    return record.fields[_CHANNEL_ALERT_PATTERN_FIELD_INDEX]
+    color_field, pattern_field = fields
+    return None if record.fields[color_field] == "Off" else record.fields[pattern_field]
 
 
 def replace_favorites_channel_alert_pattern(
     snapshot: FavoritesStorageSnapshot,
     target: FavoritesRecordTarget,
     value: str,
+    *,
+    owned_p25: bool = False,
 ) -> tuple[FavoritesStorageSnapshot, str, str]:
     """Replace one saved alert pattern while preserving its named color."""
 
-    before = favorites_channel_alert_pattern(target.record)
-    if target.source_kind is not FavoritesRecordSourceKind.HPD or before is None:
+    record = target.record
+    fields = _saved_channel_alert_light_fields(record, owned_p25=owned_p25)
+    if target.source_kind is not FavoritesRecordSourceKind.HPD or fields is None:
         raise FavoritesRecordEditError("This channel does not have a supported alert pattern.")
-    if (
-        type(value) is not str
-        or value not in _CONVENTIONAL_CHANNEL_ALERT_PATTERNS
-        or value == before
-    ):
+    color_field, pattern_field = fields
+    if record.fields[color_field] == "Off":
+        raise FavoritesRecordEditError("This channel does not have a supported alert pattern.")
+    before = record.fields[pattern_field]
+    if type(value) is not str or value not in _CHANNEL_ALERT_PATTERNS or value == before:
         raise FavoritesRecordEditError("Choose a different supported alert pattern.")
-    intended = _replace_favorites_record_field(
-        snapshot, target, _CHANNEL_ALERT_PATTERN_FIELD_INDEX, value,
-    )
+    intended = _replace_favorites_record_field(snapshot, target, pattern_field, value)
     return intended, before, value
 
 

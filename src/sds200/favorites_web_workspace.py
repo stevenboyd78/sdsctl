@@ -863,19 +863,24 @@ class FavoritesWebWorkspaces:
                     ),
                     channel_audio_option=audio_option,
                     channel_volume_offset=(
-                        favorites_channel_volume_offset(channel) if channel is not None else None
+                        favorites_channel_volume_offset(channel, owned_p25=p25_channel is not None)
+                        if channel is not None else None
                     ),
                     channel_alert_tone=(
-                        favorites_channel_alert_tone(channel) if channel is not None else None
+                        favorites_channel_alert_tone(channel, owned_p25=p25_channel is not None)
+                        if channel is not None else None
                     ),
                     channel_alert_volume=(
-                        favorites_channel_alert_volume(channel) if channel is not None else None
+                        favorites_channel_alert_volume(channel, owned_p25=p25_channel is not None)
+                        if channel is not None else None
                     ),
                     channel_alert_color=(
-                        favorites_channel_alert_color(channel) if channel is not None else None
+                        favorites_channel_alert_color(channel, owned_p25=p25_channel is not None)
+                        if channel is not None else None
                     ),
                     channel_alert_pattern=(
-                        favorites_channel_alert_pattern(channel) if channel is not None else None
+                        favorites_channel_alert_pattern(channel, owned_p25=p25_channel is not None)
+                        if channel is not None else None
                     ),
                     channel_number_tag=(
                         favorites_channel_number_tag(channel) if channel is not None else None

@@ -850,6 +850,45 @@ def test_volume_offset_ignores_unproven_conventional_rows(old: bytes, new: bytes
     assert snapshot.documents[0].content == existing
 
 
+@pytest.mark.parametrize("value", ["-3", "3"])
+def test_p25_volume_offset_requires_owner_and_preserves_exact_bytes(value: str) -> None:
+    original = _snapshot()
+    target = select_favorites_record_target(original, 14, document_index=0)
+    assert favorites_channel_volume_offset(target.record) is None
+    assert favorites_channel_volume_offset(target.record, owned_p25=True) == "0"
+    with pytest.raises(FavoritesRecordEditError, match="supported volume offset"):
+        replace_favorites_channel_volume_offset(original, target, value)
+
+    changed, before, after = replace_favorites_channel_volume_offset(
+        original, target, value, owned_p25=True,
+    )
+    assert (before, after) == ("0", value)
+    assert changed.catalog_bytes == original.catalog_bytes
+    assert changed.documents[0].content == _HPD.replace(
+        b"\t1000\tDIGITAL\t2\t2\t0\tOff\t",
+        f"\t1000\tDIGITAL\t2\t2\t{value}\tOff\t".encode("ascii"), 1,
+    )
+    edited = select_favorites_record_target(changed, 14, document_index=0)
+    restored, _, _ = replace_favorites_channel_volume_offset(
+        changed, edited, "0", owned_p25=True,
+    )
+    assert restored == original
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_volume_offset(changed, target, "-2", owned_p25=True)
+
+
+def test_p25_unknown_volume_offset_is_preserved() -> None:
+    hpd = _HPD.replace(
+        b"\t1000\tDIGITAL\t2\t2\t0\tOff\t", b"\t1000\tDIGITAL\t2\t2\t+2\tOff\t", 1,
+    )
+    snapshot = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(snapshot, 14, document_index=0)
+    assert favorites_channel_volume_offset(target.record, owned_p25=True) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported volume offset"):
+        replace_favorites_channel_volume_offset(snapshot, target, "2", owned_p25=True)
+    assert snapshot.documents[0].content == hpd
+
+
 _ALERT_TONE_FIELD = b"\tNFM\t\t2\tOff\t2\t0\tOff\tAuto\t"
 
 
@@ -906,6 +945,49 @@ def test_alert_tone_ignores_unproven_conventional_rows(old: bytes, new: bytes) -
     assert original.documents[0].content == hpd
 
 
+@pytest.mark.parametrize(("before", "after", "volume"), [("Off", "8", "Auto"), ("9", "Off", "7")])
+def test_p25_alert_tone_requires_owner_and_preserves_saved_volume(
+    before: str, after: str, volume: str,
+) -> None:
+    original_fields = b"\t1000\tDIGITAL\t2\t2\t0\tOff\tAuto\tOff\tOn\t"
+    prefix = b"\t1000\tDIGITAL\t2\t2\t-2\t"
+    before_fields = prefix + f"{before}\t{volume}\tBlue\tSlow Blink\t".encode("ascii")
+    after_fields = prefix + f"{after}\t{volume}\tBlue\tSlow Blink\t".encode("ascii")
+    hpd = _HPD.replace(original_fields, before_fields, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 14, document_index=0)
+    assert favorites_channel_alert_tone(target.record) is None
+    assert favorites_channel_alert_tone(target.record, owned_p25=True) == before
+    with pytest.raises(FavoritesRecordEditError, match="supported alert tone"):
+        replace_favorites_channel_alert_tone(original, target, after)
+
+    changed, saved_before, saved_after = replace_favorites_channel_alert_tone(
+        original, target, after, owned_p25=True,
+    )
+    assert (saved_before, saved_after) == (before, after)
+    assert changed.catalog_bytes == original.catalog_bytes
+    assert changed.documents[0].content == _HPD.replace(original_fields, after_fields, 1)
+    edited = select_favorites_record_target(changed, 14, document_index=0)
+    restored, _, _ = replace_favorites_channel_alert_tone(changed, edited, before, owned_p25=True)
+    assert restored == original
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_alert_tone(changed, target, after, owned_p25=True)
+
+
+@pytest.mark.parametrize(("tone", "volume"), [("01", "Auto"), ("Off", "16"), ("Off", "auto")])
+def test_p25_unrecognized_alert_pair_remains_opaque(tone: str, volume: str) -> None:
+    existing = _HPD.replace(
+        b"\t1000\tDIGITAL\t2\t2\t0\tOff\tAuto\t",
+        f"\t1000\tDIGITAL\t2\t2\t0\t{tone}\t{volume}\t".encode("ascii"), 1,
+    )
+    original = _snapshot(documents=(("f_000001.hpd", existing),))
+    target = select_favorites_record_target(original, 14, document_index=0)
+    assert favorites_channel_alert_tone(target.record, owned_p25=True) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported alert tone"):
+        replace_favorites_channel_alert_tone(original, target, "1", owned_p25=True)
+    assert original.documents[0].content == existing
+
+
 @pytest.mark.parametrize("after", ("Auto", *(str(level) for level in range(1, 16))))
 def test_alert_volume_changes_only_its_saved_field(after: str) -> None:
     before = "7" if after == "Auto" else "Auto"
@@ -955,6 +1037,49 @@ def test_alert_volume_ignores_unproven_conventional_rows(old: bytes, new: bytes)
     with pytest.raises(FavoritesRecordEditError, match="supported alert volume"):
         replace_favorites_channel_alert_volume(original, target, "15")
     assert original.documents[0].content == hpd
+
+
+@pytest.mark.parametrize(("tone", "before", "after"), [("Off", "Auto", "15"), ("8", "7", "Auto")])
+def test_p25_alert_volume_requires_owner_and_preserves_saved_tone(
+    tone: str, before: str, after: str,
+) -> None:
+    original_fields = b"\t1000\tDIGITAL\t2\t2\t0\tOff\tAuto\tOff\tOn\t"
+    prefix = f"\t1000\tDIGITAL\t2\t2\t-2\t{tone}\t".encode("ascii")
+    before_fields = prefix + f"{before}\tBlue\tSlow Blink\t".encode("ascii")
+    after_fields = prefix + f"{after}\tBlue\tSlow Blink\t".encode("ascii")
+    hpd = _HPD.replace(original_fields, before_fields, 1)
+    original = _snapshot(documents=(("f_000001.hpd", hpd),))
+    target = select_favorites_record_target(original, 14, document_index=0)
+    assert favorites_channel_alert_volume(target.record) is None
+    assert favorites_channel_alert_volume(target.record, owned_p25=True) == before
+    with pytest.raises(FavoritesRecordEditError, match="supported alert volume"):
+        replace_favorites_channel_alert_volume(original, target, after)
+
+    changed, saved_before, saved_after = replace_favorites_channel_alert_volume(
+        original, target, after, owned_p25=True,
+    )
+    assert (saved_before, saved_after) == (before, after)
+    assert changed.catalog_bytes == original.catalog_bytes
+    assert changed.documents[0].content == _HPD.replace(original_fields, after_fields, 1)
+    edited = select_favorites_record_target(changed, 14, document_index=0)
+    restored, _, _ = replace_favorites_channel_alert_volume(changed, edited, before, owned_p25=True)
+    assert restored == original
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_alert_volume(changed, target, after, owned_p25=True)
+
+
+@pytest.mark.parametrize(("tone", "volume"), [("01", "Auto"), ("Off", "16"), ("Off", "auto")])
+def test_p25_unrecognized_alert_pair_cannot_change_volume(tone: str, volume: str) -> None:
+    existing = _HPD.replace(
+        b"\t1000\tDIGITAL\t2\t2\t0\tOff\tAuto\t",
+        f"\t1000\tDIGITAL\t2\t2\t0\t{tone}\t{volume}\t".encode("ascii"), 1,
+    )
+    original = _snapshot(documents=(("f_000001.hpd", existing),))
+    target = select_favorites_record_target(original, 14, document_index=0)
+    assert favorites_channel_alert_volume(target.record, owned_p25=True) is None
+    with pytest.raises(FavoritesRecordEditError, match="supported alert volume"):
+        replace_favorites_channel_alert_volume(original, target, "1", owned_p25=True)
+    assert original.documents[0].content == existing
 
 
 @pytest.mark.parametrize("pattern", (b"On", b"Slow Blink", b"Fast Blink"))
@@ -1671,4 +1796,64 @@ def test_create_requires_exact_template_type() -> None:
             snapshot,
             anchor,
             object(),
+        )
+
+
+@pytest.mark.parametrize("pattern", ("On", "Slow Blink", "Fast Blink"))
+@pytest.mark.parametrize(
+    "color", ("Off", "Blue", "Red", "Magenta", "Green", "Cyan", "Yellow", "White"),
+)
+def test_p25_alert_light_edits_preserve_exact_pair_bytes(color: str, pattern: str) -> None:
+    lines = _HPD.splitlines(keepends=True)
+    index = next(i for i, line in enumerate(lines) if line.startswith(b"TGID\t"))
+    fields = lines[index].split(b"\t")
+    assert len(fields) == 17 and fields[10:14] == [b"Off", b"Auto", b"Off", b"On"]
+    fields[9:14] = [b"-2", b"8", b"7", color.encode("ascii"), pattern.encode("ascii")]
+
+    def exact_snapshot(row: list[bytes]) -> FavoritesStorageSnapshot:
+        hpd = b"".join((*lines[:index], b"\t".join(row), *lines[index + 1:]))
+        return _snapshot(documents=(("f_000001.hpd", hpd), ("f_000002.hpd", _HPD)))
+
+    original = exact_snapshot(fields)
+    target = select_favorites_record_target(original, index, document_index=0)
+    assert favorites_channel_alert_color(target.record) is None
+    assert favorites_channel_alert_pattern(target.record) is None
+    assert favorites_channel_alert_color(target.record, owned_p25=True) == color
+    assert favorites_channel_alert_pattern(target.record, owned_p25=True) == (
+        None if color == "Off" else pattern
+    )
+
+    new_color = "Blue" if color == "Off" else "Off"
+    changed, before, after = replace_favorites_channel_alert_color(
+        original, target, new_color, owned_p25=True,
+    )
+    expected_fields = fields.copy()
+    expected_fields[12] = new_color.encode("ascii")
+    assert (before, after) == (color, new_color)
+    assert changed == exact_snapshot(expected_fields)
+    next_target = select_favorites_record_target(changed, index, document_index=0)
+    assert replace_favorites_channel_alert_color(
+        changed, next_target, color, owned_p25=True,
+    )[0] == original
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_alert_color(changed, target, new_color, owned_p25=True)
+
+    lit, lit_target = (changed, next_target) if color == "Off" else (original, target)
+    new_pattern = "Slow Blink" if pattern == "On" else "On"
+    changed_pattern, before, after = replace_favorites_channel_alert_pattern(
+        lit, lit_target, new_pattern, owned_p25=True,
+    )
+    expected_fields = fields.copy()
+    if color == "Off":
+        expected_fields[12] = b"Blue"
+    expected_fields[13] = new_pattern.encode("ascii")
+    assert (before, after) == (pattern, new_pattern)
+    assert changed_pattern == exact_snapshot(expected_fields)
+    next_target = select_favorites_record_target(changed_pattern, index, document_index=0)
+    assert replace_favorites_channel_alert_pattern(
+        changed_pattern, next_target, pattern, owned_p25=True,
+    )[0] == lit
+    with pytest.raises(FavoritesRecordEditError, match="no longer matches"):
+        replace_favorites_channel_alert_pattern(
+            changed_pattern, lit_target, new_pattern, owned_p25=True,
         )
