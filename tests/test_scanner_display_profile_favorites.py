@@ -5,6 +5,7 @@ import os
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -42,6 +43,7 @@ from sds200.scanner_display_profile_storage import (
     ProfileStorageFailure,
     initialize_display_profile_storage,
 )
+from tests.test_favorites_storage_usb import _explicit_usb_path_fixture
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX durable storage foundation")
 
@@ -481,6 +483,82 @@ def test_mounted_usb_cli_accepts_once_and_confirms_exact_daemon_revision(
     output = capsys.readouterr()
     assert "exact accepted Favorites profile revision" in output.out
     assert "PRIVATE_SENTINEL" not in output.out + output.err
+
+
+def test_mounted_usb_cli_requires_same_mount_for_review_and_commit(
+    state: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mountinfo, block, mount, favorites = _explicit_usb_path_fixture(tmp_path, writable=False)
+    profile = mount / "BCDx36HP" / "profile.cfg"
+    profile.write_bytes(PROFILE)
+    document = favorites / "f_000001.hpd"
+    document.write_bytes(FAVORITES.documents[0].content)
+    (favorites / "f_list.cfg").write_bytes(FAVORITES.catalog_bytes)
+    manifest = _usb_cli_manifest(tmp_path, state)
+    prior = _repository(
+        state,
+        _SequenceAcquisition([_acquisition(OTHER_PROFILE), _acquisition(OTHER_PROFILE)]),
+    )
+    accepted = prior.commit(prior.prepare(BINDING, acquired_at=NOW), imported_at=NOW)
+    state_path = state / "accepted-profile.json"
+    previous_state = state_path.read_bytes(), state_path.stat().st_ino
+
+    def selected_files() -> list[tuple[bytes, int, int]]:
+        return [
+            (path.read_bytes(), path.stat().st_ino, path.stat().st_mtime_ns)
+            for path in (profile, document, favorites / "f_list.cfg")
+        ]
+
+    before = selected_files()
+    original_mountid, separator, original_record = mountinfo.read_text().partition(" ")
+    replacement_mountid = str(int(original_mountid) + 1)
+    reloads: list[str] = []
+
+    def reload(configuration: ScannerDisplayConfiguration, socket: Path) -> dict[str, object]:
+        reloads.append(str(socket))
+        current = configuration.repository().inspect().profile.last_good
+        assert current is not None
+        return _reload_projection(current.profile.revision)
+
+    def replace_mount_at_approval(_args: object, question: str) -> bool:
+        assert question == "Accept this mounted USB scanner display profile?"
+        mountinfo.write_text(replacement_mountid + separator + original_record)
+        return True
+
+    monkeypatch.setattr(
+        favorites_profile,
+        "FavoritesMountedUsbDisplayProfileSource",
+        partial(
+            FavoritesMountedUsbDisplayProfileSource,
+            mountinfo_path=mountinfo,
+            sys_dev_block_directory=block,
+        ),
+    )
+    monkeypatch.setattr(profile_cli, "_approve", replace_mount_at_approval)
+    monkeypatch.setattr(profile_cli, "_reload", reload)
+    monkeypatch.setattr(cli, "selected_radio", lambda *a, **k: pytest.fail("scanner selected"))
+
+    assert _run_usb_cli(manifest, mount) == 2
+    refused = capsys.readouterr()
+    assert "changed" in refused.err.lower()
+    assert "Accepted display profile revision" not in refused.out
+    assert reloads == []
+    assert selected_files() == before
+    assert (state_path.read_bytes(), state_path.stat().st_ino) == previous_state
+    assert prior.inspect().profile.last_good == accepted
+
+    # A fresh review may explicitly select the now stable mount.
+    monkeypatch.setattr(profile_cli, "_approve", lambda *args: True)
+    assert _run_usb_cli(manifest, mount) == 0
+    assert capsys.readouterr().err == ""
+    assert reloads == [str(tmp_path / "daemon.sock")]
+    assert selected_files() == before
+    refreshed = prior.inspect().profile.last_good
+    assert refreshed is not None
+    assert refreshed.profile.revision == PROFILE_REVISION
 
 
 def test_mounted_usb_cli_requires_explicit_approval_before_acceptance(
