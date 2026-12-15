@@ -57,6 +57,11 @@ binding, credential references, public certificate, recording inventory,
 dedicated browser profile, and service integration. Verify ownership and modes
 as well as bytes. A copy that cannot be read back is not a backup.
 
+For a browser kiosk, record the dedicated profile's path, directory identity
+(device and inode), ownership, private permissions, and any existing role and
+audio policy markers. Retain the whole profile as persistent state alongside
+the release and configuration needed for rollback.
+
 Do not place secret bytes in logs or a release report. Record path identities,
 safe metadata and digests only where that is already permitted by the relevant
 deployment contract.
@@ -190,6 +195,15 @@ prior inherited PSI interval and stale threshold. Use `show-sources` and
 `show-command` with the rollback executable and manifest to compare the
 portable audio limits with the pre-switch inventory. Start the service after
 the rollback preflight passes and the settings match that inventory.
+
+For a browser kiosk, check the directory at the configured profile path against
+the pre-switch inventory before restarting. The HTTPS login preflight can pass
+while a replacement profile has the same path, owner, and private permissions.
+Compare the directory identity and the recorded role and audio policy markers.
+If a replacement occupies the path, keep it separate. With the kiosk stopped,
+restore the verified retained profile as a whole at its original path, then
+check its identity, ownership, and private permissions before reopening the
+browser session.
 
 Preserve both versioned directories, the portable manifest, application
 configuration and runtime state while reviewing the interrupted attempt.
