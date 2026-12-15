@@ -2269,6 +2269,13 @@ def _dashboard_shell(
     theme_stylesheet_links = "\n".join(
         (
             f'  <link rel="stylesheet" href="{asset.manifest.stylesheet_url}">'
+            if asset.manifest.identifier == "system"
+            else (
+                '  <link rel="stylesheet" media="not all" '
+                f'data-sdsctl-built-in-theme="{asset.manifest.identifier}" '
+                'data-sdsctl-built-in-theme-href="'
+                f'{asset.manifest.stylesheet_url}">'
+            )
             if asset.origin == "built-in"
             else (
                 '  <link rel="stylesheet" media="not all" '
@@ -2301,6 +2308,12 @@ def _dashboard_shell(
     return (
         _read_web_asset("dashboard.html")
         .replace('  <script src="dashboard-file-preview.js"></script>\n', "")
+        .replace(
+            '  <script src="assets/theme-bootstrap.js"></script>\n'
+            '  <script src="assets/theme-artwork.js"></script>\n',
+            '  <script src="assets/theme-artwork.js"></script>\n'
+            '  <script src="assets/theme-bootstrap.js"></script>\n',
+        )
         .replace(
             'class="workspace-tabs"',
             (

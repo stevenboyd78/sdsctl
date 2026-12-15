@@ -3,6 +3,8 @@
 (() => {
   const STORAGE_KEY = "sdsctl.web.theme";
   const SYSTEM_PALETTE_STORAGE_KEY = "sdsctl.web.system-palette";
+  const STYLESHEET_TIMEOUT_MS = 4000;
+  const root = document.documentElement;
   const SYSTEM_PALETTE_DOCUMENTS = Object.freeze(
     __SDSCTL_SYSTEM_PALETTES__,
   );
@@ -19,17 +21,27 @@
   const THEMES_BY_ID = new Map(
     THEME_DOCUMENTS.map((theme) => [theme.id, theme]),
   );
-  const MANAGED_THEME_LINKS = new Map(
-    Array.from(
-      document.querySelectorAll("link[data-sdsctl-managed-theme]"),
-    ).map((link) => [link.dataset.sdsctlManagedTheme, link]),
-  );
+  const themeStylesheets = new Map();
+  for (const [themeKey, attribute] of [
+    ["sdsctlBuiltInTheme", "data-sdsctl-built-in-theme"],
+    ["sdsctlManagedTheme", "data-sdsctl-managed-theme"],
+  ]) {
+    for (const link of document.querySelectorAll(`link[${attribute}]`)) {
+      themeStylesheets.set(link.dataset[themeKey], {
+        link,
+        href: link.dataset[`${themeKey}Href`],
+        ready: false,
+        loading: null,
+      });
+    }
+  }
   const systemColorQuery =
     typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-color-scheme: dark)")
       : null;
   let activeTheme = "system";
-  let persistManagedThemeFailure = true;
+  let manualTheme = "system";
+  let pendingTheme = null;
   let activeSystemPalette = "auto";
 
   function normalizeTheme(value) {
@@ -43,12 +55,7 @@
       return "system";
     }
     if (MANAGED_THEMES.has(value)) {
-      const link = MANAGED_THEME_LINKS.get(value);
-      if (
-        link === undefined ||
-        typeof link.dataset.sdsctlManagedThemeHref !== "string" ||
-        link.dataset.sdsctlManagedThemeHref.length === 0
-      ) {
+      if (!themeStylesheets.get(value)?.href) {
         return "system";
       }
     }
@@ -140,33 +147,60 @@
     }
   }
 
-  function updateManagedStylesheet(theme) {
-    MANAGED_THEME_LINKS.forEach((link, identifier) => {
-      if (identifier === theme) {
-        if (!link.hasAttribute("href")) {
-          link.setAttribute(
-            "href",
-            link.dataset.sdsctlManagedThemeHref,
-          );
+  function loadStylesheet(stylesheet, startup) {
+    if (stylesheet.loading !== null) return stylesheet.loading;
+    const {link, href} = stylesheet;
+    stylesheet.loading = new Promise((resolve) => {
+      const finish = (ready) => {
+        window.clearTimeout(timeout);
+        link.removeEventListener("load", loaded);
+        link.removeEventListener("error", failed);
+        link.removeAttribute("blocking");
+        if (!ready) {
+          link.removeAttribute("href");
+          link.media = "not all";
         }
+        stylesheet.ready = ready;
+        resolve(ready);
+      };
+      const loaded = () => finish(true);
+      const failed = () => finish(false);
+      const timeout = window.setTimeout(failed, STYLESHEET_TIMEOUT_MS);
+      link.addEventListener("load", loaded);
+      link.addEventListener("error", failed);
+      if (startup) {
         link.media = "all";
-      } else {
-        link.media = "not all";
+        if (link.blocking?.supports("render")) {
+          link.setAttribute("blocking", "render");
+        } else {
+          root.dataset.themeInitializing = "";
+        }
       }
+      link.setAttribute("href", href);
+    }).finally(() => {
+      stylesheet.loading = null;
     });
+    return stylesheet.loading;
   }
 
-  function applyTheme(value, persist, persistFailure = persist) {
-    const theme = normalizeTheme(value);
+  function applyTheme(selection, ready) {
+    if (selection !== pendingTheme) return activeTheme;
+    pendingTheme = null;
+    const {theme: requested, persist, startup} = selection;
+    const theme = ready ? requested : startup ? "system" : activeTheme;
     activeTheme = theme;
-    persistManagedThemeFailure = persistFailure;
-    updateManagedStylesheet(theme);
-    document.documentElement.dataset.theme = theme;
+    themeStylesheets.forEach(({link}, identifier) => {
+      link.media = identifier === theme ? "all" : "not all";
+    });
+    window.sdsctlThemeArtwork?.prepare(theme);
+    if (root.dataset.theme !== theme) root.dataset.theme = theme;
+    delete root.dataset.themeInitializing;
     updateMetadata(theme);
     updatePicker(theme);
     updateSystemPalettePicker();
 
-    if (persist) {
+    if (startup || (persist && ready)) manualTheme = theme;
+    if ((persist && ready) || (startup && !ready)) {
       try {
         window.localStorage.setItem(STORAGE_KEY, theme);
       } catch {
@@ -174,6 +208,18 @@
       }
     }
 
+    window.dispatchEvent?.(new Event("sdsctl:theme-committed"));
+    return theme;
+  }
+
+  function requestTheme(value, persist, startup = false) {
+    if (!persist && !startup && (pendingTheme?.persist || pendingTheme?.startup)) return activeTheme;
+    const theme = normalizeTheme(value);
+    const selection = {theme, persist, startup};
+    pendingTheme = selection;
+    const stylesheet = themeStylesheets.get(theme);
+    if (stylesheet === undefined || stylesheet.ready) return applyTheme(selection, true);
+    void loadStylesheet(stylesheet, startup).then((ready) => applyTheme(selection, ready));
     return theme;
   }
 
@@ -195,22 +241,13 @@
     return palette;
   }
 
-  MANAGED_THEME_LINKS.forEach((link, identifier) => {
-    link.addEventListener("error", () => {
-      link.removeAttribute("href");
-      if (activeTheme === identifier) {
-        applyTheme("system", persistManagedThemeFailure);
-      }
-    });
-  });
-
   const storedSystemPalette = readStoredSystemPalette();
   const storedSelection = readStoredTheme();
   activeSystemPalette = applySystemPalette(
     storedSystemPalette.palette,
     storedSystemPalette.repair,
   );
-  activeTheme = applyTheme(
+  requestTheme(
     storedSelection.theme,
     storedSelection.repair,
     true,
@@ -234,8 +271,10 @@
     choices: THEMES,
     current: () => activeTheme,
     currentSystemPalette: () => activeSystemPalette,
-    preview: (value) => applyTheme(value, false),
-    select: (value) => applyTheme(value, true),
+    preview: (value) => requestTheme(value, false),
+    select: (value) => requestTheme(value, true),
+    manual: () => manualTheme,
+    pendingManual: () => pendingTheme?.persist || pendingTheme?.startup ? pendingTheme.theme : null,
     selectSystemPalette: (value) => applySystemPalette(value, true),
     systemPaletteChoices: SYSTEM_PALETTES,
   });

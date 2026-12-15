@@ -255,7 +255,7 @@ def test_dashboard_picker_bootstrap_and_route_include_managed_theme(tmp_path: Pa
         'src="assets/theme-bootstrap.js"'
     )
     assert '"solarized"' in bootstrap.text
-    assert "MANAGED_THEME_LINKS" in bootstrap.text
+    assert '"data-sdsctl-managed-theme"' in bootstrap.text
     assert 'const MANAGED_THEMES = new Set(["solarized"])' in bootstrap.text
     assert "link.setAttribute(" in bootstrap.text
     assert 'link.removeAttribute("href")' in bootstrap.text
@@ -296,6 +296,7 @@ def test_browser_bootstrap_enables_only_selected_managed_theme_and_falls_back(
 const listeners = {{}};
 const attributes = new Map();
 const lifecycle = [];
+let timer;
 const link = {{
   dataset: {{
     sdsctlManagedTheme: "solarized",
@@ -306,7 +307,8 @@ const link = {{
     listeners[event] = handler;
     lifecycle.push(`listen-${{event}}`);
   }},
-  hasAttribute: (name) => attributes.has(name),
+  removeEventListener: (event) => {{ delete listeners[event]; }},
+  blocking: {{ supports: () => true }},
   setAttribute: (name, value) => {{
     attributes.set(name, value);
     lifecycle.push(`set-${{name}}`);
@@ -346,55 +348,52 @@ global.window = {{
     }},
   }},
   matchMedia: () => ({{ matches: false, addEventListener: () => {{}} }}),
+  setTimeout: (handler, delay) => {{
+    if (delay !== 4000) throw new Error("unexpected stylesheet deadline");
+    timer = handler;
+    return 1;
+  }},
+  clearTimeout: () => {{ timer = undefined; }},
 }};
-eval({json.dumps(source)});
-if (window.sdsctlTheme.current() !== "solarized") throw new Error("stored theme");
-if (document.documentElement.dataset.theme !== "solarized") throw new Error("dataset");
-if (link.media !== "all") throw new Error("managed link not enabled");
-if (!attributes.has("href")) throw new Error("managed href not activated");
-if (lifecycle.indexOf("listen-error") > lifecycle.indexOf("set-href")) {{
-  throw new Error("href activated before error listener");
-}}
-pickerAvailable = true;
-listeners.DOMContentLoaded();
-if (picker.value !== "solarized") throw new Error("initial picker");
-if (visibleValue.textContent !== "Solarized") throw new Error("initial visible value");
-if (window.sdsctlTheme.preview("system") !== "system") throw new Error("preview");
-if (stored !== "solarized") throw new Error("preview persisted");
-if (picker.value !== "system") throw new Error("preview picker");
-if (visibleValue.textContent !== "System") throw new Error("preview visible value");
-if (window.sdsctlTheme.preview("solarized") !== "solarized") {{
-  throw new Error("managed preview");
-}}
-if (stored !== "solarized") throw new Error("managed preview persisted");
-listeners.error();
-if (window.sdsctlTheme.current() !== "system") throw new Error("preview error fallback");
-if (stored !== "solarized") throw new Error("preview error persisted");
-if (window.sdsctlTheme.select("solarized") !== "solarized") throw new Error("restore");
-if (window.sdsctlTheme.select("missing") !== "system") throw new Error("fallback");
-if (link.media !== "not all") throw new Error("managed link not disabled");
-if (stored !== "system") throw new Error("fallback not persisted");
-if (picker.value !== "system") throw new Error("fallback picker");
-listeners.error();
-if (window.sdsctlTheme.current() !== "system") throw new Error("stale error changed theme");
-if (attributes.has("href")) throw new Error("stale failed managed href retained");
-if (window.sdsctlTheme.select("solarized") !== "solarized") throw new Error("reselect");
-if (!attributes.has("href")) throw new Error("reselect did not request stylesheet");
-if (picker.value !== "solarized") throw new Error("reselected picker");
-listeners.error();
-if (window.sdsctlTheme.current() !== "system") throw new Error("load error fallback");
-if (document.documentElement.dataset.theme !== "system") throw new Error("error dataset");
-if (link.media !== "not all") throw new Error("failed managed link not disabled");
-if (attributes.has("href")) throw new Error("failed managed href retained");
-if (stored !== "system") throw new Error("load error not persisted");
-if (picker.value !== "system") throw new Error("load error picker not repaired");
-if (visibleValue.textContent !== "System") throw new Error("load error visible value not repaired");
-if (window.sdsctlTheme.select("solarized") !== "solarized") throw new Error("retry");
-if (!attributes.has("href")) throw new Error("retry href not restored");
-if (link.media !== "all") throw new Error("retry link not enabled");
-listeners.error();
-if (window.sdsctlTheme.current() !== "system") throw new Error("retry fallback");
-if (attributes.has("href")) throw new Error("retry href retained");
+(async () => {{
+  const tick = () => new Promise(setImmediate);
+  eval({json.dumps(source)});
+  const theme = window.sdsctlTheme;
+  if (theme.current() !== "system" || theme.pendingManual() !== "solarized") {{
+    throw new Error("startup does not retain System until the saved CSS arrives");
+  }}
+  if (link.media !== "all" || attributes.get("blocking") !== "render" || !attributes.has("href")) {{
+    throw new Error("saved managed theme did not begin render-blocking startup");
+  }}
+  if (lifecycle.indexOf("listen-error") > lifecycle.indexOf("set-href")) {{
+    throw new Error("href activated before error listener");
+  }}
+  pickerAvailable = true;
+  listeners.DOMContentLoaded();
+  listeners.load();
+  await tick();
+  if (theme.current() !== "solarized" || document.documentElement.dataset.theme !== "solarized") {{
+    throw new Error("startup did not commit the loaded managed theme");
+  }}
+  if (attributes.has("blocking") || timer !== undefined || theme.pendingManual() !== null) {{
+    throw new Error("startup retained the render blocker or deadline after load");
+  }}
+  if (picker.value !== "solarized" || visibleValue.textContent !== "Solarized") {{
+    throw new Error("loaded picker and label diverged");
+  }}
+
+  theme.preview("system");
+  if (stored !== "solarized" || link.media !== "not all") {{
+    throw new Error("preview changed manual theme");
+  }}
+  theme.preview("solarized");
+  if (theme.current() !== "solarized" || link.media !== "all") {{
+    throw new Error("loaded theme did not reactivate");
+  }}
+  if (theme.select("missing") !== "system" || stored !== "system") {{
+    throw new Error("invalid-theme repair");
+  }}
+}})().catch(error => {{ console.error(error); process.exitCode = 1; }});
 """
 
     completed = subprocess.run(

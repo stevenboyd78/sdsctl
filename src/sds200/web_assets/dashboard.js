@@ -1028,7 +1028,7 @@ function initializeThemeControl() {
   }
 
   function synchronizePickers() {
-    select.value = controller.current();
+    select.value = controller.pendingManual() ?? controller.current();
     systemPaletteSelect.value = controller.currentSystemPalette();
     systemPalettePicker.hidden = controller.current() !== "system";
   }
@@ -1036,6 +1036,9 @@ function initializeThemeControl() {
   synchronizePickers();
   select.addEventListener("change", () => {
     controller.select(select.value);
+    synchronizePickers();
+  });
+  window.addEventListener("sdsctl:theme-committed", () => {
     synchronizePickers();
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(renderWaterfallCanvases);
@@ -1072,7 +1075,6 @@ function initializeThemeControl() {
   const themeCheckboxes = new Map();
   let rotationTimer = null;
   let rotationBag = [];
-  let manualTheme = controller.current();
   let rotationPolicy;
 
   for (const identifier of availableThemes) {
@@ -1138,12 +1140,6 @@ function initializeThemeControl() {
     if (rotationTimer === null) return;
     window.clearTimeout(rotationTimer);
     rotationTimer = null;
-  }
-
-  function requestThemeRepaint() {
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(renderWaterfallCanvases);
-    });
   }
 
   function synchronizeRotationControls() {
@@ -1226,7 +1222,6 @@ function initializeThemeControl() {
     }
     const applied = controller.preview(nextRotationTheme());
     synchronizePickers();
-    requestThemeRepaint();
     scheduleThemeRotation();
     return applied;
   }
@@ -1234,14 +1229,12 @@ function initializeThemeControl() {
   function applyRotationPolicy(value, {persist = true} = {}) {
     const wasEnabled = rotationPolicy?.enabled === true;
     const nextPolicy = normalizeRotationPolicy(value);
-    if (!wasEnabled && nextPolicy.enabled) manualTheme = controller.current();
     rotationPolicy = nextPolicy;
     rotationBag = [];
     synchronizeRotationControls();
     if (wasEnabled && !rotationPolicy.enabled) {
-      controller.select(manualTheme);
+      controller.select(controller.pendingManual() ?? controller.manual());
       synchronizePickers();
-      requestThemeRepaint();
     }
     if (persist) {
       writeStoredValue(THEME_ROTATION_STORAGE_KEY, JSON.stringify(rotationPolicy));
@@ -1288,14 +1281,13 @@ function initializeThemeControl() {
   window.addEventListener("pagehide", clearRotationTimer);
 
   select.addEventListener("change", () => {
-    manualTheme = controller.current();
     rotationBag = [];
     scheduleThemeRotation();
   });
 
   window.sdsctlThemeRotation = Object.freeze({
     advance: advanceThemeRotation,
-    manualTheme: () => manualTheme,
+    manualTheme: controller.manual,
     policy: rotationPolicySnapshot,
     setPolicy: (value) => applyRotationPolicy(value),
   });

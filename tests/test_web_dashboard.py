@@ -736,7 +736,17 @@ def test_web_dashboard_shell_does_not_connect_to_daemon() -> None:
     assert 'href="assets/dashboard.css"' in response.text
     assert 'href="assets/system-palettes.css"' in response.text
     for theme in BUILT_IN_WEB_THEME_IDS:
-        assert f'href="assets/themes/{theme}/theme.css"' in response.text
+        url = f"assets/themes/{theme}/theme.css"
+        eager = f'<link rel="stylesheet" href="{url}">'
+        if theme == "system":
+            assert eager in response.text
+        else:
+            assert eager not in response.text
+            assert (
+                '<link rel="stylesheet" media="not all" '
+                f'data-sdsctl-built-in-theme="{theme}" '
+                f'data-sdsctl-built-in-theme-href="{url}">'
+            ) in response.text
     assert response.text.index('href="assets/dashboard.css"') < response.text.index(
         'href="assets/themes/system/theme.css"'
     )
@@ -750,6 +760,9 @@ def test_web_dashboard_shell_does_not_connect_to_daemon() -> None:
         response.text.index('href="assets/dashboard-viewport.css"')
     )
     assert response.text.index('href="assets/dashboard-viewport.css"') < (
+        response.text.index('src="assets/theme-artwork.js"')
+    )
+    assert response.text.index('src="assets/theme-artwork.js"') < (
         response.text.index('src="assets/theme-bootstrap.js"')
     )
     assert 'src="assets/matrix-rain.js"' in response.text
@@ -1293,7 +1306,7 @@ def test_web_dashboard_serves_packaged_static_assets() -> None:
         assert json.dumps(theme) in theme_bootstrap.text
     assert "localStorage.getItem" in theme_bootstrap.text
     assert "localStorage.setItem" in theme_bootstrap.text
-    assert "document.documentElement.dataset.theme" in theme_bootstrap.text
+    assert "root.dataset.theme" in theme_bootstrap.text
     assert "innerHTML" not in theme_bootstrap.text
     assert "__SDSCTL_WEB_THEME_MANIFESTS__" not in theme_bootstrap.text
 
@@ -1430,7 +1443,7 @@ def test_web_dashboard_serves_packaged_static_assets() -> None:
     assert "controller.preview(nextRotationTheme())" in script.text
     assert "rotationSettings.open" in script.text
     assert "window.sdsctlThemeRotation = Object.freeze" in script.text
-    assert "manualTheme: () => manualTheme" in script.text
+    assert "manualTheme: controller.manual" in script.text
     assert (
         ".theme-rotation-settings:not([open]) > .theme-rotation-controls"
         in stylesheet_source.text
