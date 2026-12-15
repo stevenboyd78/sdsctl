@@ -3,6 +3,7 @@
 const FALLBACK_REFRESH_INTERVAL_MS = 2000;
 const RECONCILE_INTERVAL_MS = 30000;
 const RECORDING_REFRESH_INTERVAL_MS = 1000;
+const CONNECTION_HISTORY_LIMIT = 6;
 const PCMU_HEADER_BYTES = 82;
 const PCMU_MAX_FRAME_BYTES = 128 * 1024;
 const PCMU_VERSION = 1;
@@ -76,11 +77,13 @@ let currentSnapshot = {};
 let currentDaemonHello = {};
 let mimicDisplay = null;
 let mimicPageSuspended = false;
+const connectionHistoryState = new Map();
 let eventSource = null;
 let eventStreamRestartTimer = null;
 let eventStreamConnected = false;
 let lastEventSequence = null;
 let daemonEventGeneration = 0;
+let lastStatusInvalidation = 0;
 let refreshInProgress = false;
 let currentRecording = {};
 let recordingStatusAvailable = false;
@@ -97,6 +100,7 @@ let waterfallAutoSwitchTimer = null;
 let waterfallAutoReturnTimer = null;
 let waterfallAutoActive = false;
 let waterfallAutoSuppressed = false;
+let waterfallAutoModeCurrent = false;
 let radioScanFallback = "detail";
 let radioInspectionView = "auto";
 let currentScreenKind = "unknown";
@@ -190,6 +194,8 @@ function stopNativeSessionActivity(waterfallStatus) {
   if (nativeSessionTimer !== null) window.clearTimeout(nativeSessionTimer);
   nativeSessionTimer = null;
   stopEventStream();
+  clearConnectionHistory();
+  renderDaemonStateChange({});
   stopWaterfallStream({status: waterfallStatus});
   stopAudioPlayback();
   stopSavedRecording();
@@ -816,10 +822,17 @@ function storedAutomaticWaterfallPreference() {
   return stored === "enabled";
 }
 
-function reconcileAutomaticWaterfallSwitch(screenKind) {
-  const detected = screenKind === "waterfall";
-  clearAutomaticWaterfallTimer(detected ? "return" : "switch");
+function automaticWaterfallModeIsCurrent() {
+  return waterfallAutoModeCurrent && !authenticationRequired && !document.hidden;
+}
 
+function updateAutomaticWaterfallMode(snapshot) {
+  waterfallAutoModeCurrent = snapshot?.scanner_connected === true &&
+    snapshot.psi_active === true;
+  reconcileAutomaticWaterfallSwitch();
+}
+
+function reconcileAutomaticWaterfallSwitch() {
   if (!waterfallAutoSwitchEnabled) {
     clearAutomaticWaterfallTimer("switch");
     clearAutomaticWaterfallTimer("return");
@@ -828,6 +841,17 @@ function reconcileAutomaticWaterfallSwitch(screenKind) {
     return;
   }
 
+  // An unavailable scanner can still have useful last-known display values.
+  // Only a current scanner report can change the pane automatically.
+  if (!automaticWaterfallModeIsCurrent()) {
+    clearAutomaticWaterfallTimer("switch");
+    clearAutomaticWaterfallTimer("return");
+    return;
+  }
+
+  const detected = currentScreenKind === "waterfall";
+  clearAutomaticWaterfallTimer(detected ? "return" : "switch");
+
   if (!detected) {
     waterfallAutoSuppressed = false;
     if (waterfallAutoActive && activeWorkspacePane === "waterfall") {
@@ -835,6 +859,7 @@ function reconcileAutomaticWaterfallSwitch(screenKind) {
         waterfallAutoReturnTimer = window.setTimeout(() => {
           waterfallAutoReturnTimer = null;
           if (
+            automaticWaterfallModeIsCurrent() &&
             currentScreenKind !== "waterfall" &&
             waterfallAutoActive &&
             activeWorkspacePane === "waterfall"
@@ -864,6 +889,7 @@ function reconcileAutomaticWaterfallSwitch(screenKind) {
   waterfallAutoSwitchTimer = window.setTimeout(() => {
     waterfallAutoSwitchTimer = null;
     if (
+      automaticWaterfallModeIsCurrent() &&
       waterfallAutoSwitchEnabled &&
       !waterfallAutoSuppressed &&
       currentScreenKind === "waterfall" &&
@@ -888,7 +914,7 @@ function initializeAutomaticWaterfallSwitch() {
       WATERFALL_AUTO_SWITCH_STORAGE_KEY,
       waterfallAutoSwitchEnabled ? "enabled" : "disabled",
     );
-    reconcileAutomaticWaterfallSwitch(currentScreenKind);
+    reconcileAutomaticWaterfallSwitch();
   });
 }
 
@@ -2484,7 +2510,6 @@ function renderRadioProfile(value) {
   element("radio-activity-panel").dataset.screenKind = screenKind;
   element("activity-title").textContent = RADIO_SCREEN_PROFILES[screenKind];
   applyRadioPresentation();
-  reconcileAutomaticWaterfallSwitch(screenKind);
 }
 
 function renderRadioState(radio) {
@@ -3391,6 +3416,83 @@ function setOverallStatus(state, label, message) {
   setDashboardMessage(state, message);
 }
 
+function recordConnectionChange(source, label) {
+  if (authenticationRequired || document.hidden || connectionHistoryState.get(source) === label) {
+    return;
+  }
+  connectionHistoryState.set(source, label);
+  const now = new Date();
+  const time = document.createElement("time");
+  time.dateTime = now.toISOString();
+  time.textContent = now.toLocaleTimeString();
+  const row = document.createElement("li");
+  row.append(time, document.createTextNode(` · ${label}`));
+
+  const events = element("scanner-connection-events");
+  events.append(row);
+  if (events.children.length > CONNECTION_HISTORY_LIMIT) events.removeChild(events.firstChild);
+  element("scanner-connection-history").hidden = false;
+}
+
+function clearConnectionHistory() {
+  connectionHistoryState.clear();
+  const history = element("scanner-connection-history");
+  history.open = false;
+  history.hidden = true;
+  element("scanner-connection-events").replaceChildren();
+}
+
+function recordScannerConnection(snapshot) {
+  if (typeof snapshot.scanner_connected === "boolean") {
+    recordConnectionChange(
+      "status",
+      snapshot.scanner_connected ? "Scanner connected" : "Scanner disconnected",
+    );
+  }
+}
+
+const DAEMON_LIFECYCLE_STATES = new Set([
+  "idle", "starting", "running", "stopping", "stopped", "failed",
+]);
+const DAEMON_STATE_CHANGE_TIMESTAMP =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function daemonStateChangeTime(snapshot) {
+  const timestamp = snapshot.state_changed_at;
+  const sequence = snapshot.transition_sequence;
+  if (!DAEMON_LIFECYCLE_STATES.has(snapshot.state) ||
+      !Number.isSafeInteger(sequence) || sequence <= 0 ||
+      typeof timestamp !== "string" || !DAEMON_STATE_CHANGE_TIMESTAMP.test(timestamp)) {
+    return null;
+  }
+
+  const wallTime = timestamp.slice(0, 19);
+  const wallTimeAsUtc = new Date(`${wallTime}Z`);
+  // Date can roll some invalid calendar dates into the following day or month.
+  if (!Number.isFinite(wallTimeAsUtc.getTime()) ||
+      wallTimeAsUtc.toISOString().slice(0, 19) !== wallTime) {
+    return null;
+  }
+  const date = new Date(timestamp);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+function renderDaemonStateChange(snapshot) {
+  const target = element("daemon-state-changed-at");
+  const date = daemonStateChangeTime(snapshot);
+  if (date === null) {
+    if (target.textContent !== "Unavailable") target.textContent = "Unavailable";
+    return;
+  }
+
+  const canonical = date.toISOString();
+  if (target.firstChild?.dateTime === canonical) return;
+  const time = document.createElement("time");
+  time.dateTime = canonical;
+  time.textContent = date.toLocaleString(undefined, {dateStyle: "short", timeStyle: "medium"});
+  target.replaceChildren(time);
+}
+
 function renderSnapshot(snapshot, message = null) {
   if (authenticationRequired) return;
   const radio = record(snapshot.radio_state);
@@ -3418,12 +3520,14 @@ function renderSnapshot(snapshot, message = null) {
   setText("scanner-endpoint", snapshot.scanner_endpoint);
 
   renderRadioState(radio);
+  updateAutomaticWaterfallMode(snapshot);
 
   setText("daemon-state", snapshot.state);
   setText("psi-state", psiLabel(snapshot));
   setText("audio-state", booleanLabel(audio.running, "Running", "Stopped"));
   setText("router-state", booleanLabel(router.running, "Running", "Stopped"));
   setText("transition-sequence", snapshot.transition_sequence);
+  renderDaemonStateChange(snapshot);
 
   if (Object.keys(recording).length > 0) {
     renderRecording(recording);
@@ -3437,12 +3541,15 @@ function renderSnapshot(snapshot, message = null) {
   updateNode.textContent = updatedAt.toLocaleString();
 }
 
-function renderStatus(payload) {
+function renderStatus(payload, {replaceSnapshot = true} = {}) {
   const daemon = record(payload.daemon);
   currentDaemonHello = record(daemon.hello);
-  currentSnapshot = record(daemon.snapshot);
   reconcileMimicDisplay();
-  renderSnapshot(currentSnapshot);
+  if (replaceSnapshot) {
+    currentSnapshot = record(daemon.snapshot);
+    recordScannerConnection(currentSnapshot);
+    renderSnapshot(currentSnapshot);
+  }
   if (!scannerControlMutationInProgress) {
     element("scanner-control-status").textContent =
       scannerControlAvailabilityMessage();
@@ -3474,8 +3581,13 @@ function applyDaemonEvent(envelope, message) {
   if (kind === "stream.snapshot") {
     currentSnapshot = payload;
     lastEventSequence = sequence;
+    const firstSnapshot = daemonEventGeneration === 0;
     daemonEventGeneration += 1;
+    // The first snapshot and the initial status read may arrive in either order.
+    if (!firstSnapshot) lastStatusInvalidation = daemonEventGeneration;
+    recordScannerConnection(currentSnapshot);
     renderSnapshot(currentSnapshot, "Live daemon events are connected.");
+    recordConnectionChange("events", "Live updates connected");
     return;
   }
 
@@ -3490,13 +3602,18 @@ function applyDaemonEvent(envelope, message) {
   daemonEventGeneration += 1;
 
   if (kind === "daemon.transition") {
+    lastStatusInvalidation = daemonEventGeneration;
     currentSnapshot = record(payload.snapshot);
+    recordScannerConnection(currentSnapshot);
   } else if (kind === "scanner.connection") {
+    // Transport recovery does not confirm the retained scanner screen.
     currentSnapshot = {
       ...currentSnapshot,
       scanner_connected: payload.connected,
+      psi_active: false,
       scanner_endpoint: payload.endpoint ?? currentSnapshot.scanner_endpoint,
     };
+    recordScannerConnection(currentSnapshot);
   } else if (kind === "scanner.psi") {
     currentSnapshot = {
       ...currentSnapshot,
@@ -3592,13 +3709,16 @@ async function refreshStatus() {
   }
 
   refreshInProgress = true;
+  const generation = daemonEventGeneration;
 
   try {
     const payload = await fetchStatusPayload();
-    if (authenticationRequired) return;
-    renderStatus(payload);
+    if (authenticationRequired || document.hidden || generation < lastStatusInvalidation) return;
+    // Same-stream updates can supersede the snapshot while capabilities are still current.
+    renderStatus(payload, {replaceSnapshot: daemonEventGeneration === generation});
   } catch (error) {
-    if (authenticationRequired) return;
+    if (authenticationRequired || document.hidden || daemonEventGeneration !== generation) return;
+    updateAutomaticWaterfallMode(null);
     const message =
       error instanceof Error
         ? error.message
@@ -3606,8 +3726,10 @@ async function refreshStatus() {
 
     setOverallStatus("offline", "Unavailable", nativeAccessMode
       ? `${message} Displayed data may be stale; retrying automatically.` : message);
+    recordConnectionChange("status", "Status unavailable");
     setText("scanner-connected", "Unavailable");
     setText("daemon-state", "Unavailable");
+    renderDaemonStateChange({});
     setText("psi-state", "Unavailable");
     setText("audio-state", "Unavailable");
     setText("router-state", "Unavailable");
@@ -3642,6 +3764,10 @@ function scheduleEventStreamRestart(source) {
   eventStreamConnected = false;
   lastEventSequence = null;
   source.close();
+  daemonEventGeneration += 1;
+  lastStatusInvalidation = daemonEventGeneration;
+  updateAutomaticWaterfallMode(null);
+  recordConnectionChange("events", "Live updates reconnecting");
 
   if (
     authenticationRequired ||
@@ -3665,8 +3791,11 @@ function stopEventStream() {
   eventSource = null;
   eventStreamConnected = false;
   lastEventSequence = null;
+  updateAutomaticWaterfallMode(null);
   if (source !== null) {
     source.close();
+    daemonEventGeneration += 1;
+    lastStatusInvalidation = daemonEventGeneration;
   }
 }
 

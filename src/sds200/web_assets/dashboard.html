@@ -1004,6 +1004,10 @@
             </dd>
           </div>
         </dl>
+        <details id="scanner-connection-history" class="connection-history" hidden>
+          <summary>Recent connection changes</summary>
+          <ol id="scanner-connection-events"></ol>
+        </details>
       </section>
 
       <section
@@ -1035,6 +1039,10 @@
           <div>
             <dt>Transition</dt>
             <dd id="transition-sequence">Unavailable</dd>
+          </div>
+          <div class="daemon-state-change">
+            <dt>Last reported state change</dt>
+            <dd id="daemon-state-changed-at">Unavailable</dd>
           </div>
         </dl>
       </section>
