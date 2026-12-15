@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterator
+from importlib.resources import files
 from pathlib import Path
 
 import pytest
@@ -81,6 +82,7 @@ def test_browser_shell_is_opt_in_operator_only_and_strictly_read_only(
         _login(client)
         assert "data-favorites-editor-path" not in client.get("/").text
         page = client.get(FAVORITES_PROFILE_BROWSER_PATH)
+        favicon = client.get("/assets/favicon.svg")
         appearance = client.get("/favorites-appearance.js")
         profiles = client.get("/favorites-profiles.js")
         stylesheet = client.get("/favorites-workspace.css")
@@ -92,6 +94,12 @@ def test_browser_shell_is_opt_in_operator_only_and_strictly_read_only(
     assert "Favorites profiles" in page.text
     assert "Read-only profiles" in page.text
     assert 'data-profile-editing="true"' not in page.text
+    assert '<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">' in page.text
+    assert "img-src 'self'" in page.headers["content-security-policy"]
+    assert favicon.status_code == 200
+    assert favicon.headers["content-type"] == "image/svg+xml"
+    assert favicon.content == files("sds200.web_assets").joinpath("favicon.svg").read_bytes()
+    assert "img-src" not in appearance.headers["content-security-policy"]
     assert "disabled" in page.text
     for response in (
         page,

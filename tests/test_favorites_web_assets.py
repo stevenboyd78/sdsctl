@@ -32,6 +32,7 @@ def test_asset_loader_is_exact_and_path_free() -> None:
 
 def test_shell_applies_appearance_before_styles_and_exposes_no_write_authority() -> None:
     source = _text("favorites-workspace.html")
+    assert '<link rel="icon" href="favicon.svg" type="image/svg+xml">' in source
 
     assert '<meta name="color-scheme" content="light dark">' in source
     assert source.index('src="favorites-appearance.js"') < source.index(
