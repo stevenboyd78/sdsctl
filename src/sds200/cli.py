@@ -2815,6 +2815,24 @@ def build_parser(
         dest="recordings_action",
         required=True,
     )
+    recording_list = recording_commands.add_parser(
+        "list",
+        help="List or search the local recording inventory",
+    )
+    recording_list.add_argument(
+        "root",
+        type=Path,
+        metavar="DIRECTORY",
+        help="Recording inventory root",
+    )
+    recording_list.add_argument(
+        "--match",
+        default="",
+        metavar="TEXT",
+        help="Find text in inventory-relative paths, ignoring case",
+    )
+    recording_list.add_argument("--json", action="store_true", help="Print stable JSON output")
+
     retention = recording_commands.add_parser(
         "retention",
         help="Preview or explicitly execute a recording-retention policy",
@@ -6796,8 +6814,37 @@ def _reject_recording_connection_options(args: argparse.Namespace) -> None:
         raise ValueError("Network socket options are not used with recordings.")
 
 
+def _list_recordings(args: argparse.Namespace) -> int:
+    inventory = scan_recording_inventory(args.root)
+    query = args.match.casefold()
+    entries = [
+        entry for entry in inventory.entries
+        if query in str(entry.relative_audio_path).casefold()
+    ]
+    if args.json:
+        payload = {
+            "root": str(inventory.root),
+            "total_entries": len(inventory.entries),
+            "issues": list(inventory.issues),
+            "entries": [entry.as_dict() for entry in entries],
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(f"{len(entries)} of {len(inventory.entries)} recording entries.")
+        if inventory.issues:
+            print(f"Inventory scan issues: {len(inventory.issues)}. Use --json for details.")
+        for entry in entries:
+            print(
+                f"  {str(entry.relative_audio_path)!r}"
+                f"  {entry.audio_status} / {entry.metadata_status}"
+            )
+    return 0
+
+
 def _run_recordings(args: argparse.Namespace) -> int:
     _reject_recording_connection_options(args)
+    if args.recordings_action == "list":
+        return _list_recordings(args)
     if args.recordings_action != "retention":
         raise ValueError(f"Unsupported recordings action: {args.recordings_action}")
 
