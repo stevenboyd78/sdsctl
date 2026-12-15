@@ -189,10 +189,13 @@ previews through its shared admission context.
    Choose **Change Priority** to set the saved channel priority to **On** or
    **Off** on a supported conventional or trunked channel. Choose
    **Change modulation** to select **AUTO**, **AM**, **NFM**, or **FM** for a
-   supported conventional channel. Choose **Change audio option** to switch
-   between **All** and **Analog Only / Tone Search** on an unbound standard NFM
-   channel with one of those saved values. Review shows both choices.
-   The editor preserves all other saved audio options during import and export.
+   supported conventional channel. Choose **Change audio option** to save
+   **All**, **Analog Only / Tone Search**, or a listed fixed **CTCSS** tone on an
+   unbound standard NFM channel that already uses one of those values. Review
+   names the saved mode and, for fixed CTCSS, shows the tone in Hz. The editor
+   preserves DCS, tone-lockout, digital and unknown values during import and
+   export.
+   [Uniden Sub Audio table](https://info.uniden.com/twiki/pub/UnidenMan4/SDS100FirmwareUpdate/SDS_Series_File_Specification_V2_00.pdf#page=54).
    Choose **Change volume offset** to set a
    saved conventional channel's volume offset from **−3** to **+3**. Zero
    leaves the volume at its normal level. Choose **Change alert tone** to
