@@ -34,7 +34,16 @@ only for development builds.
 | `qualified_sds200_menu_control_enabled` | no | `false` |
 | `scanner_display_config` | no | empty |
 
-Set `scanner_host` to the SDS200 LAN hostname or IP address.
+For the dashboard inside Home Assistant, enter the SDS200's LAN IP address
+or hostname under **Scanner host** (`scanner_host`). Home Assistant must be
+able to reach that address and resolve it if you use a hostname. Save the
+settings, start the App, then select **Open Web UI** on the App page. Your
+browser uses the usual Home Assistant address and sign-in.
+
+Leave the two advanced switches and their optional TCP Network mappings at
+their disabled defaults for this setup. If the dashboard opens and shows the
+scanner disconnected, check the scanner address and its reachability from
+Home Assistant. If the App fails to start, open the App's **Logs** tab.
 
 Set `recording_directory` to a relative path below Home Assistant `/media`. The
 default `sdsctl/recordings` resolves to `/media/sdsctl/recordings`. Absolute
