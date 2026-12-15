@@ -184,8 +184,8 @@
       <div id="favorites-edit-tools" class="edit-tools" hidden>
         <button id="favorites-open-draft" type="button" disabled>Edit profile</button>
         <button id="favorites-undo-draft" type="button" hidden disabled>Undo last change</button>
+        <p id="favorites-edit-status" role="status" aria-live="polite" tabindex="-1"></p>
         <button id="favorites-reload-draft" type="button" hidden>Reload draft</button>
-        <p id="favorites-edit-status" role="status" aria-live="polite"></p>
         <form id="favorites-entry-form" hidden>
           <p>Editing <strong id="favorites-edit-entry"></strong></p>
           <div id="favorites-entry-operation-field" hidden>
@@ -410,6 +410,7 @@
 
       <button id="favorites-review-draft" class="primary-action" type="button" hidden disabled>Review changes</button>
       <button id="favorites-save-draft" class="primary-action" type="button" hidden disabled>Save new revision</button>
+      <p id="favorites-save-status" role="status" tabindex="-1"></p>
       <button id="favorites-discard-draft" type="button" hidden disabled>Discard draft</button>
     </aside>
   </main>

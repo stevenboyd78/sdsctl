@@ -1898,13 +1898,16 @@ def test_draft_reviews_undoes_and_exports_exact_conventional_audio_option(tmp_pa
     catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
     source = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
     original = next(row for row in source.splitlines(keepends=True) if row.startswith(b"C-Freq\t"))
-    variants = (
+    opaque = (
         (b"Opaque NAC", b"NAC=00C"), (b"Digital Search", b"NAC=Srch"),
-        (b"Fixed tone", b"TONE=C103.5"), (b"Lockout", b"TONE=D006,L/O"),
+        (b"CTCSS lockout", b"TONE=C103.5,L/O"), (b"DCS lockout", b"TONE=D006,L/O"),
+        (b"DCS suffix", b"TONE=D006I"), (b"DCS without padding", b"TONE=D6"),
+        (b"Unlisted DCS", b"TONE=D001"), (b"DCS unknown digit", b"TONE=D888"),
         (b"Unknown audio", b"Tone=1035"), (b"Signed audio", b"NAC=-1"),
+        (b"Unlisted tone", b"TONE=C100.1"), (b"Noncanonical tone", b"TONE=C0100.0"),
     )
     extra = []
-    for label, token in variants:
+    for label, token in (*opaque, (b"Fixed tone", b"TONE=C103.5"), (b"Fixed DCS", b"TONE=D006")):
         fields = original.split(b"\t")
         fields[3], fields[7] = label, token
         extra.append(b"\t".join(fields))
@@ -1941,11 +1944,18 @@ def test_draft_reviews_undoes_and_exports_exact_conventional_audio_option(tmp_pa
             assert [
                 (node["name"], node["channel_audio_option"])
                 for node in initial["nodes"] if "channel_audio_option" in node
-            ] == [(name, "all")]
+            ] == [(name, "all"), ("Fixed tone", "ctcss-103.5"), ("Fixed DCS", "dcs-006")]
             assert edit(display, initial, search).status_code == 403
-            for hidden in [*(label.decode() for label, _ in variants), "Synthetic Dispatch"]:
+            for hidden in [*(label.decode() for label, _ in opaque), "Synthetic Dispatch"]:
                 assert edit(client, initial, search, hidden).status_code == 422
-            for invalid in ("all", "TONE=Srch", "NAC=Srch", "TONE=C103.5", "Analog Only", "", True):
+                assert edit(client, initial, "ctcss-103.5", hidden).status_code == 422
+                assert edit(client, initial, "dcs-006", hidden).status_code == 422
+            for invalid in (
+                "all", "TONE=Srch", "NAC=Srch", "TONE=C103.5", "Analog Only", "", True,
+                "ctcss-100", "ctcss-100.1", "ctcss-0100.0", "ctcss-103.50",
+                "ctcss-103.5,L/O", "ctcss-103.5 ", "nac-293",
+                "dcs-6", "dcs-0006", "dcs-001", "dcs-888", "dcs-006I", "dcs-006,L/O", "TONE=D006",
+            ):
                 assert edit(client, initial, invalid).status_code == 422
 
             staged = edit(client, initial, search)
@@ -2019,16 +2029,183 @@ def test_audio_option_requires_standard_unbound_nfm_owner(
             initial = _open_draft(client).json()
             node = next(node for node in initial["nodes"] if node["name"] == "Synthetic Channel")
             assert "channel_audio_option" not in node
-            response = _draft_post(
-                client, initial["draft"], "channel-audio-option", node_id=node["node_id"],
-                value="tone-search",
-            )
-            assert response.status_code == 422
+            for value in ("tone-search", "ctcss-103.5", "dcs-006"):
+                response = _draft_post(
+                    client, initial["draft"], "channel-audio-option", node_id=node["node_id"],
+                    value=value,
+                )
+                assert response.status_code == 422
             assert store.get_profile(PROFILE_ID).snapshot == snapshot
 
 
+def test_fixed_ctcss_audio_option_undo_and_exact_archive(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Fixed CTCSS draft edits must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    name = "Synthetic Channel"
+    action = "channel-audio-option"
+
+    def setting(state: dict) -> dict:
+        return next(node for node in state["nodes"] if node["name"] == name)
+
+    def edit(client: TestClient, state: dict, value: str):
+        return _draft_post(
+            client, state["draft"], action, node_id=setting(state)["node_id"], value=value,
+        )
+
+    with (
+        TestClient(app, base_url=ORIGIN) as client,
+        TestClient(app, base_url=ORIGIN) as display,
+    ):
+        _login(client)
+        _login(display, display=True)
+        initial = _open_draft(client).json()
+        assert setting(initial)["channel_audio_option"] == "all"
+        assert edit(display, initial, "ctcss-67.0").status_code == 403
+        applied = edit(client, initial, "ctcss-67.0")
+        assert applied.status_code == 200
+        assert edit(client, initial, "ctcss-103.5").status_code == 409
+        exact = applied.json()
+        assert setting(exact)["channel_audio_option"] == "ctcss-67.0"
+        assert edit(client, exact, "ctcss-67.0").status_code == 422
+
+        changed_tone = edit(client, exact, "ctcss-254.1").json()
+        assert setting(changed_tone)["channel_audio_option"] == "ctcss-254.1"
+        search = edit(client, changed_tone, "tone-search").json()
+        assert setting(search)["channel_audio_option"] == "tone-search"
+        undo_search = _draft_post(client, search["draft"], "undo").json()
+        assert setting(undo_search)["channel_audio_option"] == "ctcss-254.1"
+        undo_tone = _draft_post(client, undo_search["draft"], "undo").json()
+        assert setting(undo_tone)["channel_audio_option"] == "ctcss-67.0"
+        review = _draft_post(client, undo_tone["draft"], "review").json()["review"]
+        assert review["edits"] == [{
+            "operation": action, "kind": "conventional_channel",
+            "parents": ["Synthetic Favorites", "Synthetic Conventional", "Synthetic Department"],
+            "entry": name, "before": "all", "after": "ctcss-67.0",
+        }]
+        assert profile_store.get_profile(PROFILE_ID) == original
+        save = _draft_post(
+            client, undo_tone["draft"], "save", confirmation_token=review["confirmation_token"],
+        )
+        assert save.json() == {"profile_id": PROFILE_ID, "revision": 2}
+        baseline = original.snapshot.documents[0].content
+        expected = baseline.replace(b"\tNFM\t\t", b"\tNFM\tTONE=C67.0\t", 1)
+        assert baseline != expected
+        for revision, hpd in ((1, baseline), (2, expected)):
+            response = client.post(
+                _EXPORT_PATH, headers=_CREATION_HEADERS,
+                json={"profile_id": PROFILE_ID, "profile_revision": revision},
+            )
+            assert response.status_code == 200
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                assert archive.read("favorites_lists/f_list.cfg") == original.snapshot.catalog_bytes
+                assert archive.read("favorites_lists/f_000001.hpd") == hpd
+
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == original
+
+
+def test_fixed_dcs_audio_option_undo_and_exact_archive(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Fixed DCS draft edits must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    name = "Synthetic Channel"
+    action = "channel-audio-option"
+
+    def setting(state: dict) -> dict:
+        return next(node for node in state["nodes"] if node["name"] == name)
+
+    def edit(client: TestClient, state: dict, value: str):
+        return _draft_post(
+            client, state["draft"], action, node_id=setting(state)["node_id"], value=value,
+        )
+
+    with (
+        TestClient(app, base_url=ORIGIN) as client,
+        TestClient(app, base_url=ORIGIN) as display,
+    ):
+        _login(client)
+        _login(display, display=True)
+        initial = _open_draft(client).json()
+        assert setting(initial)["channel_audio_option"] == "all"
+        assert edit(display, initial, "dcs-006").status_code == 403
+        applied = edit(client, initial, "dcs-006")
+        assert applied.status_code == 200
+        assert edit(client, initial, "dcs-023").status_code == 409
+        exact = applied.json()
+        assert setting(exact)["channel_audio_option"] == "dcs-006"
+        assert edit(client, exact, "dcs-006").status_code == 422
+
+        changed_tone = edit(client, exact, "dcs-754").json()
+        assert setting(changed_tone)["channel_audio_option"] == "dcs-754"
+        search = edit(client, changed_tone, "tone-search").json()
+        assert setting(search)["channel_audio_option"] == "tone-search"
+        undo_search = _draft_post(client, search["draft"], "undo").json()
+        assert setting(undo_search)["channel_audio_option"] == "dcs-754"
+        undo_tone = _draft_post(client, undo_search["draft"], "undo").json()
+        assert setting(undo_tone)["channel_audio_option"] == "dcs-006"
+        review = _draft_post(client, undo_tone["draft"], "review").json()["review"]
+        assert review["edits"] == [{
+            "operation": action, "kind": "conventional_channel",
+            "parents": ["Synthetic Favorites", "Synthetic Conventional", "Synthetic Department"],
+            "entry": name, "before": "all", "after": "dcs-006",
+        }]
+        assert profile_store.get_profile(PROFILE_ID) == original
+        save = _draft_post(
+            client, undo_tone["draft"], "save", confirmation_token=review["confirmation_token"],
+        )
+        assert save.json() == {"profile_id": PROFILE_ID, "revision": 2}
+        baseline = original.snapshot.documents[0].content
+        expected = baseline.replace(b"\tNFM\t\t", b"\tNFM\tTONE=D006\t", 1)
+        assert baseline != expected
+        for revision, hpd in ((1, baseline), (2, expected)):
+            response = client.post(
+                _EXPORT_PATH, headers=_CREATION_HEADERS,
+                json={"profile_id": PROFILE_ID, "profile_revision": revision},
+            )
+            assert response.status_code == 200
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                assert archive.read("favorites_lists/f_list.cfg") == original.snapshot.catalog_bytes
+                assert archive.read("favorites_lists/f_000001.hpd") == hpd
+
+    assert profile_store.get_profile(PROFILE_ID, revision=1) == original
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "system", "department", "before_field", "after_field"),
+    [
+        (
+            "Synthetic Channel", "conventional_channel",
+            "Synthetic Conventional", "Synthetic Department",
+            b"\tNFM\t\t2\tOff\t2\t0\tOff\t", b"\tNFM\t\t2\tOff\t2\t2\tOff\t",
+        ),
+        (
+            "Synthetic Dispatch", "trunk_channel",
+            "Synthetic P25", "Synthetic Talkgroups",
+            b"\t1000\tDIGITAL\t2\t2\t0\tOff\t", b"\t1000\tDIGITAL\t2\t2\t2\tOff\t",
+        ),
+    ],
+    ids=["conventional", "p25"],
+)
 def test_draft_reviews_and_exports_exact_channel_volume_offset(
     profile_store: FavoritesProfileStore,
+    name: str,
+    kind: str,
+    system: str,
+    department: str,
+    before_field: bytes,
+    after_field: bytes,
 ) -> None:
     original = profile_store.get_profile(PROFILE_ID)
     app = create_web_dashboard_app(
@@ -2037,8 +2214,6 @@ def test_draft_reviews_and_exports_exact_channel_volume_offset(
         favorites_profile_store=profile_store,
         favorites_profile_editing=True,
     )
-    name = "Synthetic Channel"
-
     def edit(client: TestClient, state: dict, value: object, *, entry: str = name):
         node = next(node for node in state["nodes"] if node["name"] == entry)
         return _draft_post(
@@ -2056,9 +2231,9 @@ def test_draft_reviews_and_exports_exact_channel_volume_offset(
             (node["name"], node["channel_volume_offset"])
             for node in initial["nodes"] if "channel_volume_offset" in node
         ]
-        assert eligible == [(name, "0")]
+        assert eligible == [("Synthetic Channel", "0"), ("Synthetic Dispatch", "0")]
         assert edit(display, initial, "2").status_code == 403
-        assert edit(client, initial, "-2", entry="Synthetic Dispatch").status_code == 422
+        assert edit(client, initial, "-2", entry="Synthetic Talkgroup").status_code == 422
         for invalid in ("0", "+2", "-0", "02", "-4", "2 ", 2, True):
             assert edit(client, initial, invalid).status_code == 422
 
@@ -2073,8 +2248,8 @@ def test_draft_reviews_and_exports_exact_channel_volume_offset(
         review = _draft_post(client, undone["draft"], "review").json()["review"]
         assert review["edits"] == [{
             "operation": "channel-volume-offset",
-            "kind": "conventional_channel",
-            "parents": ["Synthetic Favorites", "Synthetic Conventional", "Synthetic Department"],
+            "kind": kind,
+            "parents": ["Synthetic Favorites", system, department],
             "entry": name,
             "before": "0",
             "after": "2",
@@ -2089,9 +2264,7 @@ def test_draft_reviews_and_exports_exact_channel_volume_offset(
             json={"profile_id": PROFILE_ID, "profile_revision": 2},
         )
         assert response.status_code == 200
-        expected_hpd = original.snapshot.documents[0].content.replace(
-            b"\tNFM\t\t2\tOff\t2\t0\tOff\t", b"\tNFM\t\t2\tOff\t2\t2\tOff\t", 1,
-        )
+        expected_hpd = original.snapshot.documents[0].content.replace(before_field, after_field, 1)
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             assert archive.read("favorites_lists/f_list.cfg") == original.snapshot.catalog_bytes
             assert archive.read("favorites_lists/f_000001.hpd") == expected_hpd
@@ -2099,8 +2272,30 @@ def test_draft_reviews_and_exports_exact_channel_volume_offset(
     assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 
+@pytest.mark.parametrize(
+    ("name", "kind", "system", "department", "before_field", "after_field"),
+    [
+        (
+            "Synthetic Channel", "conventional_channel",
+            "Synthetic Conventional", "Synthetic Department",
+            b"\tNFM\t\t2\tOff\t2\t0\tOff\tAuto\t", b"\tNFM\t\t2\tOff\t2\t0\t8\tAuto\t",
+        ),
+        (
+            "Synthetic Dispatch", "trunk_channel",
+            "Synthetic P25", "Synthetic Talkgroups",
+            b"\t1000\tDIGITAL\t2\t2\t0\tOff\tAuto\t", b"\t1000\tDIGITAL\t2\t2\t0\t8\tAuto\t",
+        ),
+    ],
+    ids=["conventional", "p25"],
+)
 def test_draft_reviews_and_exports_exact_channel_alert_tone(
     profile_store: FavoritesProfileStore,
+    name: str,
+    kind: str,
+    system: str,
+    department: str,
+    before_field: bytes,
+    after_field: bytes,
 ) -> None:
     original = profile_store.get_profile(PROFILE_ID)
     app = create_web_dashboard_app(
@@ -2109,8 +2304,6 @@ def test_draft_reviews_and_exports_exact_channel_alert_tone(
         favorites_profile_store=profile_store,
         favorites_profile_editing=True,
     )
-    name = "Synthetic Channel"
-
     def edit(client: TestClient, state: dict, value: object, *, entry: str = name):
         node = next(node for node in state["nodes"] if node["name"] == entry)
         return _draft_post(
@@ -2128,9 +2321,9 @@ def test_draft_reviews_and_exports_exact_channel_alert_tone(
             (node["name"], node["channel_alert_tone"])
             for node in initial["nodes"] if "channel_alert_tone" in node
         ]
-        assert eligible == [(name, "Off")]
+        assert eligible == [("Synthetic Channel", "Off"), ("Synthetic Dispatch", "Off")]
         assert edit(display, initial, "8").status_code == 403
-        assert edit(client, initial, "8", entry="Synthetic Dispatch").status_code == 422
+        assert edit(client, initial, "8", entry="Synthetic Talkgroup").status_code == 422
         for invalid in ("Off", "off", "0", "01", "10", "Alert 8", "8 ", 8, True):
             assert edit(client, initial, invalid).status_code == 422
 
@@ -2140,13 +2333,18 @@ def test_draft_reviews_and_exports_exact_channel_alert_tone(
         undone = _draft_post(client, temporary["draft"], "undo").json()
         channel = next(node for node in undone["nodes"] if node["name"] == name)
         assert channel["channel_alert_tone"] == "8"
-        assert channel["channel_volume_offset"] == "0"
+        if kind == "conventional_channel":
+            assert channel["channel_volume_offset"] == "0"
+            assert channel["channel_alert_volume"] == "Auto"
+        else:
+            assert channel["channel_tdma_slot"] == "Any"
+            assert channel["channel_alert_volume"] == "Auto"
 
         review = _draft_post(client, undone["draft"], "review").json()["review"]
         assert review["edits"] == [{
             "operation": "channel-alert-tone",
-            "kind": "conventional_channel",
-            "parents": ["Synthetic Favorites", "Synthetic Conventional", "Synthetic Department"],
+            "kind": kind,
+            "parents": ["Synthetic Favorites", system, department],
             "entry": name,
             "before": "Off",
             "after": "8",
@@ -2161,9 +2359,7 @@ def test_draft_reviews_and_exports_exact_channel_alert_tone(
             json={"profile_id": PROFILE_ID, "profile_revision": 2},
         )
         assert response.status_code == 200
-        expected_hpd = original.snapshot.documents[0].content.replace(
-            b"\tNFM\t\t2\tOff\t2\t0\tOff\tAuto\t", b"\tNFM\t\t2\tOff\t2\t0\t8\tAuto\t", 1,
-        )
+        expected_hpd = original.snapshot.documents[0].content.replace(before_field, after_field, 1)
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             assert archive.read("favorites_lists/f_list.cfg") == original.snapshot.catalog_bytes
             assert archive.read("favorites_lists/f_000001.hpd") == expected_hpd
@@ -2171,8 +2367,30 @@ def test_draft_reviews_and_exports_exact_channel_alert_tone(
     assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 
+@pytest.mark.parametrize(
+    ("name", "kind", "system", "department", "before_field", "after_field"),
+    [
+        (
+            "Synthetic Channel", "conventional_channel",
+            "Synthetic Conventional", "Synthetic Department",
+            b"\tNFM\t\t2\tOff\t2\t0\tOff\tAuto\t", b"\tNFM\t\t2\tOff\t2\t0\tOff\t15\t",
+        ),
+        (
+            "Synthetic Dispatch", "trunk_channel",
+            "Synthetic P25", "Synthetic Talkgroups",
+            b"\t1000\tDIGITAL\t2\t2\t0\tOff\tAuto\t", b"\t1000\tDIGITAL\t2\t2\t0\tOff\t15\t",
+        ),
+    ],
+    ids=["conventional", "p25"],
+)
 def test_draft_reviews_and_exports_exact_channel_alert_volume(
     profile_store: FavoritesProfileStore,
+    name: str,
+    kind: str,
+    system: str,
+    department: str,
+    before_field: bytes,
+    after_field: bytes,
 ) -> None:
     original = profile_store.get_profile(PROFILE_ID)
     app = create_web_dashboard_app(
@@ -2181,8 +2399,6 @@ def test_draft_reviews_and_exports_exact_channel_alert_volume(
         favorites_profile_store=profile_store,
         favorites_profile_editing=True,
     )
-    name = "Synthetic Channel"
-
     def edit(client: TestClient, state: dict, value: object, *, entry: str = name):
         node = next(node for node in state["nodes"] if node["name"] == entry)
         return _draft_post(
@@ -2200,9 +2416,9 @@ def test_draft_reviews_and_exports_exact_channel_alert_volume(
             (node["name"], node["channel_alert_volume"])
             for node in initial["nodes"] if "channel_alert_volume" in node
         ]
-        assert eligible == [(name, "Auto")]
+        assert eligible == [("Synthetic Channel", "Auto"), ("Synthetic Dispatch", "Auto")]
         assert edit(display, initial, "15").status_code == 403
-        assert edit(client, initial, "15", entry="Synthetic Dispatch").status_code == 422
+        assert edit(client, initial, "15", entry="Synthetic Talkgroup").status_code == 422
         for invalid in ("Auto", "AUTO", "Off", "0", "01", "16", "15 ", 15, True, None):
             assert edit(client, initial, invalid).status_code == 422
 
@@ -2212,14 +2428,17 @@ def test_draft_reviews_and_exports_exact_channel_alert_volume(
         undone = _draft_post(client, temporary["draft"], "undo").json()
         channel = next(node for node in undone["nodes"] if node["name"] == name)
         assert channel["channel_alert_volume"] == "15"
-        assert channel["channel_alert_tone"] == "Off"
-        assert channel["channel_volume_offset"] == "0"
+        if kind == "conventional_channel":
+            assert channel["channel_alert_tone"] == "Off"
+            assert channel["channel_volume_offset"] == "0"
+        else:
+            assert channel["channel_tdma_slot"] == "Any"
 
         review = _draft_post(client, undone["draft"], "review").json()["review"]
         assert review["edits"] == [{
             "operation": "channel-alert-volume",
-            "kind": "conventional_channel",
-            "parents": ["Synthetic Favorites", "Synthetic Conventional", "Synthetic Department"],
+            "kind": kind,
+            "parents": ["Synthetic Favorites", system, department],
             "entry": name,
             "before": "Auto",
             "after": "15",
@@ -2230,11 +2449,7 @@ def test_draft_reviews_and_exports_exact_channel_alert_volume(
         ).json() == {"profile_id": PROFILE_ID, "revision": 2}
 
         baseline_hpd = original.snapshot.documents[0].content
-        expected_hpd = baseline_hpd.replace(
-            b"\tNFM\t\t2\tOff\t2\t0\tOff\tAuto\t",
-            b"\tNFM\t\t2\tOff\t2\t0\tOff\t15\t",
-            1,
-        )
+        expected_hpd = baseline_hpd.replace(before_field, after_field, 1)
         for revision, hpd in ((1, baseline_hpd), (2, expected_hpd)):
             response = client.post(
                 _EXPORT_PATH, headers=_CREATION_HEADERS,
@@ -2298,9 +2513,12 @@ def test_draft_reviews_and_exports_exact_channel_alert_color(tmp_path: Path) -> 
             assert [
                 (node["name"], node["channel_alert_color"])
                 for node in initial["nodes"] if "channel_alert_color" in node
-            ] == [("Synthetic Channel", "Cyan"), ("Off channel", "Off")]
+            ] == [
+                ("Synthetic Channel", "Cyan"), ("Off channel", "Off"),
+                ("Synthetic Dispatch", "Off"),
+            ]
             assert edit(display, initial, "Red").status_code == 403
-            for entry in ("Unknown pattern", "Synthetic Dispatch"):
+            for entry in ("Unknown pattern", "Synthetic Talkgroup"):
                 assert edit(client, initial, "Red", entry=entry).status_code == 422
             for value in ("Cyan", "blue", "blue ", "#00f", 1, False, None):
                 assert edit(client, initial, value).status_code == 422
@@ -2418,7 +2636,7 @@ def test_draft_reviews_and_exports_exact_channel_alert_pattern(tmp_path: Path) -
             )
             assert denied.status_code == 403
             assert edit(display, initial, "Slow Blink").status_code == 403
-            for entry in ("Off channel", "Opaque pattern", "Synthetic Dispatch"):
+            for entry in ("Off channel", "Opaque pattern", "Synthetic Talkgroup"):
                 assert edit(client, initial, "Slow Blink", entry=entry).status_code == 422
             for value in ("Fast Blink", "Off", "slow blink", "On ", "Future", 1, False, None):
                 assert edit(client, initial, value).status_code == 422
@@ -2799,6 +3017,118 @@ def test_draft_edits_only_owned_p25_tdma_slots_and_exports_exact_bytes(tmp_path:
                 with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
                     assert archive.read("favorites_lists/f_list.cfg") == catalog
                     assert archive.read("favorites_lists/f_000001.hpd") == hpd_bytes
+
+
+def test_draft_reviews_and_exports_owned_p25_alert_light(tmp_path: Path) -> None:
+    snapshot, normal = _p25_talkgroup_draft_snapshot()
+    existing = b"\t0\tOff\tAuto\tOff\tOn\t"
+    paired = b"\t-2\t8\t7\tBlue\tOn\t"
+    selected = normal.replace(existing, paired, 1)
+    assert selected != normal
+    opaque_color = selected.replace(b"Synthetic Dispatch", b"Opaque color").replace(
+        b"\tBlue\t", b"\tAmber\t", 1,
+    )
+    opaque_pattern = selected.replace(b"Synthetic Dispatch", b"Opaque pattern").replace(
+        b"\tOn\t", b"\tPulse\t", 1,
+    )
+    baseline = snapshot.documents[0].content.replace(
+        normal, selected + opaque_color + opaque_pattern, 1,
+    )
+    expected = baseline.replace(
+        selected, selected.replace(paired, b"\t-2\t8\t7\tRed\tFast Blink\t", 1), 1,
+    )
+    snapshot = FavoritesStorageSnapshot(
+        snapshot.catalog_bytes, (FavoritesStorageDocument("f_000001.hpd", baseline),),
+    )
+
+    def node(state: dict, name: str = "Synthetic Dispatch") -> dict:
+        return next(item for item in state["nodes"] if item["name"] == name)
+
+    def edit(client: TestClient, state: dict, field: str, value: object, **target):
+        return _draft_post(
+            client, state["draft"], f"channel-alert-{field}",
+            node_id=node(state, **target)["node_id"], value=value,
+        )
+
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        original = store.create_profile("Lights", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Saved P25 alert lights must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with (
+            TestClient(app, base_url=ORIGIN) as client,
+            TestClient(app, base_url=ORIGIN) as display,
+            TestClient(app, base_url=ORIGIN) as other_operator,
+        ):
+            _login(client)
+            _login(display, display=True)
+            _login(other_operator)
+            initial = _open_draft(client).json()
+            assert node(initial)["channel_alert_color"] == "Blue"
+            assert node(initial)["channel_alert_pattern"] == "On"
+            for field, value in (("color", "Red"), ("pattern", "Fast Blink")):
+                assert edit(display, initial, field, value).status_code == 403
+                assert edit(other_operator, initial, field, value).status_code == 404
+                for name in (
+                    "Synthetic Talkgroup", "Unknown slot", "Bound channel", "Individual ID",
+                    "Bound group child", "Intervening row child", "DMR child", "Bound system child",
+                    "Opaque color", "Opaque pattern",
+                ):
+                    assert f"channel_alert_{field}" not in node(initial, name)
+                    assert edit(client, initial, field, value, name=name).status_code == 422, name
+            assert node(initial, "Opaque color")["channel_saved_settings"]["Alert color"] == "Amber"
+            opaque_settings = node(initial, "Opaque pattern")["channel_saved_settings"]
+            assert opaque_settings["Alert pattern"] == "Pulse"
+            for color in ("Blue", "red", "Red ", "Amber", 1, False, None):
+                assert edit(client, initial, "color", color).status_code == 422
+            for pattern in ("On", "Off", "fast blink", "Fast Blink ", "Pulse", False, None):
+                assert edit(client, initial, "pattern", pattern).status_code == 422
+
+            disabled = edit(client, initial, "color", "Off")
+            assert disabled.status_code == 200
+            assert edit(client, initial, "pattern", "Slow Blink").status_code == 409
+            off = disabled.json()
+            assert node(off)["channel_alert_color"] == "Off"
+            assert "channel_alert_pattern" not in node(off)
+            assert node(off)["channel_saved_settings"]["Alert pattern"] == "On"
+            assert edit(client, off, "pattern", "Fast Blink").status_code == 422
+            restored = _draft_post(client, off["draft"], "undo").json()
+            assert node(restored)["channel_alert_color"] == "Blue"
+            assert node(restored)["channel_alert_pattern"] == "On"
+
+            color = edit(client, restored, "color", "Red").json()
+            pattern = edit(client, color, "pattern", "Fast Blink").json()
+            temporary = edit(client, pattern, "pattern", "Slow Blink").json()
+            final = _draft_post(client, temporary["draft"], "undo").json()
+            assert node(final)["channel_alert_color"] == "Red"
+            assert node(final)["channel_alert_pattern"] == "Fast Blink"
+            assert node(final)["channel_tdma_slot"] == "Any"
+            review = _draft_post(client, final["draft"], "review").json()["review"]
+            assert review["edits"] == [{
+                "operation": operation, "kind": "trunk_channel",
+                "parents": ["Synthetic Favorites", "Synthetic P25", "Synthetic Talkgroups"],
+                "entry": "Synthetic Dispatch", "before": before, "after": after,
+            } for operation, before, after in (
+                ("channel-alert-color", "Blue", "Red"),
+                ("channel-alert-pattern", "On", "Fast Blink"),
+            )]
+            assert store.get_profile(PROFILE_ID) == original
+            saved = _draft_post(
+                client, final["draft"], "save", confirmation_token=review["confirmation_token"],
+            )
+            assert saved.json() == {"profile_id": PROFILE_ID, "revision": 2}
+            for revision, hpd in ((1, baseline), (2, expected)):
+                export = client.post(
+                    _EXPORT_PATH, headers=_CREATION_HEADERS,
+                    json={"profile_id": PROFILE_ID, "profile_revision": revision},
+                )
+                assert export.status_code == 200
+                with zipfile.ZipFile(io.BytesIO(export.content)) as archive:
+                    assert archive.read("favorites_lists/f_list.cfg") == snapshot.catalog_bytes
+                    assert archive.read("favorites_lists/f_000001.hpd") == hpd
 
 
 def test_draft_reviews_and_exports_owned_p25_talkgroup_delay(tmp_path: Path) -> None:

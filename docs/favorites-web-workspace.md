@@ -189,17 +189,24 @@ previews through its shared admission context.
    Choose **Change Priority** to set the saved channel priority to **On** or
    **Off** on a supported conventional or trunked channel. Choose
    **Change modulation** to select **AUTO**, **AM**, **NFM**, or **FM** for a
-   supported conventional channel. Choose **Change audio option** to switch
-   between **All** and **Analog Only / Tone Search** on an unbound standard NFM
-   channel with one of those saved values. Review shows both choices.
-   The editor preserves all other saved audio options during import and export.
-   Choose **Change volume offset** to set a
-   saved conventional channel's volume offset from **−3** to **+3**. Zero
+   supported conventional channel. Choose **Change audio option** to save
+   **All**, **Analog Only / Tone Search**, or a listed fixed **CTCSS** tone or
+   **DCS** code on an unbound standard NFM channel that already uses one of
+   those values. Review shows fixed CTCSS in Hz and DCS as a three-digit code
+   with any leading zeros. The editor preserves tone-lockout, digital and
+   unknown values during import and export.
+   [Uniden Sub Audio table](https://info.uniden.com/twiki/pub/UnidenMan4/SDS100FirmwareUpdate/SDS_Series_File_Specification_V2_00.pdf#page=54).
+   Choose **Change volume offset** to set a saved conventional channel or
+   standard P25 talkgroup's volume offset from **−3** to **+3**. Zero
    leaves the volume at its normal level. Choose **Change alert tone** to
    select **Off** or one of nine alerts for when a supported conventional
    channel becomes active. Choose **Change alert volume** to save **Auto**
    or a level from **1** to **15**, including while the tone is **Off**.
+   **Change alert volume** also applies to standard unbound P25 talkgroups
+   with documented saved alert tone and volume values.
    Changing the tone preserves the saved volume.
+   **Change alert tone** also applies to standard unbound P25 talkgroups
+   when their saved tone and alert volume both use documented values.
    Choose **Change number tag** to assign a saved channel shortcut from
    **0** through **999** or clear it with **Off**. This applies to supported
    conventional channels and talkgroups. A number tag is the channel part
@@ -222,12 +229,14 @@ previews through its shared admission context.
    existing On or Off priority flag.
    Modulation editing applies to standard conventional rows with blank ID
    fields, a supported frequency and a documented saved modulation. Volume
-   offset editing applies to that same row shape with a documented saved
-   offset. Alert tone and alert volume edits apply to that row shape when
-   both saved alert settings use documented values. For a conventional row
-   with a documented alert light setting and pattern, choose **Change alert
-   color** to select a color or turn the light **Off**. This keeps the saved
-   pattern and audio alert settings. While a color is selected, **Change alert
+   offset editing applies to standard conventional rows with a supported
+   frequency and standard unbound talkgroups in a P25 Standard department.
+   Both require a documented saved offset. Alert tone and alert volume
+   editing apply to those channel shapes when both saved audio alert settings
+   use documented values. With a documented saved color and pattern, choose
+   **Change alert color** to select a color or turn the light **Off**. This
+   keeps the saved pattern and audio alert settings. While a color is
+   selected, **Change alert
    pattern** offers **On**, **Slow Blink**, and **Fast Blink**. These edits
    create a saved profile revision after review.
    Open **Saved channel settings** in the draft entry form to see the saved
