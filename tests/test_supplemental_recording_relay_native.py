@@ -22,7 +22,7 @@ from copy import deepcopy
 from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
@@ -215,6 +215,8 @@ def setup(staged, prepared, tmp_path, monkeypatch, *, configure=None):
             operator=None,
             ready=None,
             relay=None,
+            relay_started=Event(),
+            completion_deadline=None,
             worker=None,
         )
         scanner.thread.start()
@@ -272,40 +274,68 @@ def report_fixture_errors(state, scanner, original_error):
         raise AssertionError(report)
 
 
-def wire_message(state):
+def wire_message(state, *, deadline=None):
     source = state.operator.stdout.fileno()
 
+    def refuse(check, message, *, partial_frame_bytes):
+        phases = ("ready", "started", "completed", "exited")
+        error = AssertionError(message)
+        error._relay_diagnostic = {
+            "check": check,
+            "received_phases": [
+                item["phase"] if item["phase"] in phases else "other" for item in state.envelopes
+            ],
+            "operator_code": state.operator.poll(),
+            "ready_remaining": round(state.pins.command.ready_by - time.monotonic(), 6),
+            "partial_frame_bytes": partial_frame_bytes,
+        }
+        error.add_note(str(error._relay_diagnostic))
+        raise error
+
     def exact(size):
-        value, end = bytearray(), time.monotonic() + 6
+        value = bytearray()
+        end = time.monotonic() + 6 if deadline is None else deadline
         while len(value) < size:
-            assert select.select([source], [], [], max(0, end - time.monotonic()))[0]
+            remaining = end - time.monotonic()
+            readable = (deadline is None or remaining > 0) and select.select(
+                [source], [], [], max(0, remaining)
+            )[0]
+            if not readable or (deadline is not None and time.monotonic() >= end):
+                refuse(
+                    "pipe_wait",
+                    "Native operator frame wait expired",
+                    partial_frame_bytes=len(value),
+                )
             raw = os.read(source, size - len(value))
             if not raw:
-                error = AssertionError("Native operator stream ended before its next frame")
-                phases = ("ready", "started", "completed", "exited")
-                error._relay_diagnostic = {
-                    "received_phases": [
-                        item["phase"] if item["phase"] in phases else "other"
-                        for item in state.envelopes
-                    ],
-                    "operator_code": state.operator.poll(),
-                    "ready_remaining": round(state.pins.command.ready_by - time.monotonic(), 6),
-                    "partial_frame_bytes": len(value),
-                }
-                error.add_note(str(error._relay_diagnostic))
-                raise error
+                refuse(
+                    "pipe_eof",
+                    "Native operator stream ended before its next frame",
+                    partial_frame_bytes=len(value),
+                )
             value.extend(raw)
         return bytes(value)
 
-    size = operator.w.HEADER.unpack(exact(4))[0]
-    assert 0 < size <= operator.w.MAX_BYTES
+    header = exact(4)
+    size = operator.w.HEADER.unpack(header)[0]
+    if not 0 < size <= operator.w.MAX_BYTES:
+        refuse(
+            "frame_length",
+            "Native operator frame length is invalid",
+            partial_frame_bytes=len(header),
+        )
     actual = json.loads(exact(size))
     state.envelopes.append(deepcopy(actual))
     # Only synthetic root metadata changes; native control/recording raw bytes,
     # times, context, PIDs/ticks and the returned file evidence remain untouched.
     mapped = deepcopy(actual)
     for role in ("guardian", "native", "watchdog"):
-        assert (actual[role]["uid"], actual[role]["gid"]) == (os.geteuid(), os.getegid())
+        if (actual[role]["uid"], actual[role]["gid"]) != (os.geteuid(), os.getegid()):
+            refuse(
+                "actor_credentials",
+                "Native operator actor credentials differ",
+                partial_frame_bytes=0,
+            )
         mapped[role].update(uid=0, gid=0)
     if "received" in mapped["body"]:
         mapped["body"]["received"].update(uid=0, gid=0)
@@ -341,6 +371,13 @@ def install_actors(state, ready, monkeypatch):
         return actor
 
     monkeypatch.setattr(namespace, "read", read)
+
+
+def start_relay(state):
+    state.relay = returned.Relay(state.ledger, state.ready)
+    state.relay.started()
+    state.completion_deadline = min(state.ledger.state.finish_by, state.relay.plan.finish_by)
+    state.relay_started.set()
 
 
 def handlers(state, staged, prepared, monkeypatch, fault):
@@ -379,13 +416,22 @@ def handlers(state, staged, prepared, monkeypatch, fault):
                     state.operator.wait(timeout=5)
                     return
                 begin = engine.attached.begun(retained)
-                assert begin["body"]["intent_sha256"] == state.ledger.state.sha256
+                intent = state.ledger.state
+                assert begin["body"]["intent_sha256"] == intent.sha256
                 raw = operator.w.encode(begin)
                 wire = operator.w.HEADER.pack(len(raw)) + raw
                 state.operator.stdin.write(wire)
                 state.operator.stdin.flush()
-                for _ in range(3):
-                    message = wire_message(state)
+                for phase in ("started", "completed", "exited"):
+                    if phase == "completed":
+                        # The receiver must first authenticate and acknowledge the
+                        # original started frame. Borrow its existing deadline.
+                        assert state.relay_started.wait(max(0, intent.start_by - time.monotonic()))
+                        assert state.completion_deadline is not None
+                        message = wire_message(state, deadline=state.completion_deadline)
+                    else:
+                        message = wire_message(state)
+                    assert message["phase"] == phase
                     discard = (fault == "lost_completed" and message["phase"] != "started") or (
                         fault == "lost_exited" and message["phase"] == "exited"
                     )
@@ -432,6 +478,7 @@ def test_unexpected_operator_eof_reports_phase_and_original_budget_without_raw_d
         with pytest.raises(AssertionError, match="ended before its next frame") as caught:
             wire_message(state)
         evidence = caught.value._relay_diagnostic
+        assert evidence["check"] == "pipe_eof"
         assert evidence["received_phases"] == ["ready"] and evidence["operator_code"] == 0
         assert 0 < evidence["ready_remaining"] <= 8
         assert evidence["partial_frame_bytes"] == len(partial)
@@ -443,6 +490,96 @@ def test_unexpected_operator_eof_reports_phase_and_original_budget_without_raw_d
             process.wait(timeout=3)
         process.stdout.close()
         process.stderr.close()
+
+
+@pytest.mark.parametrize(
+    ("check", "partial_bytes", "phases"),
+    [
+        ("pipe_wait", 0, ["ready", "started"]),
+        ("frame_length", 4, ["ready", "started"]),
+        ("actor_credentials", 0, ["ready", "started", "completed"]),
+    ],
+)
+def test_forward_frame_assertions_label_the_original_cause_without_payload(
+    monkeypatch, check, partial_bytes, phases
+):
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, "rb") as stdout, os.fdopen(write_fd, "wb") as writer:
+        if check == "pipe_wait":
+
+            def expired(_r, _w, _x, timeout):
+                assert 0 < timeout <= 6
+                return [], [], []
+
+            monkeypatch.setattr(sys.modules[__name__], "select", SimpleNamespace(select=expired))
+        elif check == "frame_length":
+            writer.write(operator.w.HEADER.pack(0))
+            writer.flush()
+        else:
+            raw = json.dumps(
+                {
+                    "phase": "completed",
+                    "guardian": {"uid": os.geteuid() + 1, "gid": os.getegid()},
+                    "body": "PRIVATE_PAYLOAD",
+                }
+            ).encode()
+            writer.write(operator.w.HEADER.pack(len(raw)) + raw)
+            writer.flush()
+
+        ready_by = time.monotonic() + 8
+        state = SimpleNamespace(
+            operator=SimpleNamespace(stdout=stdout, poll=lambda: None),
+            pins=SimpleNamespace(command=SimpleNamespace(ready_by=ready_by)),
+            envelopes=[{"phase": "ready"}, {"phase": "started"}],
+            errors=[],
+        )
+        with pytest.raises(AssertionError) as caught:
+            wire_message(state)
+        evidence = caught.value._relay_diagnostic
+        assert evidence["check"] == check
+        assert evidence["received_phases"] == phases
+        assert evidence["partial_frame_bytes"] == partial_bytes
+        assert evidence["operator_code"] is None and 0 < evidence["ready_remaining"] <= 8
+        assert state.pins.command.ready_by == ready_by
+        state.errors.append(caught.value)
+        original = RuntimeError("original failure")
+        report_fixture_errors(state, SimpleNamespace(reads=[], errors=[]), original)
+        assert check in original.__notes__[0]
+        assert "PRIVATE_PAYLOAD" not in original.__notes__[0]
+
+
+def test_completion_frame_header_and_payload_share_the_original_deadline(monkeypatch):
+    reads = []
+    now = 100.0
+    deadline = 110.0
+    read_fd, write_fd = os.pipe()
+
+    def ready(fds, _w, _x, timeout):
+        nonlocal now
+        reads.append(timeout)
+        now += 7 if len(reads) == 1 else timeout
+        return fds, [], []
+
+    with os.fdopen(read_fd, "rb") as stdout, os.fdopen(write_fd, "wb") as writer:
+        raw = b'{"phase":"completed","body":"PRIVATE_PAYLOAD"}'
+        writer.write(operator.w.HEADER.pack(len(raw)) + raw)
+        writer.flush()
+        module = sys.modules[__name__]
+        monkeypatch.setattr(module, "select", SimpleNamespace(select=ready))
+        monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: now))
+        state = SimpleNamespace(
+            operator=SimpleNamespace(stdout=stdout, poll=lambda: None),
+            pins=SimpleNamespace(command=SimpleNamespace(ready_by=101.0)),
+            envelopes=[{"phase": "ready"}, {"phase": "started"}],
+        )
+        with pytest.raises(AssertionError, match="frame wait expired") as caught:
+            wire_message(state, deadline=deadline)
+        assert reads == [10.0, 3.0] and now == deadline
+        evidence = caught.value._relay_diagnostic
+        assert evidence["check"] == "pipe_wait"
+        assert evidence["received_phases"] == ["ready", "started"]
+        assert "PRIVATE_PAYLOAD" not in str(caught.value.__notes__)
+        assert os.read(stdout.fileno(), len(raw)) == raw
 
 
 def test_fixture_cleanup_preserves_original_failure_and_does_not_accept_forward_failure():
@@ -487,8 +624,7 @@ def test_actual_native_recording_returns_join_host_evidence_and_separate_exit(
             start_by=now + 8,
             finish_by=now + 20,
         )
-        state.relay = returned.Relay(state.ledger, state.ready)
-        state.relay.started()
+        start_relay(state)
         assert state.ledger.state.expected is not None and not state.ledger.state.closed
         for index in range(8):
             state.rtsp.packets.sendto(
