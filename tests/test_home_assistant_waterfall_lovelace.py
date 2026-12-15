@@ -85,6 +85,55 @@ def test_waterfall_card_packaged_asset_is_importable() -> None:
     assert 'name: "SDS200 Waterfall"' in text
 
 
+def test_waterfall_canvas_refreshes_for_visible_effective_pixel_ratio_changes() -> None:
+    result = run_waterfall_card_javascript(
+        """
+const card = Object.create(Sds200WaterfallCard.prototype);
+card._config = requireWaterfallCardConfig({palette: "amber"});
+card._intersecting = true;
+card._paintedPixelRatio = 1;
+let paints = 0;
+card._schedulePaint = () => paints++;
+const check = () => {
+  const previous = paints;
+  card._refreshCanvasAppearance();
+  return paints > previous;
+};
+
+window.devicePixelRatio = 2;
+const explicitPalette = check();
+card._paintedPixelRatio = 2;
+window.devicePixelRatio = 3;
+const aboveRatioCap = check();
+window.devicePixelRatio = 1.25;
+document.hidden = true;
+const hidden = check();
+document.hidden = false;
+card._intersecting = false;
+const outsideViewport = check();
+card._intersecting = true;
+const visibleAgain = check();
+
+card._paintedPixelRatio = 1.25;
+card._config = requireWaterfallCardConfig({palette: "theme"});
+card._paintedPalette = {background: "#000000"};
+card._palette = () => ({background: "#ffffff"});
+const themeColorChanged = check();
+console.log(JSON.stringify({
+  explicitPalette, aboveRatioCap, hidden, outsideViewport, visibleAgain, themeColorChanged,
+}));
+"""
+    )
+    assert result == {
+        "explicitPalette": True,
+        "aboveRatioCap": False,
+        "hidden": False,
+        "outsideViewport": False,
+        "visibleAgain": True,
+        "themeColorChanged": True,
+    }
+
+
 def test_waterfall_card_configuration_is_bounded_and_transport_free() -> None:
     result = run_waterfall_card_javascript(
         """

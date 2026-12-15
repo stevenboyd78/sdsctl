@@ -650,6 +650,7 @@ class Sds200WaterfallCard extends HTMLElement {
     this._transitions = 0;
     this._paintRequest = null;
     this._paintedPalette = null;
+    this._paintedPixelRatio = null;
     this._frameAgeTimer = null;
     this._onVisibilityChange = this._onVisibilityChange.bind(this);
     this.attachShadow({mode: "open"});
@@ -682,7 +683,7 @@ class Sds200WaterfallCard extends HTMLElement {
     }
     this._frameAgeTimer = window.setInterval(() => {
       this._renderTelemetry();
-      this._refreshThemePalette();
+      this._refreshCanvasAppearance();
     }, 1000);
     requestHomeAssistantContext(
       this,
@@ -1720,11 +1721,18 @@ class Sds200WaterfallCard extends HTMLElement {
     });
   }
 
-  _refreshThemePalette() {
-    if (this._config.palette !== "theme" || !this._intersecting || document.hidden) {
+  _refreshCanvasAppearance() {
+    if (!this._intersecting || document.hidden) {
       return;
     }
-    // A card-local CSS change may make no resize, data, or HA context event.
+    // Display scale and card-local colors can change without a resize or frame.
+    if (this._paintedPixelRatio !== this._canvasPixelRatio()) {
+      this._schedulePaint();
+      return;
+    }
+    if (this._config.palette !== "theme") {
+      return;
+    }
     const palette = this._palette();
     if (Object.entries(palette).some(([role, color]) => this._paintedPalette?.[role] !== color)) {
       this._schedulePaint();
@@ -1799,11 +1807,15 @@ class Sds200WaterfallCard extends HTMLElement {
     };
   }
 
-  _canvasSize(canvas) {
-    const ratio = Math.min(
+  _canvasPixelRatio() {
+    return Math.min(
       2,
       Math.max(1, Number(window.devicePixelRatio) || 1),
     );
+  }
+
+  _canvasSize(canvas) {
+    const ratio = this._canvasPixelRatio();
     const width = Math.min(
       2048,
       Math.max(1, Math.round(canvas.clientWidth * ratio)),
@@ -1941,6 +1953,7 @@ class Sds200WaterfallCard extends HTMLElement {
       }
     }
     this._paintedPalette = palette;
+    this._paintedPixelRatio = spectrumSize.ratio;
   }
 }
 
