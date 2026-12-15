@@ -78,6 +78,7 @@ let currentDaemonHello = {};
 let mimicDisplay = null;
 let mimicPageSuspended = false;
 const connectionHistoryState = new Map();
+let lastObservedDaemonTransition = 0;
 let eventSource = null;
 let eventStreamRestartTimer = null;
 let eventStreamConnected = false;
@@ -3421,10 +3422,13 @@ function recordConnectionChange(source, label) {
     return;
   }
   connectionHistoryState.set(source, label);
-  const now = new Date();
+  appendConnectionHistoryEntry(label, new Date());
+}
+
+function appendConnectionHistoryEntry(label, date) {
   const time = document.createElement("time");
-  time.dateTime = now.toISOString();
-  time.textContent = now.toLocaleTimeString();
+  time.dateTime = date.toISOString();
+  time.textContent = date.toLocaleTimeString();
   const row = document.createElement("li");
   row.append(time, document.createTextNode(` · ${label}`));
 
@@ -3436,6 +3440,7 @@ function recordConnectionChange(source, label) {
 
 function clearConnectionHistory() {
   connectionHistoryState.clear();
+  lastObservedDaemonTransition = 0;
   const history = element("scanner-connection-history");
   history.open = false;
   history.hidden = true;
@@ -3475,6 +3480,14 @@ function daemonStateChangeTime(snapshot) {
   }
   const date = new Date(timestamp);
   return Number.isFinite(date.getTime()) ? date : null;
+}
+
+function recordDaemonTransition(snapshot) {
+  if (authenticationRequired || document.hidden) return;
+  const date = daemonStateChangeTime(snapshot);
+  if (date === null || snapshot.transition_sequence <= lastObservedDaemonTransition) return;
+  lastObservedDaemonTransition = snapshot.transition_sequence;
+  appendConnectionHistoryEntry(`Daemon ${snapshot.state}`, date);
 }
 
 function renderDaemonStateChange(snapshot) {
@@ -3581,6 +3594,10 @@ function applyDaemonEvent(envelope, message) {
   if (kind === "stream.snapshot") {
     currentSnapshot = payload;
     lastEventSequence = sequence;
+    // A replacement stream can belong to a daemon with a fresh lifecycle sequence.
+    lastObservedDaemonTransition = daemonStateChangeTime(payload) === null
+      ? 0
+      : payload.transition_sequence;
     const firstSnapshot = daemonEventGeneration === 0;
     daemonEventGeneration += 1;
     // The first snapshot and the initial status read may arrive in either order.
@@ -3605,6 +3622,7 @@ function applyDaemonEvent(envelope, message) {
     lastStatusInvalidation = daemonEventGeneration;
     currentSnapshot = record(payload.snapshot);
     recordScannerConnection(currentSnapshot);
+    recordDaemonTransition(currentSnapshot);
   } else if (kind === "scanner.connection") {
     // Transport recovery does not confirm the retained scanner screen.
     currentSnapshot = {

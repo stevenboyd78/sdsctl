@@ -1390,6 +1390,9 @@ assert.equal(
   const supported = {read_only: false, control_operations: ["scanner.reconnect"]};
   const readOnly = {read_only: true, control_operations: []};
   const status = (snapshot, hello) => ({daemon: {snapshot, hello}});
+  const daemonHistory = () => connectionEvents.children
+    .filter(row => row.children[1].textContent.startsWith(" · Daemon "))
+    .map(row => [row.children[0].dateTime, row.children[1].textContent]);
   const expectRuntime = (state, sequence, supportedReconnect) => {
     assert.equal(nodes.get("daemon-state").textContent, state);
     assert.equal(nodes.get("transition-sequence").textContent, String(sequence));
@@ -1398,6 +1401,7 @@ assert.equal(
   activateWorkspacePane("diagnostics");
   receive("stream.snapshot", 1, running);
   expectStateChange(runningTime);
+  assert.deepEqual(daemonHistory(), []);
 
   // Ordinary radio traffic changes the snapshot, but capabilities from the
   // same daemon can still finish initializing while the stream is busy.
@@ -1414,6 +1418,7 @@ assert.equal(
   await supersededPoll;
   expectRuntime("stopped", 4, true);
   expectStateChange(stoppedTime);
+  assert.deepEqual(daemonHistory(), [[stoppedTime, " · Daemon stopped"]]);
 
   const supersededFailure = refreshStatus();
   receive("daemon.transition", 4, {snapshot: running});
@@ -1421,6 +1426,7 @@ assert.equal(
   await supersededFailure;
   expectRuntime("running", 2, true);
   expectStateChange(runningTime);
+  assert.deepEqual(daemonHistory(), [[stoppedTime, " · Daemon stopped"]]);
 
   // A poll during reconnection can still describe the previous runtime.
   startEventStream();
@@ -1455,6 +1461,29 @@ assert.equal(
   await recoveredPoll;
   expectStateChange(runningTime);
 
+  receive("stream.snapshot", 100, running);
+  assert.deepEqual(daemonHistory(), [[stoppedTime, " · Daemon stopped"]]);
+  receive("daemon.transition", 101, {snapshot: {...running, transition_sequence: 2}});
+  receive("daemon.transition", 102, {snapshot: {
+    ...running, transition_sequence: 20, state: "unrelated-value",
+    last_error: "fictional-private-path",
+  }});
+  receive("daemon.transition", 103, {snapshot: {
+    ...running, transition_sequence: 21, state_changed_at: "2026-02-30T12:00:02Z",
+  }});
+  assert.deepEqual(daemonHistory(), [[stoppedTime, " · Daemon stopped"]]);
+  for (let index = 0; index < 8; index += 1) {
+    receive("daemon.transition", 104 + index, {snapshot: {
+      ...running,
+      state: index % 2 === 0 ? "stopping" : "stopped",
+      transition_sequence: 3 + index,
+      last_error: "fictional-private-path",
+    }});
+  }
+  assert.equal(connectionEvents.children.length, CONNECTION_HISTORY_LIMIT);
+  assert.deepEqual(daemonHistory().at(-1), [runningTime, " · Daemon stopped"]);
+  assert.ok(connectionLabels().every(label => !label.includes("fictional-private-path")));
+
   const signingOutPoll = refreshStatus();
   stopAudioPlayback = () => {};
   stopSavedRecording = () => {};
@@ -1462,7 +1491,7 @@ assert.equal(
   stopNativeSessionActivity("Sign-out requested.");
   resolveStatus(status(stopped, supported));
   await signingOutPoll;
-  expectRuntime("running", 2, false);
+  expectRuntime("stopped", 10, false);
   expectStateChange(null);
   assert.deepEqual(currentDaemonHello, {});
   assert.deepEqual(connectionLabels(), []);

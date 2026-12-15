@@ -34,14 +34,17 @@ to the same renderer without changing scanner ownership.
 
 ## Architecture
 
-### Recent connection changes
+### Recent status changes
 
-Open **Diagnostics → Scanner → Recent connection changes** to see the last six
-scanner status and live-update transitions observed by this page. Status checks
-can remain available while the live stream reconnects. The history uses the
-browser's clock and resets when the page reloads or its native session ends.
-It records fixed status labels and times. Operational logs and scanner traces
-are available through the separate [logging options](logging.md).
+Open **Diagnostics → Scanner → Recent status changes** to see the last six
+scanner status, live-update and daemon lifecycle changes observed by this page.
+Status checks can remain available while the live stream reconnects. Scanner and
+live-update changes use the browser's clock. Lifecycle entries use the daemon's
+reported time, formatted in your browser's local time, and are added only when
+the page observes a transition on the live stream. The history resets when the
+page reloads or its native session ends. It records fixed status labels and
+times. Operational logs and scanner traces are available through the separate
+[logging options](logging.md).
 
 **Diagnostics → Daemon runtime → Last reported state change** shows when the
 daemon entered its displayed lifecycle state, using the daemon's timestamp
