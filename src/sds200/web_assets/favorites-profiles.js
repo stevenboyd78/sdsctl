@@ -196,7 +196,7 @@
     "channel-tdma-slot", "channel-tdma-slot-field",
     "copy-source", "copy-source-field",
     "new-channel-service-type", "new-channel-service-type-field",
-    "review-help", "review-reasons", "review-draft", "save-draft", "discard-draft",
+    "review-help", "review-reasons", "review-draft", "save-draft", "save-status", "discard-draft",
   ].map(id => [id, document.getElementById(`favorites-${id}`)])) : null;
   let activeProfile = null;
   let downloadBusy = false;
@@ -1298,6 +1298,17 @@
     });
   }
 
+  async function showImportedProfile(profile, form, notice) {
+    selectedProfileId = profile.profile_id;
+    compatibilityFilter.value = "all";
+    form.reset();
+    const imported = `Imported ${profile.name} as revision 1.`;
+    text(notice, `${imported} Refreshing profiles…`);
+    const refreshed = await loadProfiles();
+    text(notice, refreshed && profiles.some(({profile_id}) => profile_id === profile.profile_id)
+      ? imported : `${imported} Refresh profiles to locate it.`);
+  }
+
   async function importProfile(event) {
     event.preventDefault();
     if (importBusy || profilesLoading || draft !== null || draftBusy) return;
@@ -1341,11 +1352,7 @@
       if (profile.compatibility !== compatibility || profile.revision !== 1) {
         throw new Error("Unexpected imported profile");
       }
-      selectedProfileId = profile.profile_id;
-      compatibilityFilter.value = "all";
-      edit["import-form"].reset();
-      text(edit["import-status"], `Imported ${profile.name} as revision 1.`);
-      await loadProfiles();
+      await showImportedProfile(profile, edit["import-form"], edit["import-status"]);
     } catch {
       text(edit["import-status"], "Could not confirm the import. Refresh profiles before retrying.");
     } finally {
@@ -1435,13 +1442,7 @@
       if (response.status !== 201 || profile.compatibility !== "sds200" || profile.revision !== 1) {
         throw new Error("Unexpected imported profile");
       }
-      selectedProfileId = profile.profile_id;
-      compatibilityFilter.value = "all";
-      edit["ftp-import-form"].reset();
-      const refreshed = await loadProfiles();
-      text(message, refreshed && profiles.some(({profile_id}) => profile_id === profile.profile_id)
-        ? `Imported ${profile.name} as revision 1.`
-        : `Imported ${profile.name} as revision 1. Refresh profiles to locate it.`);
+      await showImportedProfile(profile, edit["ftp-import-form"], message);
     } catch {
       text(message, "Could not confirm the import. Refresh profiles before retrying.");
     } finally {
@@ -1552,10 +1553,12 @@
     return loadProfiles();
   }
 
-  async function runDraft(action, focusAfter) {
+  async function runDraft(action, focusAfter, failureStatus) {
     if (draftBusy) return;
+    let focusStatus = null;
     draftBusy = true;
     text(edit["edit-status"], "");
+    text(edit["save-status"], "");
     syncDraftControls();
     try {
       await action();
@@ -1567,16 +1570,24 @@
     } catch (error) {
       review = null;
       if (draft !== null && (error.status === 401 || error.status === 404)) {
-        await finishDraft("The draft is unavailable. Refresh completed profiles to confirm the saved revision.");
+        focusStatus = edit["edit-status"];
+        await finishDraft(error.status === 401
+          ? "Sign in again to check the current profile revision."
+          : "The draft is unavailable. Check the current profile revision.");
       } else {
         // On an interrupted response, reload before retrying a mutation.
         draftUncertain = draft !== null && (draftUncertain
           || error.status === undefined || error.status >= 500);
-        text(edit["edit-status"], error.message || "The draft request failed.");
+        focusStatus = draftUncertain ? edit["edit-status"] : failureStatus;
+        text(focusStatus ?? edit["edit-status"], error.message || "The draft request failed.");
       }
     } finally {
       draftBusy = false;
       syncDraftControls();
+      if (focusStatus?.textContent && document.activeElement === document.body) {
+        focusStatus.focus({preventScroll: true});
+        focusStatus.scrollIntoView({block: "start"});
+      }
     }
   }
 
@@ -1590,8 +1601,10 @@
     edit["ftp-import-form"].addEventListener("submit", importFtpProfile);
     edit["ftp-compare-revision"].addEventListener("click", () => void compareFtpRevision());
     edit["export-revision"].addEventListener("click", () => void downloadRevision());
-    const listen = (id, action, focusAfter) =>
-      edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
+    const listen = (id, action, focusAfter) => {
+      const failureStatus = id === "save-draft" ? edit["save-status"] : null;
+      edit[id].addEventListener("click", () => void runDraft(action, focusAfter, failureStatus));
+    };
     listen("open-draft", async () => {
       const payload = await requestDraft("", {
         profile_id: activeProfile.profile_id, profile_revision: activeProfile.revision,
@@ -1606,7 +1619,9 @@
       text(edit["edit-status"], "Change undone.");
       hierarchy.querySelector(".edit-entry")?.focus();
     });
-    listen("reload-draft", async () => showDraft(await requestDraft("")));
+    listen("reload-draft", async () => showDraft(await requestDraft("")),
+      () => document.activeElement === document.body
+        ? (draft.dirty ? edit["review-draft"] : hierarchySearch) : null);
     listen("review-draft", async () => {
       const result = (await requestDraft("/review", {revision: draft.revision})).review;
       if (result.workspace_id !== draft.workspace_id || result.revision !== draft.revision
@@ -1742,10 +1757,16 @@
       selectProfile(profile, revision);
     }
   });
-  historyCurrent?.addEventListener("click", () => {
+  historyCurrent?.addEventListener("click", async () => {
     if (draft !== null || draftBusy || profilesLoading || importBusy) return;
+    const restoreFocus = document.activeElement === historyCurrent;
     historySelection = null;
-    void loadProfiles();
+    await loadProfiles();
+    if (restoreFocus && document.activeElement === document.body) {
+      const target = revisionHistory && !revisionHistory.hidden
+        ? revisionHistory.querySelector("summary") : refresh;
+      target?.focus();
+    }
   });
   hierarchySearch?.addEventListener("input", filterHierarchy);
   refresh?.addEventListener("click", () => {
