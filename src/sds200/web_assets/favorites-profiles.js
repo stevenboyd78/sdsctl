@@ -27,11 +27,27 @@
     "189.9", "192.8", "196.6", "199.5", "203.5", "206.5", "210.7", "218.1", "225.7",
     "229.1", "233.6", "241.8", "250.3", "254.1",
   ];
+  const CHANNEL_DCS_CODES = [
+    "006", "007", "015", "017", "021", "023", "025", "026", "031", "032", "036",
+    "043", "047", "050", "051", "053", "054", "065", "071", "072", "073", "074",
+    "114", "115", "116", "122", "125", "131", "132", "134", "141", "143", "145",
+    "152", "155", "156", "162", "165", "172", "174", "205", "212", "214", "223",
+    "225", "226", "243", "244", "245", "246", "251", "252", "255", "261", "263",
+    "265", "266", "271", "274", "306", "311", "315", "325", "331", "332", "343",
+    "346", "351", "356", "364", "365", "371", "411", "412", "413", "423", "431",
+    "432", "445", "446", "452", "454", "455", "462", "464", "465", "466", "503",
+    "506", "516", "523", "526", "532", "546", "565", "606", "612", "624", "627",
+    "631", "632", "654", "662", "664", "703", "712", "723", "731", "732", "734",
+    "743", "754",
+  ];
   const CHANNEL_AUDIO_OPTIONS = Object.freeze({
     all: "All",
     "tone-search": "Analog Only / Tone Search",
     ...Object.fromEntries(CHANNEL_CTCSS_TONES.map(tone => [
       `ctcss-${tone}`, `Analog Only / CTCSS ${tone} Hz`,
+    ])),
+    ...Object.fromEntries(CHANNEL_DCS_CODES.map(code => [
+      `dcs-${code}`, `Analog Only / DCS ${code}`,
     ])),
   });
   const CHANNEL_VOLUME_OFFSET_VALUES = new Set(["-3", "-2", "-1", "0", "1", "2", "3"]);
@@ -1600,7 +1616,12 @@
     for (const tone of CHANNEL_CTCSS_TONES) {
       ctcss.append(new Option(`${tone} Hz`, `ctcss-${tone}`));
     }
-    edit["channel-audio-option"].append(ctcss);
+    const dcs = document.createElement("optgroup");
+    dcs.label = "Analog Only / DCS";
+    for (const code of CHANNEL_DCS_CODES) {
+      dcs.append(new Option(code, `dcs-${code}`));
+    }
+    edit["channel-audio-option"].append(ctcss, dcs);
     const importFiles = edit["import-files"];
     if ("webkitdirectory" in importFiles) {
       importFiles.webkitdirectory = true;
