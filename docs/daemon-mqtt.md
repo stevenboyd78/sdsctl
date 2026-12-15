@@ -252,11 +252,12 @@ enabled = true
 ```
 
 Without Home Assistant controls, the device document contains twenty-two
-default read-only components and eight disabled-by-default diagnostics:
+default read-only components and nine disabled-by-default diagnostics:
 
 | Component | Platform | Source |
 | --- | --- | --- |
 | Daemon state | sensor | `<prefix>/state/daemon` |
+| Daemon Started At (Last Reported) | diagnostic timestamp sensor, disabled by default | `<prefix>/state/daemon` |
 | Scanner connected | binary sensor | `<prefix>/state/scanner/connection` |
 | PSI Activity | diagnostic binary sensor, disabled by default | `<prefix>/state/scanner/info` |
 | Screen Kind | sensor | `<prefix>/state/radio` |
@@ -289,6 +290,13 @@ default read-only components and eight disabled-by-default diagnostics:
 
 The shared device metadata uses Uniden as manufacturer, scanner model and
 firmware when available in the authoritative snapshot, and daemon availability.
+
+Enable **Daemon Started At (Last Reported)** to see when the last reported
+daemon run began. The timestamp is available when MQTT reports the daemon
+online and the daemon snapshot reports a running state with a start time.
+Scanner reconnects leave the start time unchanged. A retained timestamp may
+appear at MQTT reconnect until the fresh daemon snapshot arrives.
+
 Screen Kind is fixed and read-only. It reports the normalized radio-state value
 and falls back to `unknown` when that value is missing, null, or empty; it does
 not become unavailable as scanner modes change.
