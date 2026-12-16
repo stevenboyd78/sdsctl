@@ -1114,6 +1114,20 @@ class FavoritesEditorApp(App[None]):
     def _execution_error_text(error: BaseException) -> str:
         if (
             isinstance(error, FavoritesUsbWriteExecutionError)
+            and error.last_verified_rollback_phase == "completed"
+            and error.report_path is None
+            and error.recovery_status is None
+            and isinstance(error.operation_id, str)
+            and re.fullmatch(r"[0-9a-f]{64}", error.operation_id)
+        ):
+            return (
+                "USB write and readback were verified. The final operation report is unavailable.\n"
+                f"Operation ID: {error.operation_id}\n"
+                "Reopen Favorites for a fresh read before reviewing another write."
+            )
+
+        if (
+            isinstance(error, FavoritesUsbWriteExecutionError)
             and error.recovery_status == "unverified"
         ):
             lines = ["Execution rejected or failed: Recovery could not be verified."]

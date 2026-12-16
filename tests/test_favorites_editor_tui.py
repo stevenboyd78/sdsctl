@@ -190,8 +190,8 @@ def test_tui_reset_discards_without_writing(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "phase", ["recovery_required", "recovery_in_progress", None],
-    ids=["required", "in-progress", "generic"],
+    "phase", ["recovery_required", "recovery_in_progress", "completed", None],
+    ids=["required", "in-progress", "completed-without-report", "generic"],
 )
 def test_manual_usb_cli_renders_recovery_status(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str | None,
@@ -222,7 +222,7 @@ def test_manual_usb_cli_renders_recovery_status(
             f"Private diagnostic detail: {manifest}" if phase else generic_error,
             operation_id=operation_id,
             report_path=None,
-            recovery_status="unverified" if phase else None,
+            recovery_status="unverified" if phase and phase != "completed" else None,
             rollback_manifest_path=manifest if phase else None,
             last_verified_rollback_phase=phase,
         )
@@ -249,7 +249,14 @@ def test_manual_usb_cli_renders_recovery_status(
 
                 confirmation.value = review.confirmation_token
                 app.action_execute()
-                if phase:
+                if phase == "completed":
+                    assert str(status.render()).splitlines() == [
+                        "USB write and readback were verified. "
+                        "The final operation report is unavailable.",
+                        f"Operation ID: {operation_id}",
+                        "Reopen Favorites for a fresh read before reviewing another write.",
+                    ]
+                elif phase:
                     assert str(status.render()).splitlines() == [
                         "Execution rejected or failed: Recovery could not be verified.",
                         f"Operation ID: {operation_id}",
