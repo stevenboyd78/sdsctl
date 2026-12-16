@@ -425,11 +425,11 @@ declarative aggregate entry point:
 Home Assistant serves them to the frontend as:
 
 ```text
-/local/sds200/sds200-card.js?v=759ed630a7987a73fbcdb47932bb41a3e885403a0118ad86c444843859790e06
+/local/sds200/sds200-card.js?v=d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28
 /local/sds200/sds200-display-card.js?v=fbfde424c15c44a6280d7b9cf7365aedef6ce57bb7bf27efaeb3f1484a55dbf8
 /local/sds200/sds200-waterfall-card.js?v=11066f7a957dc7b49e123268ab05f1f2ba089465a879b294e50c16ae3c4ce449
 /local/sds200/sds200-mimic-card.js?v=770f48eb8f08bd7be38f86688f7d0c4da057b4e1e78ce02482386a5c4b8e320a
-/local/sds200/sds200-cards.js?v=c486a865a5537bc4e212dda8086162e0195d3ac2cdb28697091dee5d7c7b8caa
+/local/sds200/sds200-cards.js?v=fdfccb9085d70ce900ebd6e91a8f09d2f8008bb879e686ec2a65900ab65f3c34
 ```
 
 The four byte-identical modules are independently packaged under

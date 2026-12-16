@@ -368,6 +368,7 @@ class Sds200Card extends HTMLElement {
     }
 
     this._unsubscribe = null;
+    this._states = {};
   }
 
   setConfig(config) {

@@ -74,7 +74,7 @@ def test_built_in_home_assistant_theme_registry_is_ordered_and_immutable() -> No
     )
     assert tuple(theme.resource_url for theme in registry.themes) == (
         "/local/sds200/sds200-card.js?v="
-        "759ed630a7987a73fbcdb47932bb41a3e885403a0118ad86c444843859790e06",
+        "d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28",
         "/local/sds200/sds200-display-card.js?v="
         "fbfde424c15c44a6280d7b9cf7365aedef6ce57bb7bf27efaeb3f1484a55dbf8",
         "/local/sds200/sds200-waterfall-card.js?v="
@@ -102,7 +102,7 @@ def test_mqtt_modules_match_reviewed_asset_bytes() -> None:
     }
 
     assert hashes == {
-        "compact": "759ed630a7987a73fbcdb47932bb41a3e885403a0118ad86c444843859790e06",
+        "compact": "d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28",
         "sds200-display": "fbfde424c15c44a6280d7b9cf7365aedef6ce57bb7bf27efaeb3f1484a55dbf8",
     }
 
