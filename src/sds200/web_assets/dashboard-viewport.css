@@ -2524,6 +2524,15 @@
     }
   }
 
+  /* Let Retro Arcade's enlarged landscape scanner fields scroll as a single view. */
+  @media (height <= 30rem) {
+    @container dashboard-short-viewport (832px <= width < 40em) {
+      :root[data-theme="cinematic-retro-arcade"]:is([data-workspace-pane="scanner"], [data-preview-mode="static"]) body {
+        overflow-y: auto !important;
+      }
+    }
+  }
+
   /* Let Tactical Field's enlarged readouts scroll before they crowd the telemetry. */
   @media (width > 736px) {
     :root[data-theme="cinematic-tactical-field"] {

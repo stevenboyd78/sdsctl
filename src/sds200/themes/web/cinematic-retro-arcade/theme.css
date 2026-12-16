@@ -280,7 +280,6 @@
 
       :root[data-theme="cinematic-retro-arcade"]:is([data-workspace-pane="scanner"], [data-preview-mode="static"]) body {
         display: block !important;
-        overflow-y: auto !important;
       }
 
       :root[data-theme="cinematic-retro-arcade"]:is([data-workspace-pane="scanner"], [data-preview-mode="static"])
