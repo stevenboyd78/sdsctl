@@ -161,8 +161,11 @@ selector was never changed. If startup or functional validation fails after the
 switch:
 
 1. stop the exact affected service and prove it is quiescent;
-2. atomically restore the stable selector to the retained accepted release;
-3. re-read the selector and version through the stable path;
+2. verify the retained accepted release and atomically restore the stable
+   selector if it still names the unaccepted candidate;
+3. re-read the selector and version through the stable path, then complete the
+   applicable configuration or browser profile checks below while the service
+   remains stopped;
 4. start the exact service and repeat its bounded health and functional checks;
 5. retain the failed candidate and evidence until the cause is understood.
 
@@ -182,12 +185,13 @@ and reports that version. Use `sdsctl --version` through the stable path to
 check the selected release. A selected candidate remains provisional until
 the checks in step 6 pass and are recorded.
 
-If the selector already points to the accepted release, verify its version and
-service health in place. If it points to the unaccepted candidate, recheck
-quiescence even if the previous session recorded a stop, then follow the rollback
-steps above. If the selector points elsewhere or the accepted payload cannot be
-verified, resolve the discrepancy before switching the selector or starting the
-service.
+If the selector already points to the accepted release, verify its version in
+place. Check service health if the service is running. If it is stopped,
+complete the applicable checks below before restarting it. If the selector
+points to the unaccepted candidate, recheck quiescence even if the previous
+session recorded a stop, then follow the rollback steps above. If the selector
+points elsewhere or the accepted payload cannot be verified, resolve the
+discrepancy before switching the selector or starting the service.
 
 For a manifest-backed TUI, `service-config validate` checks the portable
 manifest. Before restarting the stopped service, run
