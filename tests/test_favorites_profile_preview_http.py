@@ -3502,6 +3502,55 @@ def test_draft_creates_only_standard_unbound_p25_talkgroups_with_exact_exports(
                     assert archive.read("favorites_lists/f_000001.hpd") == data
 
 
+@pytest.mark.parametrize("same_name", [True, False])
+def test_draft_creation_identifies_only_same_named_favorites_lists(
+    tmp_path: Path, same_name: bool,
+) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    entry = next(line for line in catalog.splitlines(keepends=True) if line.startswith(b"F-List\t"))
+    neighbor = entry.replace(b"f_000001.hpd", b"f_000010.hpd")
+    if not same_name:
+        neighbor = neighbor.replace(b"Synthetic Favorites", b"Other Favorites")
+    snapshot = FavoritesStorageSnapshot(catalog.replace(entry, neighbor + entry, 1), (
+        FavoritesStorageDocument("f_000001.hpd", hpd),
+        FavoritesStorageDocument("f_000010.hpd", hpd),
+    ))
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Draft creation must not open the daemon"),
+            lan_authentication=_authentication(), favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with TestClient(app, base_url=ORIGIN) as client:
+            _login(client)
+            initial = _open_draft(client)
+            assert initial.status_code == 200
+            state = initial.json()
+            roots = [node for node in state["nodes"] if node["kind"] == "favorites_list"]
+            assert [node.get("list_file") for node in roots] == (
+                ["f_000010.hpd", "f_000001.hpd"] if same_name else [None, None]
+            )
+            assert all("list_file" not in node for node in state["nodes"] if node not in roots)
+            by_id = {node["node_id"]: node for node in state["nodes"]}
+            (target,) = (
+                node for node in state["nodes"]
+                if node["name"] == "Synthetic Department"
+                and by_id[node["parent_node_id"]]["parent_node_id"] == roots[1]["node_id"]
+            )
+            created = _draft_post(
+                client, state["draft"], "create-channel", node_id=target["node_id"],
+                name="Added Channel", value="154.625", service_type="208",
+            )
+            assert created.status_code == 200
+            response = _draft_post(client, created.json()["draft"], "review")
+            assert response.status_code == 200
+            (edit,) = response.json()["review"]["edits"]
+            assert edit["parents"][0] == "Synthetic Favorites"
+            assert edit.get("destination_list_file") == ("f_000001.hpd" if same_name else None)
+
+
 def test_draft_projects_only_supported_saved_channel_settings(tmp_path: Path) -> None:
     catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
     hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()

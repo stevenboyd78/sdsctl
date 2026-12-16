@@ -12,13 +12,14 @@ import re
 import secrets
 import threading
 import time
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from hmac import compare_digest
 from pathlib import Path
 from typing import Literal
 
-from .favorites_catalog import FavoritesCatalogError
+from .favorites_catalog import FavoritesCatalogEntry, FavoritesCatalogError
 from .favorites_comparison import (
     FavoritesComparisonAmbiguity,
     FavoritesComparisonChangeKind,
@@ -63,6 +64,7 @@ from .favorites_hierarchy import (
 )
 from .favorites_navigation import (
     FavoritesNavigationKind,
+    FavoritesNavigationNode,
     FavoritesNavigationPath,
 )
 from .favorites_profile_store import (
@@ -90,6 +92,7 @@ FAVORITES_WEB_DEFAULT_ABSOLUTE_SECONDS = 2 * 60 * 60
 _SOURCE_LABEL = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _WORKSPACE_ID = re.compile(r"[A-Za-z0-9_-]{24,128}")
 _NODE_ID = re.compile(r"[A-Za-z0-9_-]{16,128}")
+_LIST_FILE = re.compile(r"[^/\\:]+\.hpd", re.IGNORECASE)
 _TokenFactory = Callable[[], str]
 _Clock = Callable[[], float]
 FavoritesChannelSettingOperation = Literal[
@@ -107,6 +110,25 @@ _CHANNEL_KINDS = (
     FavoritesNavigationKind.CONVENTIONAL_CHANNEL,
     FavoritesNavigationKind.TRUNK_CHANNEL,
 )
+
+
+def _duplicate_list_files(
+    nodes: Iterable[FavoritesNavigationNode],
+) -> dict[FavoritesNavigationPath, str]:
+    """Identify same-named catalog entries by their portable HPD member names."""
+
+    entries = {
+        node.path: node.source for node in nodes if isinstance(node.source, FavoritesCatalogEntry)
+    }
+    counts = Counter(entry.name for entry in entries.values())
+    return {
+        path: entry.filename
+        for path, entry in entries.items()
+        if counts[entry.name] > 1
+        and _LIST_FILE.fullmatch(entry.filename)
+        and entry.filename.isprintable()
+        and len(entry.filename.encode("utf-8")) <= 255
+    }
 
 
 class FavoritesWebWorkspaceError(RuntimeError):
@@ -237,6 +259,7 @@ class FavoritesWebNode:
     channel_number_tag: str | None = None
     channel_tdma_slot: str | None = None
     can_create_channel: bool = False
+    list_file: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -329,6 +352,7 @@ class FavoritesProfileEdit:
     entry: str | None = None
     channel_copy: FavoritesProfileChannelCopy | None = None
     channel_creation: FavoritesProfileChannelCreation | None = None
+    destination_list_file: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -792,11 +816,14 @@ class FavoritesWebWorkspaces:
         owner = _owner_digest(owner_secret)
         with self._lock:
             workspace = self._find_locked(owner, workspace_id, expected_revision=expected_revision)
-            profile_draft = not workspace.read_only and workspace.source_revision is not None
+            saved_profile = workspace.source_revision is not None
+            profile_draft = saved_profile and not workspace.read_only
             editor = workspace.editor
             visible_nodes = editor.nodes(text)
+            all_nodes = editor.nodes() if text is not None and saved_profile else visible_nodes
+            list_files = _duplicate_list_files(all_nodes) if saved_profile else {}
             owners = {
-                node.path: node for node in (visible_nodes if text is None else editor.nodes())
+                node.path: node for node in all_nodes
                 if node.kind in (
                     FavoritesNavigationKind.CONVENTIONAL_SYSTEM,
                     FavoritesNavigationKind.CONVENTIONAL_DEPARTMENT,
@@ -911,6 +938,7 @@ class FavoritesWebWorkspaces:
                             or can_create_favorites_p25_talkgroup(node, parent)
                         )
                     ),
+                    list_file=list_files.get(node.path),
                 ))
             return tuple(nodes)
 
@@ -1076,6 +1104,8 @@ class FavoritesWebWorkspaces:
                 )
             target = self._node_path_locked(workspace, node_id)
             target_node = workspace.editor.node(target)
+            root = FavoritesNavigationPath(target.indexes[:1])
+            list_file = _duplicate_list_files(workspace.editor.navigation.roots).get(root)
             parents = (
                 *self._profile_edit_parents(workspace, target),
                 target_node.name or "Unnamed",
@@ -1095,6 +1125,7 @@ class FavoritesWebWorkspaces:
                 FavoritesProfileEdit(
                     "create-channel", kind, parents, None, name,
                     channel_creation=FavoritesProfileChannelCreation(channel_value, settings),
+                    destination_list_file=list_file,
                 ),
             )
 
