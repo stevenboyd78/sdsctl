@@ -33,6 +33,7 @@ from . import test_supplemental_recording_peer_command as command_tests
 from . import test_supplemental_recording_peer_delivery as delivery_tests
 from . import test_supplemental_recording_peer_preflight_qualification as qualification
 from . import test_supplemental_recording_peer_termination as termination_tests
+from . import test_supplemental_recording_protected as protected_tests
 from ._supplemental_failure_diagnostics import (
     child_failure_locations,
     child_result_failure_locations,
@@ -377,7 +378,17 @@ def host_fixture(root, patches):
             "before_handoff",
         ):
             function = getattr(writer, name).__wrapped__
-            value = function(**{key: values[key] for key in inspect.signature(function).parameters})
+            arguments = {key: values[key] for key in inspect.signature(function).parameters}
+            if name == "tree":
+                # Seed the synthetic inventory before the writer handshake. The
+                # protected suite separately tests real baseline expiry.
+                protected = protected_tests.p
+                with compressed_scheduler_time(
+                    patches, time_modules=(protected, protected.evidence)
+                ):
+                    value = function(**arguments)
+            else:
+                value = function(**arguments)
             if inspect.isgenerator(value):
                 generator = value
                 value = next(generator)
@@ -530,6 +541,18 @@ def child(root):
                     return accepted_writer(*args, **kwargs)
 
                 patches.setattr(p, "_accepted_writer", compressed_handoff)
+            if config.get("compress_publication_scheduler_time", False):
+                publication = p.startups.publication
+                publish = publication.Publisher.publish
+
+                def compressed_publication(owner):
+                    # Test the change after publication without spending the
+                    # file-publication budget on shared-runner descheduling.
+                    # The offer and transport keep their original clocks.
+                    with compressed_scheduler_time(patches, time_modules=(publication,)):
+                        return publish(owner)
+
+                patches.setattr(publication.Publisher, "publish", compressed_publication)
             poll = p.startups.Startup.poll
             announced = []
 
@@ -1422,6 +1445,9 @@ def joined(helper, monkeypatch, tmp_path, configured, request):
                 fixed_release=fixed_release,
                 exit_after_result=options.get("exit_after_result", False),
                 compress_handoff_scheduler_time=compressed_handoff_time,
+                compress_publication_scheduler_time=options.get(
+                    "compress_publication_scheduler_time", False
+                ),
                 **{key: str(value) for key, value in roots.items()},
             ),
         )
@@ -1922,6 +1948,9 @@ def test_permission_cannot_replace_original_persisted_baseline_check(joined):
     assert not s.q.failed and s.q.permission_attempted
 
 
+@pytest.mark.parametrize(
+    "joined", [dict(mode=None, compress_publication_scheduler_time=True)], indirect=True
+)
 def test_input_change_after_publication_keeps_failure_files_and_no_service(joined):
     s = joined
     assert s.sender.send() is None

@@ -21,6 +21,7 @@ from types import SimpleNamespace
 import pytest
 
 from . import test_supplemental_recording_retained as continuity
+from ._supplemental_fixture_clock import compressed_scheduler_time
 
 ready_tests = continuity.begin.ready_tests
 engine_tests = ready_tests.joined.engine
@@ -491,9 +492,25 @@ def test_real_probe_exit_with_unconfirmed_engine_code_is_not_health(
         if index == 3:
             value["ExitCode"] = code
 
-    with case(prepared, actors, probe_child, calibration, monkeypatch, change_metadata=change) as c:
-        denied(c.sample)
-        assert len(c.requests) == 11 and select.select([c.sample.fd], [], [], 0)[0]
+    intents = engine_tests.intents
+    create = intents.create
+    dispatch = intents.m
+
+    def create_fixture_intent(prepared):
+        # This setup writes and rereads the real intent before any Engine request.
+        # The Engine exit checks and direct dispatch deadline tests use real time.
+        with compressed_scheduler_time(
+            monkeypatch, time_modules=(dispatch, dispatch.binding.protected.evidence)
+        ):
+            return create(prepared)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(intents, "create", create_fixture_intent)
+        with case(
+            prepared, actors, probe_child, calibration, monkeypatch, change_metadata=change
+        ) as c:
+            denied(c.sample)
+            assert len(c.requests) == 11 and select.select([c.sample.fd], [], [], 0)[0]
 
 
 def test_success_is_single_use_and_close_preserves_original_readiness(
