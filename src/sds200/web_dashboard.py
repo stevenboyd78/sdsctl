@@ -964,7 +964,7 @@ def create_web_dashboard_app(
                 headers=dict(_WEB_RESPONSE_HEADERS),
             )
         if sdsctl_source is None:
-            response_content = (
+            response_content: str | bytes = (
                 f"@layer {_WEB_STYLESHEET_CASCADE_LAYERS};\n"
                 f'@import url("{asset_name}?sdsctl_source='
                 f'{asset.package_sha256}") layer(sdsctl-managed-theme);\n'
