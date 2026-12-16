@@ -765,6 +765,118 @@ def test_waterfall_card_distinguishes_app_setup_from_stream_failures() -> None:
     }
 
 
+def test_waterfall_card_waits_for_new_context_and_visibility_after_remount() -> None:
+    result = run_waterfall_card_javascript(
+        """
+(async () => {
+  document.addEventListener = () => {};
+  document.removeEventListener = () => {};
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  let intersection;
+  global.IntersectionObserver = class {
+    constructor(callback) { intersection = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  let contexts;
+  class TestCard extends Sds200WaterfallCard {
+    attachShadow() {}
+    dispatchEvent(event) { contexts.set(event.context, event.callback); }
+    _build() {
+      this._status = {dataset: {}};
+      this._telemetryValues = {session: {}, rate: {}, age: {}, loss: {}, sequence: {}};
+    }
+    _render() {}
+    _schedulePaint() {}
+  }
+  const outcomes = {};
+  for (const visibleFirst of [true, false]) {
+    const requests = [];
+    const fetches = [];
+    const aborted = [];
+    const released = [];
+    global.fetch = (url, {signal}) => {
+      const source = new URL(url).pathname.split("/")[3];
+      fetches.push(source);
+      return new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => {
+          aborted.push(source);
+          reject(new Error("Synthetic stream cancelled."));
+        }, {once: true});
+      });
+    };
+    function api(source) {
+      return {callWS: async ({endpoint}) => {
+        requests.push(source);
+        if (endpoint === "/ingress/session") {
+          return {session: `synthetic_session_${source}`};
+        }
+        return {state: "started", ingress: true, ingress_url: `/api/hassio_ingress/${source}/`};
+      }};
+    }
+    function addUi(source) {
+      const panels = {scanner: {component_name: "app", config: {addon: "sds200"}}};
+      contexts.get("hassUi")({panels}, () => released.push(source));
+    }
+    function show() { intersection([{isIntersecting: true, intersectionRatio: 1}]); }
+    function demand() { return [requests.length, ...fetches]; }
+
+    const card = new TestCard();
+    contexts = new Map();
+    card.connectedCallback();
+    contexts.get("hassApi")(api("old"));
+    addUi("old");
+    show();
+    await settle();
+    const initial = demand();
+    card.disconnectedCallback();
+    await settle();
+
+    contexts = new Map();
+    card.connectedCallback();
+    await settle();
+    const waiting = [demand()];
+    if (visibleFirst) {
+      show();
+      await settle();
+      waiting.push(demand());
+    }
+    addUi("new");
+    await settle();
+    waiting.push(demand());
+    contexts.get("hassApi")(api("new"));
+    if (!visibleFirst) {
+      await settle();
+      waiting.push(demand());
+      show();
+    }
+    await settle();
+    const restarted = demand();
+    card.disconnectedCallback();
+    await settle();
+    outcomes[visibleFirst ? "visibleFirst" : "contextsFirst"] = {
+      initial, waiting, restarted, aborted, released, leases: sds200WaterfallIngressSession._leases,
+    };
+  }
+  console.log(JSON.stringify(outcomes));
+})().catch(error => {
+  process.stderr.write(error.stack);
+  process.exitCode = 1;
+});
+"""
+    )
+
+    expected = {
+        "initial": [2, "old"],
+        "waiting": [[2, "old"]] * 3,
+        "restarted": [4, "old", "new"],
+        "aborted": ["old", "new"],
+        "released": ["old", "new"],
+        "leases": 0,
+    }
+    assert result == {"visibleFirst": expected, "contextsFirst": expected}
+
+
 def test_waterfall_card_uses_current_home_assistant_context_and_ingress_contract() -> None:
     text = waterfall_card_text()
 

@@ -728,6 +728,9 @@ class Sds200WaterfallCard extends HTMLElement {
       this._uiUnsubscribe();
     }
     this._uiUnsubscribe = null;
+    this._api = null;
+    this._ui = null;
+    this._intersecting = false;
     if (this._frameAgeTimer !== null) {
       window.clearInterval(this._frameAgeTimer);
       this._frameAgeTimer = null;

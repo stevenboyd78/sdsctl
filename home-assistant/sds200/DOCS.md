@@ -427,9 +427,9 @@ Home Assistant serves them to the frontend as:
 ```text
 /local/sds200/sds200-card.js?v=d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28
 /local/sds200/sds200-display-card.js?v=fbfde424c15c44a6280d7b9cf7365aedef6ce57bb7bf27efaeb3f1484a55dbf8
-/local/sds200/sds200-waterfall-card.js?v=a9c94ecd8c333fcc946056feca9dbe0d5f8175fd9acea299bcd9e9df270ad865
+/local/sds200/sds200-waterfall-card.js?v=13cbd85b96e58a366e7e29a9cc2067d755409cfc6d21c416980090b2574934cc
 /local/sds200/sds200-mimic-card.js?v=770f48eb8f08bd7be38f86688f7d0c4da057b4e1e78ce02482386a5c4b8e320a
-/local/sds200/sds200-cards.js?v=4d8cdc8132f18cbea5e9c04dd6d11be5116a4b0df8216f1cf511504809cbe5d4
+/local/sds200/sds200-cards.js?v=d5c4ec8792d6a51dafc283aaae0a7e4360e6e3a25c470789af198b3d3f9fdbd3
 ```
 
 The four byte-identical modules are independently packaged under
