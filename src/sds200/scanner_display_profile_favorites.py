@@ -13,7 +13,7 @@ from __future__ import annotations
 import os
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -61,6 +61,11 @@ class FavoritesDisplayProfileAcquisition:
 
     favorites: FavoritesStorageSnapshot
     profile: bytes
+    # Preserve mounted evidence for review without changing pair equality
+    # between mounted and explicitly copied acquisitions.
+    _mounted_observation: _MountedUsbAcquisitionPass | None = field(
+        default=None, compare=False, kw_only=True,
+    )
 
     def __post_init__(self) -> None:
         if not isinstance(self.favorites, FavoritesStorageSnapshot):
@@ -210,7 +215,11 @@ class FavoritesMountedUsbDisplayProfileSource:
         second = self._read_pass()
         if first != second:
             raise _error(ProfileStorageFailure.SOURCE_CHANGED)
-        return FavoritesDisplayProfileAcquisition(second.candidate.snapshot, second.profile.data)
+        return FavoritesDisplayProfileAcquisition(
+            second.candidate.snapshot,
+            second.profile.data,
+            _mounted_observation=second,
+        )
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -327,7 +336,11 @@ class PersistentFavoritesScannerDisplayProfile:
                     state = _read_state(directory, self._endpoint)
                     if state.file != pending.state:
                         raise _error(ProfileStorageFailure.CONFLICT)
-                    if self._acquire() != pending.acquisition:
+                    current = self._acquire()
+                    if (
+                        current != pending.acquisition
+                        or current._mounted_observation != pending.acquisition._mounted_observation
+                    ):
                         raise _error(ProfileStorageFailure.SOURCE_CHANGED)
                     try:
                         accepted = pending.store.commit(
