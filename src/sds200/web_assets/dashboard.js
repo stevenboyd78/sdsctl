@@ -1778,6 +1778,9 @@ async function consumeWaterfallBody(reader, generation, mediaType) {
   let pending = "";
   while (generation === waterfallGeneration) {
     const result = await reader.read();
+    if (generation !== waterfallGeneration) {
+      return;
+    }
     if (result.done) {
       pending += decoder.decode();
       if (pending.length !== 0) {

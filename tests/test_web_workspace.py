@@ -329,6 +329,58 @@ for (const value of [null, undefined, "12", true, {}, [], NaN, Infinity,
     _run_node(f"{implementation}\n{assertions}")
 
 
+def test_waterfall_reader_drops_a_chunk_delivered_during_stream_retirement() -> None:
+    script = _asset("dashboard.js")
+    start = script.index("function waterfallPayloadLine(")
+    end = script.index("async function startWaterfallStream(", start)
+    parser = script[start:end]
+    fixture = r"""
+const assert = require("node:assert/strict");
+const WATERFALL_NDJSON_MEDIA_TYPE = "application/x-ndjson";
+const WATERFALL_SSE_MEDIA_TYPE = "text/event-stream";
+const WATERFALL_MAX_LINE_CHARACTERS = 262144;
+let waterfallGeneration = 0;
+const received = [];
+function applyWaterfallRecord(record) {
+  received.push(record.sequence);
+}
+
+async function checkStream(mediaType, prefix) {
+  let stream;
+  const reader = new ReadableStream({
+    start(controller) {
+      stream = controller;
+    },
+  }).getReader();
+  const encodeRecord = sequence => new TextEncoder().encode(
+    prefix + JSON.stringify({sequence}) + "\n",
+  );
+  const drain = consumeWaterfallBody(reader, waterfallGeneration, mediaType);
+
+  stream.enqueue(encodeRecord(1));
+  await Promise.resolve();
+  assert.deepEqual(received.splice(0), [1], "active stream must render");
+
+  // The read that has already received a chunk can resume after retirement.
+  stream.enqueue(encodeRecord(2));
+  waterfallGeneration += 1;
+  await reader.cancel();
+  await drain;
+  assert.equal(received.join(","), "", "the retired reader must not render its queued chunk");
+}
+"""
+    checks = r"""
+(async () => {
+  await checkStream(WATERFALL_SSE_MEDIA_TYPE, "data: ");
+  await checkStream(WATERFALL_NDJSON_MEDIA_TYPE, "");
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+"""
+    _run_node(f"{fixture}\n{parser}\n{checks}")
+
+
 def test_workspace_radio_and_recording_browser_behaviors() -> None:
     script = _asset("dashboard.js")
     boundary = 'document.addEventListener("visibilitychange"'
