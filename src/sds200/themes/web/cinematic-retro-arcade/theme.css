@@ -261,6 +261,51 @@
 }
 
 @layer sdsctl-viewport-contract {
+  @media (width >= 736px) and (width < 1280px) {
+    :root[data-theme="cinematic-retro-arcade"] {
+      container: dashboard-short-viewport / inline-size;
+    }
+  }
+
+  /* Keep the four scanner fields in two columns on short, enlarged landscape views. */
+  @media (height <= 30rem) {
+    @container dashboard-short-viewport (832px <= width < 40em) {
+      :root[data-theme="cinematic-retro-arcade"] .site-header {
+        grid-template-columns: max-content minmax(0, 1fr) !important;
+      }
+
+      :root[data-theme="cinematic-retro-arcade"] .site-header .brand {
+        grid-column: 1 / -1 !important;
+      }
+
+      :root[data-theme="cinematic-retro-arcade"]:is([data-workspace-pane="scanner"], [data-preview-mode="static"]) body {
+        display: block !important;
+        overflow-y: auto !important;
+      }
+
+      :root[data-theme="cinematic-retro-arcade"]:is([data-workspace-pane="scanner"], [data-preview-mode="static"])
+        :is(.dashboard, .workspace-shell) {
+        display: block !important;
+        overflow: visible !important;
+      }
+
+      :root[data-theme="cinematic-retro-arcade"]:is([data-workspace-pane="scanner"], [data-preview-mode="static"])
+        :is(.workspace-deck.dashboard-grid, #pane-scanner, #radio-activity-panel) {
+        height: auto !important;
+        overflow: visible !important;
+      }
+
+      :root[data-theme="cinematic-retro-arcade"] #radio-activity-panel {
+        display: flex !important;
+        flex-direction: column !important;
+      }
+
+      :root[data-theme="cinematic-retro-arcade"] .scanner-display-hierarchy:not(.scanner-display-favorites) {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      }
+    }
+  }
+
   @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
     :root[data-theme="cinematic-retro-arcade"] .workspace-shell {
       grid-template-rows: minmax(0, 1fr) auto !important;

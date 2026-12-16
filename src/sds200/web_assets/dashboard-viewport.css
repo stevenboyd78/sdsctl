@@ -1710,6 +1710,13 @@
       grid-template-rows: auto auto auto minmax(0, 1fr) !important;
     }
 
+    @media (width >= 736px) and (width < 1280px) {
+      /* Keep the archive's Hierarchy minimum from crowding out Scanner text. */
+      :root[data-theme="cinematic-wizarding-archive"] #radio-activity-panel {
+        grid-template-columns: minmax(0, 1.2fr) minmax(min(17rem, 40%), 0.8fr) !important;
+      }
+    }
+
     #radio-activity-panel > .panel-header,
     #radio-activity-panel > .radio-view-controls {
       grid-column: 1 / -1 !important;
@@ -2514,6 +2521,45 @@
       .radio-field-list
       > div {
       padding-block: 0.06rem !important;
+    }
+  }
+
+  /* Let Tactical Field's enlarged readouts scroll before they crowd the telemetry. */
+  @media (width > 736px) {
+    :root[data-theme="cinematic-tactical-field"] {
+      container: tactical-field-viewport / inline-size;
+    }
+
+    /* Keep the original instrument layout at the standard text size. */
+    @container tactical-field-viewport (width < calc(70em * max(0, sign(1em - 16px)))) {
+      #radio-activity-panel {
+        display: flex !important;
+        flex-direction: column !important;
+        overflow-y: auto !important;
+      }
+
+      #radio-activity-panel > * {
+        flex: 0 0 auto !important;
+      }
+
+      #radio-activity-panel :is(.radio-field-groups, .radio-field-group) {
+        overflow: visible !important;
+      }
+
+      #radio-group-hierarchy .radio-field-list {
+        height: auto !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        grid-template-rows: repeat(5, max-content) !important;
+        grid-auto-flow: column !important;
+      }
+
+      #radio-group-hierarchy .radio-field-list > div {
+        grid-area: auto !important;
+      }
+
+      #radio-group-hierarchy .radio-field-list :is(dt, dd) {
+        line-height: 1.4 !important;
+      }
     }
   }
 
