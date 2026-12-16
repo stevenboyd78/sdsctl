@@ -3502,19 +3502,27 @@ def test_draft_creates_only_standard_unbound_p25_talkgroups_with_exact_exports(
                     assert archive.read("favorites_lists/f_000001.hpd") == data
 
 
-@pytest.mark.parametrize("same_name", [True, False])
+@pytest.mark.parametrize(
+    ("same_name", "neighbor_file", "neighbor_label"),
+    [
+        (True, "f_000010.hpd", "f_000010.hpd"),
+        (False, "f_000010.hpd", None),
+        (True, "marker<literal>.hpd", None),
+        (True, "CON.hpd", None),
+    ],
+)
 def test_draft_creation_identifies_only_same_named_favorites_lists(
-    tmp_path: Path, same_name: bool,
+    tmp_path: Path, same_name: bool, neighbor_file: str, neighbor_label: str | None,
 ) -> None:
     catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
     hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
     entry = next(line for line in catalog.splitlines(keepends=True) if line.startswith(b"F-List\t"))
-    neighbor = entry.replace(b"f_000001.hpd", b"f_000010.hpd")
+    neighbor = entry.replace(b"f_000001.hpd", neighbor_file.encode())
     if not same_name:
         neighbor = neighbor.replace(b"Synthetic Favorites", b"Other Favorites")
     snapshot = FavoritesStorageSnapshot(catalog.replace(entry, neighbor + entry, 1), (
         FavoritesStorageDocument("f_000001.hpd", hpd),
-        FavoritesStorageDocument("f_000010.hpd", hpd),
+        FavoritesStorageDocument(neighbor_file, hpd),
     ))
     with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
         store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
@@ -3529,15 +3537,15 @@ def test_draft_creation_identifies_only_same_named_favorites_lists(
             assert initial.status_code == 200
             state = initial.json()
             roots = [node for node in state["nodes"] if node["kind"] == "favorites_list"]
-            assert [node.get("list_file") for node in roots] == (
-                ["f_000010.hpd", "f_000001.hpd"] if same_name else [None, None]
-            )
+            assert [node.get("list_file") for node in roots] == [
+                neighbor_label, "f_000001.hpd" if same_name else None,
+            ]
             assert all("list_file" not in node for node in state["nodes"] if node not in roots)
             by_id = {node["node_id"]: node for node in state["nodes"]}
             (target,) = (
                 node for node in state["nodes"]
                 if node["name"] == "Synthetic Department"
-                and by_id[node["parent_node_id"]]["parent_node_id"] == roots[1]["node_id"]
+                and by_id[node["parent_node_id"]]["parent_node_id"] == roots[0]["node_id"]
             )
             created = _draft_post(
                 client, state["draft"], "create-channel", node_id=target["node_id"],
@@ -3547,8 +3555,8 @@ def test_draft_creation_identifies_only_same_named_favorites_lists(
             response = _draft_post(client, created.json()["draft"], "review")
             assert response.status_code == 200
             (edit,) = response.json()["review"]["edits"]
-            assert edit["parents"][0] == "Synthetic Favorites"
-            assert edit.get("destination_list_file") == ("f_000001.hpd" if same_name else None)
+            assert edit["parents"][0] == roots[0]["name"]
+            assert edit.get("destination_list_file") == neighbor_label
 
 
 def test_draft_projects_only_supported_saved_channel_settings(tmp_path: Path) -> None:

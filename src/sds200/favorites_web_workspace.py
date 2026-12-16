@@ -76,7 +76,11 @@ from .favorites_schema import (
     FavoritesSchemaRule,
     FavoritesSchemaSeverity,
 )
-from .favorites_storage import FavoritesStorageFilenameError, FavoritesStorageSnapshot
+from .favorites_storage import (
+    FavoritesStorageFilenameError,
+    FavoritesStorageSnapshot,
+    is_portable_favorites_filename,
+)
 from .favorites_storage_local import FavoritesCopiedTreeStorageError
 from .favorites_write_plan import FavoritesWriteBlocker, FavoritesWritePlan
 
@@ -92,7 +96,6 @@ FAVORITES_WEB_DEFAULT_ABSOLUTE_SECONDS = 2 * 60 * 60
 _SOURCE_LABEL = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _WORKSPACE_ID = re.compile(r"[A-Za-z0-9_-]{24,128}")
 _NODE_ID = re.compile(r"[A-Za-z0-9_-]{16,128}")
-_LIST_FILE = re.compile(r"[^/\\:]+\.hpd", re.IGNORECASE)
 _TokenFactory = Callable[[], str]
 _Clock = Callable[[], float]
 FavoritesChannelSettingOperation = Literal[
@@ -125,9 +128,10 @@ def _duplicate_list_files(
         path: entry.filename
         for path, entry in entries.items()
         if counts[entry.name] > 1
-        and _LIST_FILE.fullmatch(entry.filename)
+        and len(entry.filename) > 4
+        and entry.filename.casefold().endswith(".hpd")
         and entry.filename.isprintable()
-        and len(entry.filename.encode("utf-8")) <= 255
+        and is_portable_favorites_filename(entry.filename)
     }
 
 
