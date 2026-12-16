@@ -363,7 +363,18 @@ attention counts are available without changing the filesystem. Directory
 symlinks are not traversed, and managed file symlinks that resolve outside the
 configured root are reported as unreadable rather than dereferenced.
 
-This foundation does not move, rename, overwrite, or delete artifacts.
+The same inventory is available from the command line.
+
+```bash
+sdsctl recordings list ~/scanner-recordings
+sdsctl recordings list ~/scanner-recordings --match dispatch --json
+```
+
+`--match` finds a case-insensitive substring in each inventory-relative path,
+including its directory names. JSON retains the exact paths, the total count
+before filtering, and any scan issues. A search with no matches succeeds with
+an empty list. Listing and filtering leave WAV files and metadata sidecars in
+place and use no scanner connection.
 
 ## Recording retention planning
 
