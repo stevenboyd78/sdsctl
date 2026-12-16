@@ -57,6 +57,11 @@ binding, credential references, public certificate, recording inventory,
 dedicated browser profile, and service integration. Verify ownership and modes
 as well as bytes. A copy that cannot be read back is not a backup.
 
+For a manifest-backed TUI, record the service's system and user application
+TOML paths separately. Mark each optional file as present or absent. For a
+present file, retain its exact path, owner, mode and verified private copy.
+An absent user override is part of the accepted configuration.
+
 For a browser kiosk, record the dedicated profile's path, directory identity
 (device and inode), ownership, private permissions, and any existing role and
 audio policy markers. Retain the whole profile as persistent state alongside
@@ -101,6 +106,12 @@ contract. Do not kill unrelated browser, audio, daemon or scanner processes.
 Record the stopped result before changing the selector. A service that is still
 `deactivating`, owns a process, or has an uncertain browser shutdown is not
 ready for replacement.
+
+After quiescence and before switching the selector, compare those application
+paths with the backup inventory. A newly present or missing layer can change
+the effective settings even when manifest validation and preflight pass.
+Preserve any changed file separately and reconcile the path, presence,
+ownership, mode and content with the inventory before continuing.
 
 ### 5. Atomically select the candidate
 
@@ -186,15 +197,15 @@ bounded preflight also reads the layered application TOML. Follow the terminal
 access requirements in the
 [managed-display preflight procedure](managed-pi-display.md#3-run-the-managed-display-preflight).
 
-If preflight reports an unsupported application setting, compare the layered
-TOML with the pre-switch inventory. If a separate configuration migration
-changed it, preserve both copies and use that migration's rollback plan to
-restore the matching application file before retrying preflight. Restore it
-under the service's original XDG paths so the rollback launch receives the
-prior inherited PSI interval and stale threshold. Use `show-sources` and
-`show-command` with the rollback executable and manifest to compare the
-portable audio limits with the pre-switch inventory. Start the service after
-the rollback preflight passes and the settings match that inventory.
+Compare the layered TOML with the pre-switch inventory before rollback
+preflight. If a configuration migration changed it, preserve both copies and
+use that migration's rollback plan to restore the matching application file
+under the service's original XDG paths. If the inventory recorded an absent
+override, preserve the unexpected file separately and restore the recorded
+absence. This restores the prior inherited PSI interval and stale threshold.
+Use `show-sources` and `show-command` with the rollback executable and
+manifest to compare portable audio limits with the inventory. Start the
+service after rollback preflight passes and the settings match the inventory.
 
 For a browser kiosk, check the directory at the configured profile path against
 the pre-switch inventory before restarting. The HTTPS login preflight can pass
