@@ -136,7 +136,7 @@ async function auditViewport({python, chrome, timeoutMs}, metrics, scratch) {
       }
       const state = await evaluate(`({
         path: location.pathname, title: document.title,
-        workspace: document.documentElement.dataset.workspaceState,
+        workspace: document.documentElement?.dataset.workspaceState,
       })`);
       throw new Error(`Timed out waiting for ${label} (${JSON.stringify(state)})`);
     }
@@ -183,7 +183,7 @@ async function auditViewport({python, chrome, timeoutMs}, metrics, scratch) {
     }
     async function waitPreview() {
       await until("ready profile", `location.pathname === "/favorites" &&
-        document.documentElement.dataset.workspaceState === "preview-ready"`);
+        document.documentElement?.dataset.workspaceState === "preview-ready"`);
     }
     async function draftStatus() {
       return evaluate(`(async () => (await fetch(${JSON.stringify(drafts)}, {
