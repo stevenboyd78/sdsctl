@@ -15,7 +15,9 @@ BOOTSTRAP = re.compile(r"Trying to pull (?:docker.io/)?moby/buildkit(?:[^ ]*) fr
 MOBY_LAYER = re.compile(r"pulling blob \"?(sha256:[0-9a-f]{64})")
 MOBY_COMPLETE = re.compile(r"Downloaded ([0-9a-f]{12}) to tempfile\b")
 SIZE = r"[0-9]+(?:\.[0-9]+)?(?:B|kB|MB|GB)"
-PROGRESS = re.compile(rf"^#[0-9]+ (sha256:[0-9a-f]{{64}}) ({SIZE}) / ({SIZE})( done)?(?:\s|$)")
+SECONDS = r"[0-9]+(?:\.[0-9]+)?s"
+PROGRESS = re.compile(rf"^#[0-9]+ (sha256:[0-9a-f]{{64}}) ({SIZE}) / ({SIZE})(?: {SECONDS})?( done)?(?:\s|$)")
+COMPLETION = re.compile(rf"^#[0-9]+ (sha256:[0-9a-f]{{64}})(?: {SECONDS})? done\s*$")
 
 
 def log_fields(line):
@@ -47,6 +49,8 @@ def project(line):
         if match:
             digest, loaded, size, done = match.groups()
             return ["build-progress", digest, loaded, size, "done" if done else "partial"]
+        if match := COMPLETION.match(line):
+            return ["build-progress-done", match[1]]
         return []
     fields = log_fields(line)
     message = fields.get("msg", "")
@@ -66,8 +70,11 @@ def project(line):
     if event is None:
         return []
     result = [event]
-    if url := fields.get("request.url"):
-        result.extend(endpoint(url))
+    urls = {fields[key] for key in ("url", "request.url") if fields.get(key)}
+    if len(urls) == 1:
+        result.extend(endpoint(urls.pop()))
+    elif urls:
+        result.append("ambiguous-registry-endpoint")
     if method := fields.get("request.method"):
         if method in {"GET", "HEAD"}:
             result.append(method)
