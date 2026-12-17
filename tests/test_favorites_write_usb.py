@@ -13490,15 +13490,20 @@ def test_usb_durable_workflow_final_report_absent_failure_is_not_retried(
         failing_report_write,
     )
 
-    with pytest.raises(
-        write_usb._FavoritesUsbWritePreparationError,
-        match="injected final report prepublication failure",
-    ):
+    with pytest.raises(write_usb.FavoritesUsbWriteExecutionError) as raised:
         write_usb._execute_usb_write_workflow(
             preflight,
             host_root,
         )
 
+    paths = write_usb._usb_host_operation_paths(preflight, host_root)
+    error = raised.value
+    assert error.operation_id == paths.operation_id
+    assert error.last_verified_rollback_phase == "completed"
+    assert error.rollback_manifest_path == paths.rollback_manifest_path
+    assert error.report_path is None and error.recovery_status is None
+    assert isinstance(error.__cause__, write_usb._FavoritesUsbWritePreparationError)
+    assert error.__cause__.message == "injected final report prepublication failure"
     assert calls == 1
     assert (
         write_usb._read_usb_recovery_managed_snapshot(
