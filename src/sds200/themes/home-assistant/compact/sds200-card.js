@@ -368,6 +368,7 @@ class Sds200Card extends HTMLElement {
     }
 
     this._unsubscribe = null;
+    this._states = {};
   }
 
   setConfig(config) {
@@ -625,6 +626,28 @@ class Sds200Card extends HTMLElement {
       @container (max-width: 23rem) {
         .details {
           grid-template-columns: 1fr;
+        }
+      }
+
+      @container (max-width: 7rem) {
+        .header,
+        .statuses,
+        .details,
+        .configuration {
+          padding-inline: min(1rem, 10cqi);
+        }
+
+        .status {
+          min-inline-size: 0;
+        }
+
+        .status-indicator {
+          flex: none;
+        }
+
+        .status-label,
+        .label {
+          overflow-wrap: anywhere;
         }
       }
     `;

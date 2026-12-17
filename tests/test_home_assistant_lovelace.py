@@ -79,7 +79,7 @@ global.window = {{}};
 def test_lovelace_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-card.js?v="
-        "aca1c2441fefbc9e6d0d3c747c71ad70b9fc560094de8e0e9862c1d59044a154"
+        "d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28"
     )
 
 
@@ -320,6 +320,44 @@ def test_lovelace_card_uses_supported_state_context_subscription() -> None:
 
     assert "set hass(value)" not in text
     assert "this._hass.states" not in text
+
+
+def test_compact_remount_clears_previous_states_until_context_is_available() -> None:
+    result = run_card_javascript(
+        """
+const rendered = [];
+let provider = {state: "Previous channel"};
+let unsubscribed = 0;
+const card = Object.assign(Object.create(Sds200Card.prototype), {
+  _config: requireCardConfig({entities: {channel: "sensor.scanner_channel"}}),
+  _states: {},
+  _unsubscribe: null,
+  _render() {
+    rendered.push(this._stateText("channel"));
+  },
+  dispatchEvent(event) {
+    if (provider) {
+      event.callback({"sensor.scanner_channel": provider}, () => { unsubscribed += 1; });
+    }
+  },
+});
+card._updateStates = card._updateStates.bind(card);
+card.connectedCallback();
+card.disconnectedCallback();
+provider = null;
+card.connectedCallback();
+card.disconnectedCallback();
+provider = {state: "New channel"};
+card.connectedCallback();
+card.disconnectedCallback();
+process.stdout.write(JSON.stringify({rendered, unsubscribed}));
+"""
+    )
+
+    assert result == {
+        "rendered": ["Previous channel", "Previous channel", "—", "New channel", "New channel"],
+        "unsubscribed": 2,
+    }
 
 
 def test_lovelace_card_has_sections_grid_sizing() -> None:
