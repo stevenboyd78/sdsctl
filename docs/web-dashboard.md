@@ -207,8 +207,8 @@ sdsctl web \
 Open `https://scanner.example:8443/`. The unauthenticated root redirects to the
 password form at `/auth/login`. The DNS name must resolve to the selected
 interface, the certificate must contain the origin hostname (or literal IP) in
-its Subject Alternative Name, and the browser must trust its issuer. The
-origin's effective port must equal `--listen-port`; port 443 may be omitted from
+its Subject Alternative Name (SAN), and the browser must trust the certificate.
+The origin's effective port must equal `--listen-port`; port 443 may be omitted from
 both the origin and browser URL. The origin cannot contain credentials, a path,
 a query, or a fragment.
 
@@ -244,6 +244,36 @@ simplest setting; a deliberately service-group-readable `0640` key is also
 accepted).
 Malformed or mismatched certificate material fails during native Uvicorn TLS
 startup before the listener is used.
+
+**Self-signed certificates for private LANs.** Run the following in a new
+private directory on the Dashboard host. Replace `scanner.example` with the
+exact DNS name in `--lan-origin`. Use an IP SAN such as
+`IP:192.168.1.25` if the browser connects by IP address.
+
+```bash
+umask 077
+openssl req -x509 -newkey rsa:3072 -sha256 -days 90 -nodes \
+  -keyout dashboard.key -out dashboard.crt \
+  -subj '/CN=scanner.example' \
+  -addext 'subjectAltName=DNS:scanner.example'
+openssl x509 -in dashboard.crt -noout -sha256 -fingerprint
+```
+
+Pass the absolute path of `dashboard.crt` to `--lan-tls-certfile` and the
+absolute path of `dashboard.key` to `--lan-tls-keyfile`. Keep the key on the
+Dashboard host with the permissions described above. Give each client only the
+public certificate and compare its fingerprint with the value from the host
+before trusting it. If a client requires a trusted issuer, use a certificate
+from an issuer that the client trusts. For a signed certificate, supply the
+PEM full chain and matching key. A wildcard certificate can be used when it
+covers the exact origin hostname.
+
+Stage a replacement certificate and key together at fresh paths. Distribute the
+new public certificate ahead of time if clients explicitly trust a self-signed
+certificate. Restart the Dashboard with both new paths. A running Dashboard
+continues to serve its old certificate after files on disk are replaced.
+After restarting, verify the certificate at the configured HTTPS origin and
+sign in again. Sessions from the previous process have expired.
 
 The application permits one exact HTTPS `Host` and requires that exact
 `Origin` on login and every state-changing request. Every application route
