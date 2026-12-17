@@ -94,6 +94,11 @@ jobs:
         # actions/checkout v7.0.1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
+      - name: Configure public registry mirror for validation
+        timeout-minutes: 1
+        shell: bash
+        run: bash .github/scripts/configure-validation-registry-mirror.sh
+
       - name: Build App image
         # home-assistant/builder 2026.09.0
         uses: home-assistant/builder/actions/build-image@7412f0023ea9b6e58e8bb5059f1660f51376f49a
