@@ -62,6 +62,15 @@
     if (!(picker instanceof HTMLSelectElement)) return;
     synchronizePicker();
     picker.addEventListener("change", () => apply(picker.value, {persist: true}));
+    picker.addEventListener("focus", () => {
+      window.requestAnimationFrame(() => {
+        if (document.activeElement !== picker || !picker.matches(":focus-visible")) return;
+        const bounds = picker.getBoundingClientRect();
+        if (bounds.top < 0 || bounds.bottom > root.clientHeight) {
+          picker.scrollIntoView({block: "center", inline: "nearest"});
+        }
+      });
+    });
   }
 
   selected = storedChoice();
