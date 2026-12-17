@@ -11118,7 +11118,7 @@ def _publish_usb_terminal_operation_report(
             rollback_manifest,
             report,
         )
-    except _FavoritesUsbWritePreparationError:
+    except _FavoritesUsbWritePreparationError as error:
         state = _reconcile_usb_operation_report_write_failure(
             preflight,
             paths,
@@ -11129,6 +11129,16 @@ def _publish_usb_terminal_operation_report(
             state
             is _FavoritesUsbOperationReportWriteFailureState.ABSENT
         ):
+            if report.is_success:
+                raise FavoritesUsbWriteExecutionError(
+                    "USB write and readback were verified. "
+                    "The final operation report is unavailable.",
+                    operation_id=rollback_manifest.operation_id,
+                    report_path=None,
+                    recovery_status=None,
+                    rollback_manifest_path=paths.rollback_manifest_path,
+                    last_verified_rollback_phase=rollback_manifest.phase.value,
+                ) from error
             raise
 
     return report
@@ -11594,11 +11604,11 @@ class FavoritesUsbWriteExecutionStatus(StrEnum):
 
 
 class FavoritesUsbWriteExecutionError(RuntimeError):
-    """Report a failed USB write with the durable evidence verified by its operation.
+    """Report an unsuccessful USB execution result with its verified durable evidence.
 
-    An unverified recovery may have a rollback manifest location and a last
-    verified phase. The phase records an earlier observation from the owned
-    operation. Terminal recovery outcomes accompany a verified report path.
+    An unverified recovery or completed write without a final report may have
+    a manifest location and last verified phase from the owned operation.
+    Terminal recovery outcomes accompany a verified report path.
     """
 
     def __init__(
