@@ -877,6 +877,124 @@ def test_waterfall_card_waits_for_new_context_and_visibility_after_remount() -> 
     assert result == {"visibleFirst": expected, "contextsFirst": expected}
 
 
+@pytest.mark.parametrize(
+    "media_type", ("text/event-stream", "application/x-ndjson"), ids=("sse", "ndjson")
+)
+def test_waterfall_remount_ignores_fulfilled_read_from_retired_stream(
+    media_type: str,
+) -> None:
+    result = run_waterfall_card_javascript(
+        f"const mediaType = {json.dumps(media_type)};\n"
+        """
+(async () => {
+  document.addEventListener = () => {};
+  document.removeEventListener = () => {};
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  let showIntersection;
+  global.IntersectionObserver = class {
+    constructor(callback) { showIntersection = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  let nextTimer = 0;
+  window.setTimeout = () => ++nextTimer;
+  window.clearTimeout = () => {};
+  const streams = new Map();
+  const cancellations = [];
+  global.fetch = async (url) => {
+    const source = new URL(url).pathname.split("/")[3];
+    const body = new ReadableStream({
+      start(controller) { streams.set(source, controller); },
+      cancel() { cancellations.push(source); },
+    });
+    return new Response(body, {headers: {"Content-Type": mediaType}});
+  };
+
+  const sequenceWrites = [];
+  class TestCard extends Sds200WaterfallCard {
+    attachShadow() {}
+    dispatchEvent(event) { this.contexts.set(event.context, event.callback); }
+    _build() {
+      this._status = {dataset: {}};
+      this._telemetryValues = {session: {}, rate: {}, age: {}, loss: {}, sequence: {
+        set textContent(value) { sequenceWrites.push(value); },
+      }};
+    }
+    _render() {}
+    _renderScale() {}
+    _renderPointer() {}
+    _schedulePaint() {}
+  }
+  const card = new TestCard();
+  function mount(source) {
+    card.contexts = new Map();
+    card.connectedCallback();
+    card.contexts.get("hassApi")({callWS: async ({endpoint}) => {
+      if (endpoint === "/ingress/session") return {session: `synthetic_session_${source}`};
+      return {state: "started", ingress: true, ingress_url: `/api/hassio_ingress/${source}/`};
+    }});
+    card.contexts.get("hassUi")({
+      panels: {scanner: {component_name: "app", config: {addon: "sds200"}}},
+    }, () => {});
+    showIntersection([{isIntersecting: true, intersectionRatio: 1}]);
+  }
+
+  function checkpoint(source, sequence) {
+    const record = JSON.stringify({
+      protocol: "sdsctl.waterfall", version: 1, sequence,
+      observed_at: "2026-12-16T00:00:00Z",
+      kind: "session.checkpoint",
+      payload: {state: `Provider ${source}`, gwf_poll_failures: 0},
+    });
+    const chunk = mediaType === "text/event-stream"
+      ? `id: ${sequence}\ndata: ${record}\n\n`
+      : `${record}\n`;
+    streams.get(source).enqueue(new TextEncoder().encode(chunk));
+  }
+
+  mount("old");
+  await settle();
+  checkpoint("old", 1);
+  await settle();
+  const original = card._lastSequence;
+
+  // Fulfill the old read, then remount before its continuation can run.
+  checkpoint("old", 2);
+  card.disconnectedCallback();
+  mount("new");
+  await settle();
+  const waiting = card._lastSequence;
+  checkpoint("new", 10);
+  await settle();
+  const replacement = card._lastSequence;
+  const status = card._status.dataset.state;
+  const retryScheduled = card._retryTimer !== null;
+  card.disconnectedCallback();
+  await settle();
+
+  console.log(JSON.stringify({
+    original, waiting, replacement, status, retryScheduled, cancellations,
+    sequenceWrites: sequenceWrites.filter(value => value !== "Unavailable"),
+    leases: sds200WaterfallIngressSession._leases,
+  }));
+})().catch(error => {
+  process.stderr.write(error.stack);
+  process.exitCode = 1;
+});
+"""
+    )
+    assert result == {
+        "original": 1,
+        "waiting": None,
+        "replacement": 10,
+        "status": "live",
+        "retryScheduled": False,
+        "cancellations": ["old", "new"],
+        "sequenceWrites": ["1", "10"],
+        "leases": 0,
+    }
+
+
 def test_waterfall_card_uses_current_home_assistant_context_and_ingress_contract() -> None:
     text = waterfall_card_text()
 

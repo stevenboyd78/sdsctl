@@ -1486,6 +1486,7 @@ class Sds200WaterfallCard extends HTMLElement {
     let pending = "";
     while (generation === this._generation) {
       const result = await reader.read();
+      if (generation !== this._generation) return;
       if (result.done) {
         pending += decoder.decode();
         if (pending.length !== 0) {
