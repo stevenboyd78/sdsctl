@@ -53,6 +53,7 @@ def present_favorites_web_node(node: FavoritesWebNode) -> dict[str, object]:
         "kind": node.kind.value,
         "name": node.name,
         "child_count": node.child_count,
+        **({"list_file": node.list_file} if node.list_file is not None else {}),
         **({"channel_value": node.channel_value} if node.channel_value is not None else {}),
         **({"channel_avoid": node.channel_avoid} if node.channel_avoid is not None else {}),
         **(
@@ -155,6 +156,8 @@ def present_favorites_profile_edit(edit: FavoritesProfileEdit) -> dict[str, obje
                 {"name": name, "value": value} for name, value in edit.channel_creation.settings
             ],
         }
+    if edit.destination_list_file is not None:
+        result["destination_list_file"] = edit.destination_list_file
     return result
 
 

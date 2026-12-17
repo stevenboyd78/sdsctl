@@ -150,6 +150,7 @@
     "operations",
     "parent_node_id",
   ]);
+  const NODE_WITH_LIST_FILE_KEYS = Object.freeze([...NODE_KEYS, "list_file"].sort());
   const DRAFT_NODE_KEYS = Object.freeze([
     "can_create_channel", "can_receive_channel_copy", "can_supply_channel_copy",
     "channel_alert_color", "channel_alert_pattern", "channel_alert_tone", "channel_alert_volume",
@@ -437,9 +438,15 @@
     return node?.operations[operation] === true;
   }
 
+  function validFavoritesListFile(value) {
+    return typeof value === "string" && value.length <= 255
+      && /^[^/\\:\u0000-\u001f\u007f]+\.hpd$/iu.test(value);
+  }
+
   function decodeNode(value, editable = false, choices = serviceTypes) {
     const draftKeys = DRAFT_NODE_KEYS.filter(key => editable && value?.[key] !== undefined);
-    const keys = draftKeys.length > 0 ? [...draftKeys, ...NODE_KEYS] : NODE_KEYS;
+    const nodeKeys = value?.list_file === undefined ? NODE_KEYS : NODE_WITH_LIST_FILE_KEYS;
+    const keys = draftKeys.length > 0 ? [...draftKeys, ...nodeKeys] : nodeKeys;
     if (value === null
         || typeof value !== "object"
         || Array.isArray(value)
@@ -461,6 +468,8 @@
         || !opaqueIdentifier(value.node_id)
         || (value.parent_node_id !== null && !opaqueIdentifier(value.parent_node_id))
         || !NODE_KINDS.has(value.kind)
+        || (value.list_file !== undefined && (value.kind !== "favorites_list"
+          || value.parent_node_id !== null || !validFavoritesListFile(value.list_file)))
         || (value.name !== null
           && (typeof value.name !== "string" || value.name.length > 1024))
         || !nonnegativeInteger(value.child_count)
@@ -516,19 +525,21 @@
     hierarchy?.replaceChildren(hierarchyMessage(message));
   }
 
-  function nodeDepth(node, byId) {
+  function hierarchyPosition(node, byId) {
     let depth = 0;
     let parent = node.parent_node_id;
+    let listFile = node.list_file;
     const visited = new Set([node.node_id]);
     while (parent !== null) {
       if (visited.has(parent)) throw new Error("cyclic preview hierarchy");
       visited.add(parent);
       const parentNode = byId.get(parent);
       if (parentNode === undefined) throw new Error("orphan preview hierarchy");
+      if (parentNode.list_file !== undefined) listFile = parentNode.list_file;
       parent = parentNode.parent_node_id;
       depth += 1;
     }
-    return Math.min(depth, 3);
+    return {depth: Math.min(depth, 3), listFile};
   }
 
   function renderHierarchy(nodes) {
@@ -558,8 +569,11 @@
     const rows = nodes.map((node) => {
       const item = document.createElement("li");
       item.dataset.previewNode = "true";
-      item.dataset.depth = String(nodeDepth(node, byId));
-      const label = node.name ?? node.kind.replaceAll("_", " ");
+      const {depth, listFile} = hierarchyPosition(node, byId);
+      item.dataset.depth = String(depth);
+      const nameLabel = node.name ?? node.kind.replaceAll("_", " ");
+      const label = listFile && (node.kind === "favorites_list" || node.can_create_channel)
+        ? `${nameLabel} (${listFile})` : nameLabel;
       const name = document.createElement("span");
       appendHierarchyLabel(name, label, "•");
       item.append(name);
@@ -1074,7 +1088,11 @@
       const action = tuning ? (frequency ? "Change frequency" : "Change talkgroup ID")
         : creation && !frequency ? "Add P25 talkgroup" : verb;
       const entry = change.entry ?? change.kind.replaceAll("_", " ");
-      const hierarchy = copy || creation ? change.parents : [...change.parents, entry];
+      const hierarchy = [...change.parents];
+      if (!copy && !creation) hierarchy.push(entry);
+      if (change.destination_list_file !== undefined) {
+        hierarchy[0] += ` (${change.destination_list_file})`;
+      }
       location.textContent = `${action} · ${hierarchy.join(" › ")}`;
       const names = document.createElement("dl");
       const source = change.before ?? "Unnamed";
@@ -1689,7 +1707,9 @@
               ? validChannelCopy(change.kind, change.channel_copy) : change.channel_copy === undefined)
             && (change.operation === "create-channel"
               ? change.before === null && validChannelCreation(change.kind, change.channel_creation)
-              : change.channel_creation === undefined))
+                && (change.destination_list_file === undefined || (change.parents.length > 0
+                  && validFavoritesListFile(change.destination_list_file)))
+              : change.channel_creation === undefined && change.destination_list_file === undefined))
           || typeof result.blocked !== "boolean"
           || (result.blocked ? result.confirmation_token !== null
             : !opaqueIdentifier(result.confirmation_token, 43))) {
