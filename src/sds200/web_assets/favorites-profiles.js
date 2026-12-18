@@ -17,6 +17,7 @@
   const MAX_NODES = 100000;
   const CHANNEL_KINDS = new Set(["conventional_channel", "trunk_channel"]);
   const DEPARTMENT_KINDS = new Set(["conventional_department", "trunk_department"]);
+  const SYSTEM_KINDS = new Set(["conventional_system", "trunk_system"]);
   const CHANNEL_DELAY_VALUES = new Set(["-10", "-5", "0", "1", "2", "3", "4", "5", "10", "30"]);
   const CHANNEL_MODULATION_VALUES = new Set(["AUTO", "AM", "NFM", "FM"]);
   const CHANNEL_CTCSS_TONES = [
@@ -542,12 +543,12 @@
     return {depth: Math.min(depth, 3), listFile};
   }
 
-  function sameNameDepartmentOccurrences(nodes) {
+  function sameNameSiblingOccurrences(nodes, kinds) {
     const groups = new Map();
     const occurrences = new Map();
     for (const node of nodes) {
-      if (!node.name || !DEPARTMENT_KINDS.has(node.kind)) continue;
-      const key = JSON.stringify([node.parent_node_id, node.kind, node.name]);
+      if (!node.name || !kinds.has(node.kind)) continue;
+      const key = JSON.stringify([node.parent_node_id, node.name]);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(node.node_id);
     }
@@ -558,11 +559,11 @@
     return occurrences;
   }
 
-  function departmentLabel(label, occurrence) {
+  function occurrenceLabel(label, occurrence) {
     return occurrence === undefined ? label : `${label} (${occurrence[0]} of ${occurrence[1]} with this name)`;
   }
 
-  function validDepartmentOccurrence(value) {
+  function validOccurrence(value) {
     return Array.isArray(value) && value.length === 2
       && value.every(positiveInteger) && value[1] > 1 && value[0] <= value[1];
   }
@@ -589,7 +590,9 @@
       if (!donorsBySystem.has(systemId)) donorsBySystem.set(systemId, []);
       donorsBySystem.get(systemId).push(node);
     }
-    const departmentOccurrences = draft === null ? new Map() : sameNameDepartmentOccurrences(nodes);
+    const departmentOccurrences = draft === null
+      ? new Map() : sameNameSiblingOccurrences(nodes, DEPARTMENT_KINDS);
+    const systemOccurrences = draft === null ? new Map() : sameNameSiblingOccurrences(nodes, SYSTEM_KINDS);
     const collapsed = new Set();
     const content = document.createDocumentFragment();
     const rows = nodes.map((node) => {
@@ -597,8 +600,9 @@
       item.dataset.previewNode = "true";
       const {depth, listFile} = hierarchyPosition(node, byId);
       item.dataset.depth = String(depth);
-      const nameLabel = departmentLabel(
-        node.name ?? node.kind.replaceAll("_", " "), departmentOccurrences.get(node.node_id),
+      const nameLabel = occurrenceLabel(
+        node.name ?? node.kind.replaceAll("_", " "),
+        departmentOccurrences.get(node.node_id) ?? systemOccurrences.get(node.node_id),
       );
       const label = listFile && (node.kind === "favorites_list" || node.can_create_channel)
         ? `${nameLabel} (${listFile})` : nameLabel;
@@ -628,7 +632,13 @@
         button.type = "button";
         button.className = "edit-entry";
         button.textContent = action;
-        button.setAttribute("aria-label", `${action} ${label}`);
+        const parent = byId.get(node.parent_node_id);
+        const system = DEPARTMENT_KINDS.has(node.kind) ? parent
+          : CHANNEL_KINDS.has(node.kind) ? byId.get(parent?.parent_node_id) : undefined;
+        const systemOccurrence = systemOccurrences.get(system?.node_id);
+        const entryLabel = systemOccurrence === undefined
+          ? label : `${label} — ${occurrenceLabel(system.name, systemOccurrence)}`;
+        button.setAttribute("aria-label", `${action} ${entryLabel}`);
         button.addEventListener("click", () => {
           if (draftBusy || draftUncertain) return;
           entryNode = node;
@@ -641,7 +651,7 @@
             savedChannelSettings.className = "saved-channel-settings";
             edit["entry-apply"].before(savedChannelSettings);
           }
-          edit["edit-entry"].textContent = label;
+          edit["edit-entry"].textContent = entryLabel;
           const copying = copySources.length > 0;
           const creating = !copying && node.can_create_channel;
           edit["entry-operation"].value = copying ? "copy-channel" : creating ? "create-channel" : "rename";
@@ -1120,9 +1130,13 @@
       if (change.destination_list_file !== undefined) {
         hierarchy[0] += ` (${change.destination_list_file})`;
       }
+      if (change.system_occurrence !== undefined) {
+        const system = hierarchy.length - 2;
+        hierarchy[system] = occurrenceLabel(hierarchy[system], change.system_occurrence);
+      }
       if (change.department_occurrence !== undefined) {
         const department = hierarchy.length - 1;
-        hierarchy[department] = departmentLabel(hierarchy[department], change.department_occurrence);
+        hierarchy[department] = occurrenceLabel(hierarchy[department], change.department_occurrence);
       }
       if (!copy && !creation) hierarchy.push(entry);
       location.textContent = `${action} · ${hierarchy.join(" › ")}`;
@@ -1744,7 +1758,10 @@
               : change.channel_creation === undefined && change.destination_list_file === undefined)
             && (change.department_occurrence === undefined || (
               (change.operation === "create-channel" || Object.hasOwn(CHANNEL_SETTING_FIELDS, change.operation))
-                && change.parents.length > 0 && validDepartmentOccurrence(change.department_occurrence))))
+                && change.parents.length > 0 && validOccurrence(change.department_occurrence)))
+            && (change.system_occurrence === undefined || (
+              (change.operation === "create-channel" || Object.hasOwn(CHANNEL_SETTING_FIELDS, change.operation))
+                && change.parents.length === 3 && validOccurrence(change.system_occurrence))))
           || typeof result.blocked !== "boolean"
           || (result.blocked ? result.confirmation_token !== null
             : !opaqueIdentifier(result.confirmation_token, 43))) {
