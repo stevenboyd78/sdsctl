@@ -1304,13 +1304,13 @@ assert.equal(
   const statusResponse = (snapshot) => new Response(JSON.stringify({daemon: {snapshot}}));
   const receive = (kind, sequence, payload) => applyDaemonEvent({kind, sequence, payload}, {});
   const selectedPane = () => document.documentElement.dataset.workspacePane;
-  const runWaterfallSwitch = () => {
-    const [id, timer] = [...timeouts].find(([, entry]) =>
-      entry.delay === WATERFALL_AUTO_SWITCH_DELAY_MS,
-    );
+  const runTimeout = (id) => {
+    const timer = timeouts.get(id);
+    assert.ok(timer);
     timeouts.delete(id);
     timer.callback();
   };
+  const runWaterfallSwitch = () => runTimeout(waterfallAutoSwitchTimer);
   const connectionLabels = () => connectionEvents.children.map(row => row.children[1].textContent);
 
   clearConnectionHistory();
@@ -1382,6 +1382,83 @@ assert.equal(
   assert.equal(statusBadge.textContent, "Unavailable");
   assert.equal(waterfallRequests.length, 3);
   assert.equal(connectionLabels().at(-1), " · Status unavailable");
+
+  const scanning = {...confirmed, radio_state: {screen_kind: "scanning"}};
+  const checkpoint = (source, snapshot) => source.onmessage({
+    data: JSON.stringify({kind: "stream.snapshot", sequence: 1, payload: snapshot}),
+  });
+  const startFallback = () => {
+    stopEventStream();
+    activateWorkspacePane("scanner");
+    startEventStream();
+    eventSource.onopen();
+    checkpoint(eventSource, scanning);
+    eventSource.onerror();
+    assert.equal(eventSource, null);
+  };
+
+  // A valid fallback poll can finish just before a pending event-stream retry.
+  // A replacement that never supplies an event cannot supersede that report.
+  for (const opened of [false, true]) {
+    startFallback();
+    const count = waterfallRequests.length;
+    const retryTimer = eventStreamRestartTimer;
+    const poll = refreshStatus();
+    settleStatus(statusResponse(confirmed));
+    await poll;
+    const switchTimer = waterfallAutoSwitchTimer;
+    assert.notEqual(switchTimer, null);
+
+    runTimeout(retryTimer);
+    assert.equal(waterfallAutoSwitchTimer, switchTimer,
+      "starting a replacement SSE connection must preserve the current HTTP report");
+    const replacement = eventSource;
+    if (opened) replacement.onopen();
+    assert.equal(lastEventSequence, null);
+    replacement.onerror();
+    assert.equal(waterfallAutoSwitchTimer, switchTimer,
+      "a replacement with no event must not cancel the usable HTTP fallback");
+    assert.equal(selectedPane(), "scanner");
+    assert.equal(waterfallRequests.length, count);
+
+    runWaterfallSwitch();
+    assert.equal(selectedPane(), "waterfall");
+    assert.equal(waterfallRequests.length, count + 1);
+    const repeatedPoll = refreshStatus();
+    settleStatus(statusResponse(confirmed));
+    await repeatedPoll;
+    assert.equal(waterfallRequests.length, count + 1);
+    assert.equal(storageValues.get(WORKSPACE_PANE_STORAGE_KEY), "scanner");
+    activateWorkspacePane("scanner");
+    assert.equal(waterfallRequests.at(-1).aborted, true);
+  }
+
+  // An in-flight fallback response stays usable through an empty retry, but a
+  // fresh replacement snapshot supersedes both the timer and any older poll.
+  startFallback();
+  const fallbackThroughRetry = refreshStatus();
+  runTimeout(eventStreamRestartTimer);
+  eventSource.onerror();
+  settleStatus(statusResponse(confirmed));
+  await fallbackThroughRetry;
+  assert.notEqual(waterfallAutoSwitchTimer, null);
+  const supersededFallback = refreshStatus();
+  runTimeout(eventStreamRestartTimer);
+  eventSource.onopen();
+  checkpoint(eventSource, scanning);
+  settleStatus(statusResponse(confirmed));
+  await supersededFallback;
+  assert.equal(waterfallAutoSwitchTimer, null);
+  assert.equal(activityPanel.dataset.screenKind, "scanning");
+
+  // Explicit shutdown still invalidates a poll when no event source is owned.
+  startFallback();
+  const stoppedFallback = refreshStatus();
+  stopEventStream();
+  settleStatus(statusResponse(confirmed));
+  await stoppedFallback;
+  assert.equal(waterfallAutoSwitchTimer, null);
+  assert.equal(selectedPane(), "scanner");
 
   // An old disconnect poll must not append to the newly connected timeline.
   clearConnectionHistory();

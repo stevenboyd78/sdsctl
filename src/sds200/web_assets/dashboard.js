@@ -3781,13 +3781,17 @@ function scheduleEventStreamRestart(source) {
     return;
   }
 
+  const receivedEvent = lastEventSequence !== null;
   eventSource = null;
   eventStreamConnected = false;
   lastEventSequence = null;
   source.close();
-  daemonEventGeneration += 1;
-  lastStatusInvalidation = daemonEventGeneration;
-  updateAutomaticWaterfallMode(null);
+  // An empty replacement stream has not superseded a valid HTTP status report.
+  if (receivedEvent) {
+    daemonEventGeneration += 1;
+    lastStatusInvalidation = daemonEventGeneration;
+    updateAutomaticWaterfallMode(null);
+  }
   recordConnectionChange("events", "Live updates reconnecting");
 
   if (
@@ -3812,16 +3816,16 @@ function stopEventStream() {
   eventSource = null;
   eventStreamConnected = false;
   lastEventSequence = null;
+  source?.close();
+  // Explicit shutdown retires an in-flight status read even between retries.
+  daemonEventGeneration += 1;
+  lastStatusInvalidation = daemonEventGeneration;
   updateAutomaticWaterfallMode(null);
-  if (source !== null) {
-    source.close();
-    daemonEventGeneration += 1;
-    lastStatusInvalidation = daemonEventGeneration;
-  }
 }
 
 function startEventStream() {
-  stopEventStream();
+  if (eventSource === null) clearEventStreamRestartTimer();
+  else stopEventStream();
 
   if (authenticationRequired || document.hidden || typeof EventSource === "undefined") {
     return;
