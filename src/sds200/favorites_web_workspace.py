@@ -188,12 +188,15 @@ def _duplicate_channel_qualifiers(
             record = node.source.source.record
             value = favorites_channel_value(record)
             if value is not None:
+                if node.kind is FavoritesNavigationKind.TRUNK_CHANNEL:
+                    value = str(int(value))
                 tuning[node.path] = (node.kind, value)
             tag = favorites_channel_number_tag(record)
             if tag is not None:
                 tags[node.path] = tag if tag == "Off" else str(int(tag))
-        tuning_counts = Counter(tuning.values())
-        tag_counts = Counter(tags.values())
+        # An unsupported sibling could represent the same tuning or tag as a valid one.
+        tuning_counts = Counter(tuning.values()) if len(tuning) == len(group) else Counter()
+        tag_counts = Counter(tags.values()) if len(tags) == len(group) else Counter()
         for index, node in enumerate(group, start=1):
             tune = tuning.get(node.path)
             tag = tags.get(node.path)

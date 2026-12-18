@@ -1716,6 +1716,13 @@ def test_draft_review_identifies_same_named_sibling_channels(
         ("Matching values", ((raw_tunings[0], b"1"), (raw_tunings[0], b"001"))),
         ("Unique", ((raw_tunings[0], b"Off"),)),
     )
+    if record == b"TGID":
+        cases += ((
+            "Same TGID with padding", ((raw_tunings[0], b"21"), (b"00" + raw_tunings[0], b"22")),
+        ),)
+        expected_qualifiers["Same TGID with padding"] = [
+            ["occurrence", [1, 2]], ["occurrence", [2, 2]],
+        ]
     original = []
     changed_bytes = []
     for name, channels in cases:
@@ -1753,6 +1760,16 @@ def test_draft_review_identifies_same_named_sibling_channels(
                     assert len({node["node_id"] for node in siblings}) == len(qualifiers)
                     assert len({node["parent_node_id"] for node in siblings}) == 1
                     assert [node.get("channel_qualifier") for node in siblings] == qualifiers
+                    if name == "Same TGID with padding":
+                        assert [node.get("channel_value") for node in siblings] == [
+                            tuning_display[0], None,
+                        ]
+                        assert [node.get("channel_number_tag") for node in siblings] == ["21", None]
+                        if position == 1:
+                            assert _draft_post(
+                                client, state["draft"], "channel-value",
+                                node_id=siblings[position]["node_id"], value="1003",
+                            ).status_code == 422
                     assert [node["channel_avoid"] for node in siblings] == (
                         ["On"] * position + ["Off"] * (len(qualifiers) - position)
                     )
