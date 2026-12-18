@@ -542,6 +542,31 @@
     return {depth: Math.min(depth, 3), listFile};
   }
 
+  function sameNameDepartmentOccurrences(nodes) {
+    const groups = new Map();
+    const occurrences = new Map();
+    for (const node of nodes) {
+      if (!node.name || !DEPARTMENT_KINDS.has(node.kind)) continue;
+      const key = JSON.stringify([node.parent_node_id, node.kind, node.name]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(node.node_id);
+    }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      group.forEach((id, index) => occurrences.set(id, [index + 1, group.length]));
+    }
+    return occurrences;
+  }
+
+  function departmentLabel(label, occurrence) {
+    return occurrence === undefined ? label : `${label} (${occurrence[0]} of ${occurrence[1]} with this name)`;
+  }
+
+  function validDepartmentOccurrence(value) {
+    return Array.isArray(value) && value.length === 2
+      && value.every(positiveInteger) && value[1] > 1 && value[0] <= value[1];
+  }
+
   function renderHierarchy(nodes) {
     if (!(hierarchy instanceof HTMLElement)) return;
     const byId = new Map();
@@ -564,6 +589,7 @@
       if (!donorsBySystem.has(systemId)) donorsBySystem.set(systemId, []);
       donorsBySystem.get(systemId).push(node);
     }
+    const departmentOccurrences = draft === null ? new Map() : sameNameDepartmentOccurrences(nodes);
     const collapsed = new Set();
     const content = document.createDocumentFragment();
     const rows = nodes.map((node) => {
@@ -571,7 +597,9 @@
       item.dataset.previewNode = "true";
       const {depth, listFile} = hierarchyPosition(node, byId);
       item.dataset.depth = String(depth);
-      const nameLabel = node.name ?? node.kind.replaceAll("_", " ");
+      const nameLabel = departmentLabel(
+        node.name ?? node.kind.replaceAll("_", " "), departmentOccurrences.get(node.node_id),
+      );
       const label = listFile && (node.kind === "favorites_list" || node.can_create_channel)
         ? `${nameLabel} (${listFile})` : nameLabel;
       const name = document.createElement("span");
@@ -1089,10 +1117,14 @@
         : creation && !frequency ? "Add P25 talkgroup" : verb;
       const entry = change.entry ?? change.kind.replaceAll("_", " ");
       const hierarchy = [...change.parents];
-      if (!copy && !creation) hierarchy.push(entry);
       if (change.destination_list_file !== undefined) {
         hierarchy[0] += ` (${change.destination_list_file})`;
       }
+      if (change.department_occurrence !== undefined) {
+        const department = hierarchy.length - 1;
+        hierarchy[department] = departmentLabel(hierarchy[department], change.department_occurrence);
+      }
+      if (!copy && !creation) hierarchy.push(entry);
       location.textContent = `${action} · ${hierarchy.join(" › ")}`;
       const names = document.createElement("dl");
       const source = change.before ?? "Unnamed";
@@ -1709,7 +1741,10 @@
               ? change.before === null && validChannelCreation(change.kind, change.channel_creation)
                 && (change.destination_list_file === undefined || (change.parents.length > 0
                   && validFavoritesListFile(change.destination_list_file)))
-              : change.channel_creation === undefined && change.destination_list_file === undefined))
+              : change.channel_creation === undefined && change.destination_list_file === undefined)
+            && (change.department_occurrence === undefined || (
+              (change.operation === "create-channel" || Object.hasOwn(CHANNEL_SETTING_FIELDS, change.operation))
+                && change.parents.length > 0 && validDepartmentOccurrence(change.department_occurrence))))
           || typeof result.blocked !== "boolean"
           || (result.blocked ? result.confirmation_token !== null
             : !opaqueIdentifier(result.confirmation_token, 43))) {
