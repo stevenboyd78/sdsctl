@@ -3557,6 +3557,86 @@ def test_draft_creation_identifies_only_same_named_favorites_lists(
             (edit,) = response.json()["review"]["edits"]
             assert edit["parents"][0] == roots[0]["name"]
             assert edit.get("destination_list_file") == neighbor_label
+            assert "department_occurrence" not in edit
+
+
+@pytest.mark.parametrize(
+    ("group_prefix", "channel_prefix", "department", "value"),
+    [
+        (b"C-Group", b"C-Freq", "Synthetic Department", "154.625"),
+        (b"T-Group", b"TGID", "Synthetic Talkgroups", "65534"),
+    ],
+)
+def test_draft_creation_identifies_same_named_sibling_departments(
+    tmp_path: Path, group_prefix: bytes, channel_prefix: bytes, department: str, value: str,
+) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    lines = hpd.splitlines(keepends=True)
+    group = next(line for line in lines if line.startswith(group_prefix + b"\t"))
+    marker, *other_channels = (line for line in lines if line.startswith(channel_prefix + b"\t"))
+    baseline = hpd.replace(
+        group + marker + b"".join(other_channels), group + group + marker, 1,
+    )
+    snapshot = FavoritesStorageSnapshot(
+        catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
+    )
+    name = "Added to either department"
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Draft creation must not open the daemon"),
+            lan_authentication=_authentication(), favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with TestClient(app, base_url=ORIGIN) as client:
+            _login(client)
+            response = _open_draft(client)
+            assert response.status_code == 200
+            state = response.json()
+            for position in range(2):
+                siblings = [node for node in state["nodes"] if node["name"] == department]
+                assert len(siblings) == 2 and siblings[0]["node_id"] != siblings[1]["node_id"]
+                assert siblings[0]["parent_node_id"] == siblings[1]["parent_node_id"]
+                response = _draft_post(
+                    client, state["draft"], "create-channel", node_id=siblings[position]["node_id"],
+                    name=name, value=value, service_type="208",
+                )
+                assert response.status_code == 200
+                state = response.json()
+            response = _draft_post(client, state["draft"], "review")
+            assert response.status_code == 200
+            review = response.json()["review"]
+            assert not review["blocked"]
+            first, second = review["edits"]
+            assert first["parents"] == second["parents"]
+            assert first["department_occurrence"] == [1, 2]
+            assert second["department_occurrence"] == [2, 2]
+            assert all("destination_list_file" not in edit for edit in review["edits"])
+
+            token = review["confirmation_token"]
+            wrong_token = ("b" if token.startswith("a") else "a") + token[1:]
+            assert _draft_post(
+                client, state["draft"], "save", confirmation_token=wrong_token,
+            ).status_code == 422
+            assert store.get_profile(PROFILE_ID).snapshot == snapshot
+            assert _draft_post(
+                client, state["draft"], "save", confirmation_token=token,
+            ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+            saved = store.get_profile(PROFILE_ID).snapshot
+            assert saved.catalog_bytes == catalog
+            (document,) = saved.documents
+            lines = document.content.splitlines(keepends=True)
+            added = [
+                line for line in lines
+                if line.startswith(channel_prefix + b"\t") and name.encode() in line
+            ]
+            assert len(added) == 2 and added[0] == added[1]
+            before_first, in_first, in_second = document.content.split(group, 2)
+            assert added[0] not in before_first
+            assert in_first == added[0]
+            assert added[1] in in_second
+            assert document.content.replace(added[0], b"") == baseline
 
 
 def test_draft_projects_only_supported_saved_channel_settings(tmp_path: Path) -> None:

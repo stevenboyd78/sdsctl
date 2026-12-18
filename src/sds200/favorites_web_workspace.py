@@ -357,6 +357,7 @@ class FavoritesProfileEdit:
     channel_copy: FavoritesProfileChannelCopy | None = None
     channel_creation: FavoritesProfileChannelCreation | None = None
     destination_list_file: str | None = None
+    department_occurrence: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1110,6 +1111,15 @@ class FavoritesWebWorkspaces:
             target_node = workspace.editor.node(target)
             root = FavoritesNavigationPath(target.indexes[:1])
             list_file = _duplicate_list_files(workspace.editor.navigation.roots).get(root)
+            department_occurrence = None
+            parent = target.parent
+            if parent is not None and target_node.name:
+                matches = [
+                    sibling.path for sibling in workspace.editor.node(parent).children
+                    if sibling.kind is target_node.kind and sibling.name == target_node.name
+                ]
+                if len(matches) > 1:
+                    department_occurrence = (matches.index(target) + 1, len(matches))
             parents = (
                 *self._profile_edit_parents(workspace, target),
                 target_node.name or "Unnamed",
@@ -1130,6 +1140,7 @@ class FavoritesWebWorkspaces:
                     "create-channel", kind, parents, None, name,
                     channel_creation=FavoritesProfileChannelCreation(channel_value, settings),
                     destination_list_file=list_file,
+                    department_occurrence=department_occurrence,
                 ),
             )
 
