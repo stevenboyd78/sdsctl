@@ -156,7 +156,7 @@
     "can_create_channel", "can_receive_channel_copy", "can_supply_channel_copy",
     "channel_alert_color", "channel_alert_pattern", "channel_alert_tone", "channel_alert_volume",
     "channel_attenuation", "channel_audio_option", "channel_avoid",
-    "channel_delay", "channel_modulation", "channel_number_tag", "channel_priority",
+    "channel_delay", "channel_modulation", "channel_number_tag", "channel_priority", "channel_qualifier",
     "channel_saved_settings", "channel_service_type", "channel_tdma_slot",
     "channel_value", "channel_volume_offset",
   ]);
@@ -464,6 +464,9 @@
           && (value.can_supply_channel_copy !== true
             || !validSavedChannelSettings(value.channel_saved_settings)))
         || (value.channel_value !== undefined && !validChannelValue(value.kind, value.channel_value))
+        || (value.channel_qualifier !== undefined
+          && (value.parent_node_id === null || !value.name
+            || !validChannelQualifier(value.kind, value.channel_qualifier)))
         || Object.entries(CHANNEL_SETTING_FIELDS).some(([operation, field]) =>
           value[field] !== undefined && !validChannelSetting(value.kind, operation, value[field], choices))
         || !opaqueIdentifier(value.node_id)
@@ -568,6 +571,25 @@
       && value.every(positiveInteger) && value[1] > 1 && value[0] <= value[1];
   }
 
+  function validChannelQualifier(kind, qualifier) {
+    if (!CHANNEL_KINDS.has(kind) || !Array.isArray(qualifier) || qualifier.length !== 2) {
+      return false;
+    }
+    const [type, value] = qualifier;
+    if (type === "tuning") return validChannelValue(kind, value);
+    if (type === "number-tag") return validChannelSetting(kind, "channel-number-tag", value);
+    return type === "occurrence" && validOccurrence(value);
+  }
+
+  function channelLabel(label, kind, qualifier) {
+    if (qualifier === undefined) return label;
+    const [type, value] = qualifier;
+    if (type === "occurrence") return occurrenceLabel(label, value);
+    const detail = type === "number-tag" ? `Number tag ${value}`
+      : kind === "conventional_channel" ? `${value} MHz` : `TGID ${value}`;
+    return `${label} (${detail})`;
+  }
+
   function renderHierarchy(nodes) {
     if (!(hierarchy instanceof HTMLElement)) return;
     const byId = new Map();
@@ -605,7 +627,7 @@
         departmentOccurrences.get(node.node_id) ?? systemOccurrences.get(node.node_id),
       );
       const label = listFile && (node.kind === "favorites_list" || node.can_create_channel)
-        ? `${nameLabel} (${listFile})` : nameLabel;
+        ? `${nameLabel} (${listFile})` : channelLabel(nameLabel, node.kind, node.channel_qualifier);
       const name = document.createElement("span");
       appendHierarchyLabel(name, label, "•");
       item.append(name);
@@ -1138,7 +1160,7 @@
         const department = hierarchy.length - 1;
         hierarchy[department] = occurrenceLabel(hierarchy[department], change.department_occurrence);
       }
-      if (!copy && !creation) hierarchy.push(entry);
+      if (!copy && !creation) hierarchy.push(channelLabel(entry, change.kind, change.channel_qualifier));
       location.textContent = `${action} · ${hierarchy.join(" › ")}`;
       const names = document.createElement("dl");
       const source = change.before ?? "Unnamed";
@@ -1761,7 +1783,10 @@
                 && change.parents.length > 0 && validOccurrence(change.department_occurrence)))
             && (change.system_occurrence === undefined || (
               (change.operation === "create-channel" || Object.hasOwn(CHANNEL_SETTING_FIELDS, change.operation))
-                && change.parents.length === 3 && validOccurrence(change.system_occurrence))))
+                && change.parents.length === 3 && validOccurrence(change.system_occurrence)))
+            && (change.channel_qualifier === undefined || (
+              Object.hasOwn(CHANNEL_SETTING_FIELDS, change.operation)
+                && change.parents.length === 3 && validChannelQualifier(change.kind, change.channel_qualifier))))
           || typeof result.blocked !== "boolean"
           || (result.blocked ? result.confirmation_token !== null
             : !opaqueIdentifier(result.confirmation_token, 43))) {
