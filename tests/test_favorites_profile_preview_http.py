@@ -1476,6 +1476,76 @@ def test_draft_tuning_edits_preserve_other_fields_and_historical_bytes(
     assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 
+@pytest.mark.parametrize(
+    ("group_kind", "channel_kind", "department"),
+    [
+        (b"C-Group", b"C-Freq", "Synthetic Department"),
+        (b"T-Group", b"TGID", "Synthetic Talkgroups"),
+    ],
+)
+def test_draft_reviews_channel_settings_in_same_named_departments(
+    tmp_path: Path, group_kind: bytes, channel_kind: bytes, department: str,
+) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    lines = hpd.splitlines(keepends=True)
+    group = next(line for line in lines if line.startswith(group_kind + b"\t"))
+    channel, *extra = (line for line in lines if line.startswith(channel_kind + b"\t"))
+    baseline = hpd.replace(group + channel + b"".join(extra), (group + channel) * 2, 1)
+    fields = channel.split(b"\t")
+    assert fields[4] == b"Off"
+    fields[4] = b"On"
+    intended = baseline.replace(group + channel, group + b"\t".join(fields))
+    snapshot = FavoritesStorageSnapshot(
+        catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
+    )
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Draft settings must not open the daemon"),
+            lan_authentication=_authentication(), favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with TestClient(app, base_url=ORIGIN) as client:
+            _login(client)
+            state = _open_draft(client).json()
+            for position in range(2):
+                siblings = [node for node in state["nodes"] if node["name"] == department]
+                assert len(siblings) == 2 and siblings[0]["node_id"] != siblings[1]["node_id"]
+                assert siblings[0]["parent_node_id"] == siblings[1]["parent_node_id"]
+                (child,) = (
+                    node for node in state["nodes"]
+                    if node["parent_node_id"] == siblings[position]["node_id"]
+                )
+                assert child["channel_avoid"] == "Off"
+                changed = _draft_post(
+                    client, state["draft"], "channel-avoid", node_id=child["node_id"], value="On",
+                )
+                assert changed.status_code == 200
+                state = changed.json()
+                if position == 0:
+                    first_review = _draft_post(client, state["draft"], "review").json()["review"]
+            reviewed = _draft_post(client, state["draft"], "review").json()["review"]
+            left, right = reviewed["edits"]
+            assert not reviewed["blocked"]
+            assert left["parents"][-1] == right["parents"][-1] == department
+            assert left["department_occurrence"] == [1, 2]
+            assert right == {**left, "department_occurrence": [2, 2]}
+            assert _draft_post(
+                client, state["draft"], "save",
+                confirmation_token=first_review["confirmation_token"],
+            ).status_code == 422
+            assert store.get_profile(PROFILE_ID).snapshot == snapshot
+            assert _draft_post(
+                client, state["draft"], "save", confirmation_token=reviewed["confirmation_token"],
+            ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+    with FavoritesProfileStore(tmp_path / "profiles") as store:
+        assert store.get_profile(PROFILE_ID, revision=1).snapshot == snapshot
+        latest = store.get_profile(PROFILE_ID).snapshot
+        assert latest.catalog_bytes == catalog
+        assert latest.documents[0].content == intended
+
+
 def test_draft_saves_documented_channel_avoid_settings_with_exact_review(
     profile_store: FavoritesProfileStore,
 ) -> None:

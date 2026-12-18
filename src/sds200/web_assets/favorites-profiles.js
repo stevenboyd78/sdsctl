@@ -1117,7 +1117,6 @@
         : creation && !frequency ? "Add P25 talkgroup" : verb;
       const entry = change.entry ?? change.kind.replaceAll("_", " ");
       const hierarchy = [...change.parents];
-      if (!copy && !creation) hierarchy.push(entry);
       if (change.destination_list_file !== undefined) {
         hierarchy[0] += ` (${change.destination_list_file})`;
       }
@@ -1125,6 +1124,7 @@
         const department = hierarchy.length - 1;
         hierarchy[department] = departmentLabel(hierarchy[department], change.department_occurrence);
       }
+      if (!copy && !creation) hierarchy.push(entry);
       location.textContent = `${action} · ${hierarchy.join(" › ")}`;
       const names = document.createElement("dl");
       const source = change.before ?? "Unnamed";
@@ -1741,10 +1741,10 @@
               ? change.before === null && validChannelCreation(change.kind, change.channel_creation)
                 && (change.destination_list_file === undefined || (change.parents.length > 0
                   && validFavoritesListFile(change.destination_list_file)))
-                && (change.department_occurrence === undefined || (change.parents.length > 0
-                  && validDepartmentOccurrence(change.department_occurrence)))
-              : change.channel_creation === undefined && change.destination_list_file === undefined
-                && change.department_occurrence === undefined))
+              : change.channel_creation === undefined && change.destination_list_file === undefined)
+            && (change.department_occurrence === undefined || (
+              (change.operation === "create-channel" || Object.hasOwn(CHANNEL_SETTING_FIELDS, change.operation))
+                && change.parents.length > 0 && validDepartmentOccurrence(change.department_occurrence))))
           || typeof result.blocked !== "boolean"
           || (result.blocked ? result.confirmation_token !== null
             : !opaqueIdentifier(result.confirmation_token, 43))) {
