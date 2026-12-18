@@ -158,6 +158,8 @@ def present_favorites_profile_edit(edit: FavoritesProfileEdit) -> dict[str, obje
         }
     if edit.destination_list_file is not None:
         result["destination_list_file"] = edit.destination_list_file
+    if edit.department_occurrence is not None:
+        result["department_occurrence"] = list(edit.department_occurrence)
     return result
 
 
