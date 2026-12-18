@@ -66,7 +66,12 @@
       window.requestAnimationFrame(() => {
         if (document.activeElement !== picker || !picker.matches(":focus-visible")) return;
         const bounds = picker.getBoundingClientRect();
-        if (bounds.top < 0 || bounds.bottom > root.clientHeight) {
+        const style = window.getComputedStyle(picker);
+        const outlineWidth = Number.parseFloat(style.outlineWidth);
+        const outlineOutset = outlineWidth > 0
+          ? Math.max(0, outlineWidth + Number.parseFloat(style.outlineOffset))
+          : 0;
+        if (bounds.top < outlineOutset || bounds.bottom + outlineOutset > root.clientHeight) {
           picker.scrollIntoView({block: "center", inline: "nearest"});
         }
       });
