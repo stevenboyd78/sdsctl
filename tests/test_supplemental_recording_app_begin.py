@@ -10,6 +10,7 @@ import importlib.util
 import os
 import sys
 import time
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import pytest
 
 from . import test_supplemental_recording_app_execution as executions
 from . import test_supplemental_recording_idle_continuity as continuity_tests
+from ._supplemental_fixture_clock import compressed_scheduler_time, read_fixture_clock
 
 candidate, app, native, launch_case, execution = (
     executions.candidate,
@@ -39,23 +41,27 @@ SPEC.loader.exec_module(m)
 begin, launch, denied = m.begin, m.launch, executions.begins.denied
 
 
-def fixture_start_confirmed(run, monkeypatch):
-    """Retry only strict raw clock samples interrupted by host scheduling."""
+def fixture_start_confirmed(run, witness, monkeypatch):
+    """Use ordered fixture clocks only across the pre-dispatch journal join."""
     clock = launch.plans.clock
-    read = clock.read
+    read, sample = clock.read, run._sample
+    with monkeypatch.context() as patch, ExitStack() as timing:
+        patch.setattr(clock, "read", lambda: read_fixture_clock(clock, read=read))
 
-    def sampled():
-        error = None
-        for _ in range(10):
-            try:
-                return read()
-            except clock.UnconfirmedClock as observed:
-                error = observed
-        assert error is not None
-        raise error
+        def sample_startup(phase):
+            if phase == "candidate_idle":
+                witness.read()
+                timing.enter_context(compressed_scheduler_time(
+                    patch, clock_module=clock, witness=witness, ordered_clock=True,
+                ))
+            result = sample(phase)
+            if phase == "starting_operator":
+                timing.close()
+                # Keep the real absolute cutoff before the fixture dispatch.
+                run._guard(phase)
+            return result
 
-    with monkeypatch.context() as patch:
-        patch.setattr(clock, "read", sampled)
+        patch.setattr(run, "_sample", sample_startup)
         return run.start_confirmed()
 
 
@@ -66,7 +72,7 @@ def joined(execution, monkeypatch):
     path = s.plan.root / "recording-ledger"
     path.mkdir(mode=0o700)
     s.ledger = begin.binding.Ledger(path, s.run.pins.host, now=time.monotonic())
-    assert fixture_start_confirmed(s.run, monkeypatch).healthy is True
+    assert fixture_start_confirmed(s.run, s.startup.clock, monkeypatch).healthy is True
     setup_relay(s, monkeypatch)
 
     def make(**kwargs):
@@ -145,7 +151,7 @@ def test_joined_setup_retries_one_descheduled_raw_clock_sample(execution, monkey
 
     with monkeypatch.context() as patch:
         patch.setattr(clock, "read", descheduled)
-        assert fixture_start_confirmed(run, patch).healthy is True
+        assert fixture_start_confirmed(run, s.startup.clock, patch).healthy is True
         assert clock.read is descheduled
 
     assert len(samples) > 1

@@ -565,23 +565,34 @@ const source = {source!r};
 let stored = null;
 let dark = false;
 let mediaListener = null;
+let frame = null;
+let keyboardFocus = true;
+let pickerBounds = {{top: 525, bottom: 607}};
+const pickerStyle = {{outlineWidth: "6px", outlineOffset: "5px"}};
+const scrolls = [];
 const pickerListeners = {{}};
 class FakeSelect {{}}
 global.HTMLSelectElement = FakeSelect;
 const picker = new FakeSelect();
 picker.value = "";
 picker.addEventListener = (name, callback) => {{ pickerListeners[name] = callback; }};
+picker.matches = (selector) => selector === ":focus-visible" && keyboardFocus;
+picker.getBoundingClientRect = () => pickerBounds;
+picker.scrollIntoView = (options) => scrolls.push(options);
 const themeColor = {{
   content: "",
   setAttribute: (name, value) => {{ if (name === "content") themeColor.content = value; }},
 }};
 global.document = {{
-  documentElement: {{dataset: {{}}, style: {{}}}},
+  activeElement: picker,
+  documentElement: {{dataset: {{}}, style: {{}}, clientHeight: 568}},
   readyState: "complete",
   querySelector: (selector) => selector === "#favorites-appearance-select" ? picker : themeColor,
   addEventListener: () => {{}},
 }};
 global.window = {{
+  requestAnimationFrame: (callback) => {{ frame = callback; }},
+  getComputedStyle: () => pickerStyle,
   localStorage: {{
     getItem: (key) => key === "sdsctl.favorites.appearance" ? stored : null,
     setItem: (key, value) => {{
@@ -612,6 +623,31 @@ picker.value = "dark";
 pickerListeners.change();
 if (api.current() !== "dark" || stored !== "dark") throw new Error("picker dark");
 if (api.select("invalid") !== "auto" || stored !== "auto") throw new Error("normalize");
+pickerListeners.focus();
+frame();
+if (scrolls.length !== 1 || scrolls[0].block !== "center") throw new Error("clipped focus");
+pickerBounds = {{top: 475, bottom: 557}};
+pickerListeners.focus();
+frame();
+if (scrolls.length !== 1) throw new Error("picker already visible");
+pickerBounds = {{top: 484, bottom: 566}};
+pickerListeners.focus();
+frame();
+if (scrolls.length !== 2 || scrolls[1].block !== "center") throw new Error("clipped focus outline");
+pickerStyle.outlineWidth = "0px";
+pickerListeners.focus();
+frame();
+if (scrolls.length !== 2) throw new Error("picker visible without outline");
+pickerBounds = {{top: 525, bottom: 607}};
+keyboardFocus = false;
+pickerListeners.focus();
+frame();
+if (scrolls.length !== 2) throw new Error("pointer focus");
+keyboardFocus = true;
+pickerListeners.focus();
+document.activeElement = null;
+frame();
+if (scrolls.length !== 2) throw new Error("focus already moved");
 """
     subprocess.run(
         ["node", "--input-type=commonjs", "--eval", harness],
