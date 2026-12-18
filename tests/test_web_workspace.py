@@ -170,6 +170,7 @@ def test_workspace_groups_existing_controls_without_changing_live_ids() -> None:
             "scanner-endpoint",
             "daemon-state",
             "transition-sequence",
+            "daemon-state-changed-at",
             "audio-playback-controls",
             "audio-play",
             "audio-stop",
@@ -398,11 +399,12 @@ class FakeNode {
   }
 
   get textContent() {
-    return this._textContent;
+    return this._textContent + this.children.map(child => child.textContent).join("");
   }
 
   set textContent(value) {
     this._textContent = String(value);
+    this.children = [];
     this.textContentWrites += 1;
   }
 
@@ -417,6 +419,12 @@ class FakeNode {
       if (child instanceof FakeNode) child.parentNode = this;
       this.children.push(child);
     }
+  }
+
+  replaceChildren(...children) {
+    this._textContent = "";
+    this.children = [];
+    this.append(...children);
   }
 
   removeChild(child) {
@@ -687,9 +695,13 @@ for (const inheritedName of ["constructor", "toString", "__proto__"]) {
 // A stable scanner-reported Waterfall mode opens the existing pane without
 // overwriting the operator's persisted workspace choice. Leaving the mode
 // returns only an automatically opened pane to Scanner.
+function showConfirmedRadioProfile(screenKind) {
+  renderRadioProfile(screenKind);
+  updateAutomaticWaterfallMode({scanner_connected: true, psi_active: true});
+}
 activateWorkspacePane("scanner");
 assert.equal(storageValues.get(WORKSPACE_PANE_STORAGE_KEY), "scanner");
-renderRadioProfile("waterfall");
+showConfirmedRadioProfile("waterfall");
 assert.equal(timeouts.size, 1);
 let waterfallTimerId = [...timeouts.keys()][0];
 assert.equal(timeouts.get(waterfallTimerId).delay, WATERFALL_AUTO_SWITCH_DELAY_MS);
@@ -700,11 +712,11 @@ assert.equal(activeWorkspacePane, "waterfall");
 assert.equal(waterfallAutoActive, true);
 assert.equal(storageValues.get(WORKSPACE_PANE_STORAGE_KEY), "scanner");
 
-renderRadioProfile("scanning");
+showConfirmedRadioProfile("scanning");
 assert.equal(timeouts.size, 1);
 waterfallTimerId = [...timeouts.keys()][0];
 assert.equal(timeouts.get(waterfallTimerId).delay, WATERFALL_AUTO_RETURN_DELAY_MS);
-renderRadioProfile("scanning");
+showConfirmedRadioProfile("scanning");
 assert.equal(timeouts.size, 1);
 assert.equal(waterfallAutoActive, true);
 waterfallTimer = timeouts.get(waterfallTimerId).callback;
@@ -715,18 +727,18 @@ assert.equal(waterfallAutoActive, false);
 
 // A manual view change wins until the scanner leaves Waterfall mode, avoiding
 // a view that fights the operator while the mode remains active.
-renderRadioProfile("waterfall");
+showConfirmedRadioProfile("waterfall");
 waterfallTimerId = [...timeouts.keys()][0];
 waterfallTimer = timeouts.get(waterfallTimerId).callback;
 timeouts.delete(waterfallTimerId);
 waterfallTimer();
 activateWorkspacePane("scanner");
 assert.equal(waterfallAutoSuppressed, true);
-renderRadioProfile("waterfall");
+showConfirmedRadioProfile("waterfall");
 assert.equal(timeouts.size, 0);
-renderRadioProfile("scanning");
+showConfirmedRadioProfile("scanning");
 assert.equal(waterfallAutoSuppressed, false);
-renderRadioProfile("waterfall");
+showConfirmedRadioProfile("waterfall");
 assert.equal(timeouts.size, 1);
 clearAutomaticWaterfallTimer("switch");
 
@@ -736,7 +748,7 @@ assert.equal(
   storageValues.get(WATERFALL_AUTO_SWITCH_STORAGE_KEY),
   "disabled",
 );
-renderRadioProfile("waterfall");
+showConfirmedRadioProfile("waterfall");
 assert.equal(timeouts.size, 0);
 
 assert.equal(toneOutDisplayValue(0), "Detect");
@@ -976,6 +988,10 @@ assert.equal(document.activeElement, preservedFocus);
 
 const dashboardMessage = add("dashboard-message");
 const statusBadge = add("status-badge");
+const connectionHistory = add("scanner-connection-history");
+connectionHistory.hidden = true;
+const connectionEvents = add("scanner-connection-events");
+const lastConnectionSummary = () => connectionEvents.children.at(-1).children[1].textContent;
 setOverallStatus(
   "online",
   "Connected",
@@ -1013,6 +1029,7 @@ assert.equal(eventSources.filter((source) => !source.closed).length, 1);
 
 firstEventSource.onopen();
 assert.equal(eventStreamConnected, true);
+assert.equal(connectionHistory.hidden, true);
 lastEventSequence = 417;
 firstEventSource.onerror();
 assert.equal(firstEventSource.closed, true);
@@ -1026,6 +1043,8 @@ assert.equal(eventSource, null);
 assert.equal(eventStreamConnected, false);
 assert.equal(lastEventSequence, null);
 assert.equal(timeouts.size, 1);
+assert.equal(connectionHistory.hidden, false);
+assert.equal(lastConnectionSummary(), " · Live updates reconnecting");
 const firstRestartId = [...timeouts.keys()][0];
 assert.equal(timeouts.get(firstRestartId).delay, FALLBACK_REFRESH_INTERVAL_MS);
 firstEventSource.onerror();
@@ -1046,6 +1065,7 @@ assert.equal(eventStreamConnected, false);
 secondEventSource.onerror();
 assert.equal(secondEventSource.closed, true);
 assert.equal(timeouts.size, 1);
+assert.equal(connectionEvents.children.length, 1);
 const secondRestartId = [...timeouts.keys()][0];
 const secondRestart = timeouts.get(secondRestartId).callback;
 timeouts.delete(secondRestartId);
@@ -1055,6 +1075,15 @@ const thirdEventSource = eventSources[2];
 thirdEventSource.onopen();
 assert.equal(eventStreamConnected, true);
 assert.equal(eventSources.filter((source) => !source.closed).length, 1);
+assert.equal(connectionEvents.children.length, 1);
+
+const originalRenderSnapshot = renderSnapshot;
+renderSnapshot = () => {};
+thirdEventSource.onmessage({data: JSON.stringify({
+  kind: "stream.snapshot", sequence: 27, payload: {},
+})});
+renderSnapshot = originalRenderSnapshot;
+assert.equal(lastConnectionSummary(), " · Live updates connected");
 
 const originalRefreshStatus = refreshStatus;
 refreshStatus = async () => {};
@@ -1063,6 +1092,7 @@ assert.equal(thirdEventSource.closed, true);
 assert.equal(eventSource, null);
 assert.equal(eventStreamConnected, false);
 assert.equal(timeouts.size, 1);
+assert.equal(lastConnectionSummary(), " · Live updates reconnecting");
 refreshStatus = originalRefreshStatus;
 
 startEventStream();
@@ -1079,12 +1109,33 @@ assert.equal(eventSources.filter((source) => !source.closed).length, 0);
 document.hidden = true;
 startEventStream();
 assert.equal(eventSources.length, 4);
+recordConnectionChange("status", "Status unavailable");
+assert.equal(connectionEvents.children.length, 3);
 document.hidden = false;
 startEventStream();
 assert.equal(eventSources.length, 5);
 assert.equal(eventSources.filter((source) => !source.closed).length, 1);
 stopEventStream();
 assert.equal(eventSources.filter((source) => !source.closed).length, 0);
+assert.equal(connectionEvents.children.length, 3);
+
+for (let index = 0; index < 12; index += 1) {
+  const label = index % 2 === 0 ? "Scanner connected" : "Scanner disconnected";
+  recordConnectionChange("status", label);
+  recordConnectionChange("status", label);
+}
+assert.equal(connectionEvents.children.length, CONNECTION_HISTORY_LIMIT);
+assert.equal(lastConnectionSummary(), " · Scanner disconnected");
+assert.ok(Number.isFinite(Date.parse(connectionEvents.children[0].children[0].dateTime)));
+connectionHistory.open = true;
+clearConnectionHistory();
+assert.equal(connectionEvents.children.length, 0);
+assert.equal(connectionHistory.hidden, true);
+assert.equal(connectionHistory.open, false);
+authenticationRequired = true;
+recordConnectionChange("status", "Scanner connected");
+assert.equal(connectionEvents.children.length, 0);
+authenticationRequired = false;
 
 add("recordings-list");
 add("recordings-message");
@@ -1162,6 +1213,292 @@ assert.equal(
   recordingFileUrl("2026/example name.wav"),
   "https://example.test/ingress/api/v1/recordings/file/2026/example%20name.wav",
 );
+
+// Exercise the production event, pane and Waterfall request path. An old
+// screen can remain visible without granting automatic mode navigation.
+(async () => {
+  for (const id of [
+    "scanner-connected", "scanner-model", "scanner-firmware", "scanner-endpoint",
+    "daemon-state", "psi-state", "audio-state", "router-state", "transition-sequence",
+    "daemon-state-changed-at",
+    "last-update", "scanner-control-status", "waterfall-status", "waterfall-spectrum",
+    "waterfall-history", "waterfall-session-state", "waterfall-frame-rate",
+    "waterfall-frame-age", "waterfall-sequence", "waterfall-queue-loss", "waterfall-overflows",
+    "waterfall-transitions", "waterfall-raw-values",
+    "front-panel-key-grid", "front-panel-status",
+  ]) {
+    if (!nodes.has(id)) add(id);
+  }
+  nodes.get("front-panel-key-grid").replaceChildren = () => {};
+  nodes.get("waterfall-spectrum").clientWidth = 0;
+  nodes.get("waterfall-history").clientWidth = 0;
+  setScannerControls = () => {};
+  refreshFrontPanelInventory = async () => {};
+  const waterfallRequests = [];
+  let settleStatus;
+  globalThis.fetch = (url, options) => {
+    const path = new URL(url).pathname;
+    if (path === "/ingress/api/v1/waterfall") {
+      assert.equal(options.headers.Accept, WATERFALL_SSE_MEDIA_TYPE);
+      waterfallRequests.push(options.signal);
+      return new Promise(() => {});
+    }
+    assert.equal(path, "/ingress/api/v1/status");
+    return new Promise(resolve => { settleStatus = resolve; });
+  };
+
+  const radio = {screen_kind: "waterfall", favorites_list: "Synthetic Favorites"};
+  const confirmed = {scanner_connected: true, psi_active: true, radio_state: radio};
+  const statusResponse = (snapshot) => new Response(JSON.stringify({daemon: {snapshot}}));
+  const receive = (kind, sequence, payload) => applyDaemonEvent({kind, sequence, payload}, {});
+  const selectedPane = () => document.documentElement.dataset.workspacePane;
+  const runWaterfallSwitch = () => {
+    const [id, timer] = [...timeouts].find(([, entry]) =>
+      entry.delay === WATERFALL_AUTO_SWITCH_DELAY_MS,
+    );
+    timeouts.delete(id);
+    timer.callback();
+  };
+  const connectionLabels = () => connectionEvents.children.map(row => row.children[1].textContent);
+
+  clearConnectionHistory();
+  activateWorkspacePane("scanner");
+  waterfallAutoSwitch.checked = true;
+  waterfallAutoSwitch.dispatch("change");
+  receive("stream.snapshot", 100, {...confirmed, scanner_connected: false, psi_active: false});
+  assert.equal(timeouts.size, 0);
+  assert.equal(nodes.get("radio-favorites-list").textContent, "Synthetic Favorites");
+  receive("scanner.connection", 101, {connected: true});
+  receive("radio.state", 102, {current: {...radio, volume: 3}, fields: ["volume"]});
+  assert.equal(timeouts.size, 0);
+  assert.equal(selectedPane(), "scanner");
+
+  const olderPoll = refreshStatus();
+  receive("scanner.psi", 103, {state: radio});
+  assert.equal(timeouts.size, 1);
+  receive("scanner.connection", 104, {connected: false});
+  settleStatus(statusResponse(confirmed));
+  await olderPoll;
+  assert.equal(timeouts.size, 0);
+  assert.equal(selectedPane(), "scanner");
+  assert.equal(statusBadge.textContent, "Disconnected");
+  assert.equal(activityPanel.dataset.screenKind, "waterfall");
+  assert.equal(waterfallRequests.length, 0);
+  assert.deepEqual(connectionLabels(), [
+    " · Scanner disconnected", " · Live updates connected",
+    " · Scanner connected", " · Scanner disconnected",
+  ]);
+
+  // Selecting Waterfall explicitly keeps the original demand policy even
+  // while scanner data is unavailable.
+  activateWorkspacePane("waterfall");
+  assert.equal(waterfallRequests.length, 1);
+  activateWorkspacePane("scanner");
+  assert.equal(waterfallRequests[0].aborted, true);
+  receive("scanner.connection", 105, {connected: true});
+  receive("scanner.psi", 106, {state: radio});
+  assert.equal(timeouts.size, 0);
+  receive("scanner.psi", 107, {state: {screen_kind: "scanning"}});
+  receive("scanner.psi", 108, {state: radio});
+  assert.equal(timeouts.size, 1);
+  runWaterfallSwitch();
+  assert.equal(selectedPane(), "waterfall");
+  assert.equal(waterfallRequests.length, 2);
+  assert.equal(storageValues.get(WORKSPACE_PANE_STORAGE_KEY), "scanner");
+
+  activateWorkspacePane("scanner");
+  // A connected initial checkpoint or fallback read with active PSI is enough
+  // if the browser has no newer event, without waiting for another screen change.
+  receive("stream.snapshot", 200, {...confirmed, radio_state: {screen_kind: "scanning"}});
+  const fallbackPoll = refreshStatus();
+  settleStatus(statusResponse(confirmed));
+  await fallbackPoll;
+  assert.equal(timeouts.size, 1);
+  runWaterfallSwitch();
+  assert.equal(selectedPane(), "waterfall");
+  assert.equal(waterfallRequests.length, 3);
+
+  activateWorkspacePane("scanner");
+  receive("scanner.psi", 201, {state: {screen_kind: "scanning"}});
+  receive("stream.snapshot", 300, confirmed);
+  assert.equal(timeouts.size, 1);
+  const unavailablePoll = refreshStatus();
+  settleStatus(new Response("{}", {status: 503}));
+  await unavailablePoll;
+  assert.equal(timeouts.size, 0);
+  assert.equal(selectedPane(), "scanner");
+  assert.equal(statusBadge.textContent, "Unavailable");
+  assert.equal(waterfallRequests.length, 3);
+  assert.equal(connectionLabels().at(-1), " · Status unavailable");
+
+  // An old disconnect poll must not append to the newly connected timeline.
+  clearConnectionHistory();
+  let resolveStatus;
+  let rejectStatus;
+  fetchStatusPayload = () => new Promise((resolve, reject) => {
+    resolveStatus = resolve;
+    rejectStatus = reject;
+  });
+  const delayedPoll = refreshStatus();
+  applyDaemonEvent({
+    kind: "stream.snapshot", sequence: 41, payload: {scanner_connected: true},
+  }, {});
+  resolveStatus({daemon: {snapshot: {scanner_connected: false}}});
+  await delayedPoll;
+  assert.deepEqual(
+    connectionLabels(),
+    [" · Scanner connected", " · Live updates connected"],
+  );
+
+  const running = {
+    state: "running", transition_sequence: 2, scanner_connected: true,
+    state_changed_at: "2026-08-04T06:00:02.123456-06:00",
+  };
+  const stopped = {
+    state: "stopped", transition_sequence: 4, scanner_connected: false,
+    state_changed_at: "2026-08-04T12:00:04+00:00",
+  };
+  const timeNode = () => nodes.get("daemon-state-changed-at");
+  const expectStateChange = expected => {
+    if (expected === null) {
+      assert.equal(timeNode().firstChild, null);
+      assert.equal(timeNode().textContent, "Unavailable");
+    } else {
+      assert.equal(timeNode().firstChild.dateTime, expected);
+      assert.equal(timeNode().firstChild.textContent,
+        new Date(expected).toLocaleString(undefined, {dateStyle: "short", timeStyle: "medium"}));
+    }
+  };
+  const runningTime = "2026-08-04T12:00:02.123Z";
+  const stoppedTime = "2026-08-04T12:00:04.000Z";
+  for (const invalid of [
+    {state: "idle", transition_sequence: 0},
+    {state: "unrecognized", last_error: "unrelated-value"},
+    {transition_sequence: "2"}, {transition_sequence: -1},
+    {transition_sequence: Number.MAX_SAFE_INTEGER + 1},
+    {state_changed_at: null}, {state_changed_at: 1754308802000},
+    {state_changed_at: "2026-08-04T12:00:02"},
+    {state_changed_at: "2026-02-30T12:00:02Z"},
+    {state_changed_at: "2026-08-04T24:00:02Z"},
+    {state_changed_at: "2026-08-04T12:00:02+24:00"},
+  ]) {
+    renderDaemonStateChange(running);
+    expectStateChange(runningTime);
+    renderDaemonStateChange({...running, ...invalid});
+    expectStateChange(null);
+  }
+  const supported = {read_only: false, control_operations: ["scanner.reconnect"]};
+  const readOnly = {read_only: true, control_operations: []};
+  const status = (snapshot, hello) => ({daemon: {snapshot, hello}});
+  const daemonHistory = () => connectionEvents.children
+    .filter(row => row.children[1].textContent.startsWith(" · Daemon "))
+    .map(row => [row.children[0].dateTime, row.children[1].textContent]);
+  const expectRuntime = (state, sequence, supportedReconnect) => {
+    assert.equal(nodes.get("daemon-state").textContent, state);
+    assert.equal(nodes.get("transition-sequence").textContent, String(sequence));
+    assert.equal(daemonControlSupported("scanner.reconnect"), supportedReconnect);
+  };
+  activateWorkspacePane("diagnostics");
+  receive("stream.snapshot", 1, running);
+  expectStateChange(runningTime);
+  assert.deepEqual(daemonHistory(), []);
+
+  // Ordinary radio traffic changes the snapshot, but capabilities from the
+  // same daemon can still finish initializing while the stream is busy.
+  const sameStreamPoll = refreshStatus();
+  receive("radio.state", 2, {current: {screen_kind: "scanning"}});
+  resolveStatus(status(stopped, supported));
+  await sameStreamPoll;
+  expectRuntime("running", 2, true);
+  expectStateChange(runningTime);
+
+  const supersededPoll = refreshStatus();
+  receive("daemon.transition", 3, {snapshot: stopped});
+  resolveStatus(status(running, readOnly));
+  await supersededPoll;
+  expectRuntime("stopped", 4, true);
+  expectStateChange(stoppedTime);
+  assert.deepEqual(daemonHistory(), [[stoppedTime, " · Daemon stopped"]]);
+
+  const supersededFailure = refreshStatus();
+  receive("daemon.transition", 4, {snapshot: running});
+  rejectStatus(new Error("Earlier status request failed."));
+  await supersededFailure;
+  expectRuntime("running", 2, true);
+  expectStateChange(runningTime);
+  assert.deepEqual(daemonHistory(), [[stoppedTime, " · Daemon stopped"]]);
+
+  // A poll during reconnection can still describe the previous runtime.
+  startEventStream();
+  const source = eventSource;
+  source.onerror();
+  const reconnectPoll = refreshStatus();
+  startEventStream();
+  receive("stream.snapshot", 1, {...running, transition_sequence: 1});
+  resolveStatus(status(stopped, readOnly));
+  await reconnectPoll;
+  expectRuntime("running", 1, true);
+
+  const currentPoll = refreshStatus();
+  resolveStatus(status(running, readOnly));
+  await currentPoll;
+  expectRuntime("running", 2, false);
+  expectStateChange(runningTime);
+
+  const retiredSourcePoll = refreshStatus();
+  stopEventStream();
+  resolveStatus(status(stopped, supported));
+  await retiredSourcePoll;
+  expectRuntime("running", 2, false);
+  expectStateChange(runningTime);
+
+  const currentFailure = refreshStatus();
+  rejectStatus(new Error("Current status request failed."));
+  await currentFailure;
+  expectStateChange(null);
+  const recoveredPoll = refreshStatus();
+  resolveStatus(status(running, readOnly));
+  await recoveredPoll;
+  expectStateChange(runningTime);
+
+  receive("stream.snapshot", 100, running);
+  assert.deepEqual(daemonHistory(), [[stoppedTime, " · Daemon stopped"]]);
+  receive("daemon.transition", 101, {snapshot: {...running, transition_sequence: 2}});
+  receive("daemon.transition", 102, {snapshot: {
+    ...running, transition_sequence: 20, state: "unrelated-value",
+    last_error: "fictional-private-path",
+  }});
+  receive("daemon.transition", 103, {snapshot: {
+    ...running, transition_sequence: 21, state_changed_at: "2026-02-30T12:00:02Z",
+  }});
+  assert.deepEqual(daemonHistory(), [[stoppedTime, " · Daemon stopped"]]);
+  for (let index = 0; index < 8; index += 1) {
+    receive("daemon.transition", 104 + index, {snapshot: {
+      ...running,
+      state: index % 2 === 0 ? "stopping" : "stopped",
+      transition_sequence: 3 + index,
+      last_error: "fictional-private-path",
+    }});
+  }
+  assert.equal(connectionEvents.children.length, CONNECTION_HISTORY_LIMIT);
+  assert.deepEqual(daemonHistory().at(-1), [runningTime, " · Daemon stopped"]);
+  assert.ok(connectionLabels().every(label => !label.includes("fictional-private-path")));
+
+  const signingOutPoll = refreshStatus();
+  stopAudioPlayback = () => {};
+  stopSavedRecording = () => {};
+  authenticationRequired = true;
+  stopNativeSessionActivity("Sign-out requested.");
+  resolveStatus(status(stopped, supported));
+  await signingOutPoll;
+  expectRuntime("stopped", 10, false);
+  expectStateChange(null);
+  assert.deepEqual(currentDaemonHello, {});
+  assert.deepEqual(connectionLabels(), []);
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
 """
 
     _run_node(f"{harness}\n{implementation}\n{assertions}")

@@ -1636,6 +1636,11 @@ body {
   white-space: nowrap;
 }
 
+.daemon-state-change > :is(dt, dd) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 /* Scanner display */
 #radio-activity-panel {
   display: grid;
@@ -2460,6 +2465,44 @@ body {
   grid-row: 2;
   align-self: start;
   align-content: start;
+}
+
+.scanner-panel:has(> .connection-history:not([hidden])) {
+  grid-template-rows: auto auto minmax(0, 1fr);
+  overflow: auto;
+}
+
+.connection-history {
+  grid-row: 3;
+  align-self: start;
+  min-width: 0;
+  margin-top: 0.45rem;
+  font-size: clamp(0.68rem, 1.4vmin, 0.85rem);
+}
+
+.connection-history > summary {
+  cursor: pointer;
+  padding-block: 0.3rem;
+  font-weight: 700;
+}
+
+.connection-history > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.connection-history > ol {
+  margin: 0;
+  padding-inline-start: 1.4em;
+}
+
+.connection-history li {
+  padding-block: 0.14rem;
+  overflow-wrap: anywhere;
+}
+
+.connection-history time {
+  color: var(--muted);
 }
 
 .site-footer {
