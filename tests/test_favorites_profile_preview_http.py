@@ -1476,6 +1476,218 @@ def test_draft_tuning_edits_preserve_other_fields_and_historical_bytes(
     assert profile_store.get_profile(PROFILE_ID, revision=1) == original
 
 
+@pytest.mark.parametrize(
+    ("group_kind", "channel_kind", "department"),
+    [
+        (b"C-Group", b"C-Freq", "Synthetic Department"),
+        (b"T-Group", b"TGID", "Synthetic Talkgroups"),
+    ],
+)
+def test_draft_reviews_channel_settings_in_same_named_departments(
+    tmp_path: Path, group_kind: bytes, channel_kind: bytes, department: str,
+) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    lines = hpd.splitlines(keepends=True)
+    group = next(line for line in lines if line.startswith(group_kind + b"\t"))
+    channel, *extra = (line for line in lines if line.startswith(channel_kind + b"\t"))
+    baseline = hpd.replace(group + channel + b"".join(extra), (group + channel) * 2, 1)
+    fields = channel.split(b"\t")
+    assert fields[4] == b"Off"
+    fields[4] = b"On"
+    intended = baseline.replace(group + channel, group + b"\t".join(fields))
+    snapshot = FavoritesStorageSnapshot(
+        catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
+    )
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Draft settings must not open the daemon"),
+            lan_authentication=_authentication(), favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with TestClient(app, base_url=ORIGIN) as client:
+            _login(client)
+            state = _open_draft(client).json()
+            for position in range(2):
+                siblings = [node for node in state["nodes"] if node["name"] == department]
+                assert len(siblings) == 2 and siblings[0]["node_id"] != siblings[1]["node_id"]
+                assert siblings[0]["parent_node_id"] == siblings[1]["parent_node_id"]
+                (child,) = (
+                    node for node in state["nodes"]
+                    if node["parent_node_id"] == siblings[position]["node_id"]
+                )
+                assert child["channel_avoid"] == "Off"
+                changed = _draft_post(
+                    client, state["draft"], "channel-avoid", node_id=child["node_id"], value="On",
+                )
+                assert changed.status_code == 200
+                state = changed.json()
+                if position == 0:
+                    first_review = _draft_post(client, state["draft"], "review").json()["review"]
+            reviewed = _draft_post(client, state["draft"], "review").json()["review"]
+            left, right = reviewed["edits"]
+            assert not reviewed["blocked"]
+            assert left["parents"][-1] == right["parents"][-1] == department
+            assert left["department_occurrence"] == [1, 2]
+            assert right == {**left, "department_occurrence": [2, 2]}
+            assert _draft_post(
+                client, state["draft"], "save",
+                confirmation_token=first_review["confirmation_token"],
+            ).status_code == 422
+            assert store.get_profile(PROFILE_ID).snapshot == snapshot
+            assert _draft_post(
+                client, state["draft"], "save", confirmation_token=reviewed["confirmation_token"],
+            ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+    with FavoritesProfileStore(tmp_path / "profiles") as store:
+        assert store.get_profile(PROFILE_ID, revision=1).snapshot == snapshot
+        latest = store.get_profile(PROFILE_ID).snapshot
+        assert latest.catalog_bytes == catalog
+        assert latest.documents[0].content == intended
+
+
+@pytest.mark.parametrize(
+    ("system", "department", "channel", "record", "value", "raw_value"),
+    [
+        (
+            "Synthetic Conventional", "Synthetic Department", "Synthetic Channel",
+            b"C-Freq", "154.625", b"154625000",
+        ),
+        (
+            "Synthetic P25", "Synthetic Talkgroups", "Synthetic Dispatch",
+            b"TGID", "65534", b"65534",
+        ),
+    ],
+)
+@pytest.mark.parametrize("operation", ["channel-avoid", "create-channel"])
+def test_draft_review_identifies_same_named_sibling_systems(
+    tmp_path: Path, system: str, department: str, channel: str,
+    record: bytes, value: str, raw_value: bytes, operation: str,
+) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    if record == b"TGID":
+        # Template-free P25 creation needs a department with documented record shapes.
+        hpd = b"".join(
+            line for line in hpd.splitlines(keepends=True)
+            if not line.startswith(b"TGID\t\t\tSynthetic Talkgroup\tExtension\t")
+        )
+    lines = hpd.splitlines(keepends=True)
+    starts = [
+        index for index, line in enumerate(lines)
+        if line.split(b"\t", 1)[0] in {b"Conventional", b"Trunk"}
+    ]
+    start = next(i for i in starts if lines[i].split(b"\t")[3].decode() == system)
+    end = next((i for i in starts if i > start), len(lines))
+    prefix = b"".join(lines[:start])
+    block = b"".join(lines[start:end])
+    suffix = b"".join(lines[end:])
+    baseline = prefix + block * 2 + suffix
+    snapshot = FavoritesStorageSnapshot(
+        catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
+    )
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Copied profile must not access the daemon"),
+            lan_authentication=_authentication(), favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with TestClient(app, base_url=ORIGIN) as client:
+            _login(client)
+
+            def exported(revision: int) -> bytes:
+                response = client.post(_EXPORT_PATH, headers=_CREATION_HEADERS, json={
+                    "profile_id": PROFILE_ID, "profile_revision": revision,
+                })
+                assert response.status_code == 200
+                with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                    assert archive.read("favorites_lists/f_list.cfg") == catalog
+                    if revision == 1:
+                        assert archive.read("favorites_lists/f_000001.hpd") == baseline
+                return response.content
+
+            old_zip = exported(1)
+            state = _open_draft(client).json()
+            identities = []
+            first_confirmation = None
+            for index in range(2):
+                systems = [node for node in state["nodes"] if node["name"] == system]
+                assert len(systems) == 2
+                assert systems[0]["parent_node_id"] == systems[1]["parent_node_id"]
+                (group,) = (
+                    node for node in state["nodes"]
+                    if node["name"] == department
+                    and node["parent_node_id"] == systems[index]["node_id"]
+                )
+                (entry,) = (
+                    node for node in state["nodes"]
+                    if node["name"] == channel and node["parent_node_id"] == group["node_id"]
+                )
+                identities.append((systems[index]["node_id"], group["node_id"], entry["node_id"]))
+                if operation == "channel-avoid":
+                    assert entry["channel_avoid"] == "Off"
+                    fields = {"node_id": entry["node_id"], "value": "On"}
+                else:
+                    fields = {
+                        "node_id": group["node_id"], "name": "Twin Added",
+                        "value": value, "service_type": "208",
+                    }
+                changed = _draft_post(client, state["draft"], operation, **fields)
+                assert changed.status_code == 200, changed.text
+                state = changed.json()
+                if index == 0:
+                    first_confirmation = _draft_post(
+                        client, state["draft"], "review",
+                    ).json()["review"]["confirmation_token"]
+            assert all(first != second for first, second in zip(*identities, strict=True))
+            review_response = _draft_post(client, state["draft"], "review")
+            assert review_response.status_code == 200
+            review = review_response.json()["review"]
+            first, second = review["edits"]
+            assert first["parents"][-2:] == second["parents"][-2:] == [system, department]
+            assert not review["blocked"]
+            assert first["system_occurrence"] == [1, 2]
+            assert second == {**first, "system_occurrence": [2, 2]}
+            assert "department_occurrence" not in first and "destination_list_file" not in first
+            assert _draft_post(
+                client, state["draft"], "save", confirmation_token=first_confirmation,
+            ).status_code == 422
+            assert store.get_profile(PROFILE_ID).snapshot == snapshot and exported(1) == old_zip
+            saved = _draft_post(
+                client, state["draft"], "save", confirmation_token=review["confirmation_token"],
+            )
+            assert saved.json() == {"profile_id": PROFILE_ID, "revision": 2}
+            after = store.get_profile(PROFILE_ID).snapshot
+            assert after.catalog_bytes == catalog
+            (doc,) = after.documents
+            if operation == "channel-avoid":
+                old_row = next(
+                    line for line in block.splitlines(keepends=True)
+                    if line.startswith(record + b"\t") and line.split(b"\t")[3].decode() == channel
+                )
+                fields = old_row.split(b"\t")
+                assert fields[4] == b"Off"
+                fields[4] = b"On"
+                expected_block = block.replace(old_row, b"\t".join(fields), 1)
+                assert doc.content == prefix + expected_block * 2 + suffix
+            else:
+                created_rows = [line for line in doc.content.splitlines(keepends=True)
+                                if line.startswith(record + b"\t\t\tTwin Added\t")]
+                assert len(created_rows) == 2 and created_rows[0] == created_rows[1]
+                created = created_rows[0]
+                assert created.split(b"\t")[4:6] == [b"Off", raw_value]
+                system_header = lines[start]
+                second_system = doc.content.index(system_header, len(prefix) + len(system_header))
+                assert len(prefix) < doc.content.index(created) < second_system
+                assert second_system < doc.content.rindex(created)
+                assert doc.content.replace(created, b"", 2) == baseline
+            latest_zip = exported(2)
+            with zipfile.ZipFile(io.BytesIO(latest_zip)) as archive:
+                assert archive.read("favorites_lists/f_000001.hpd") == doc.content
+            assert exported(1) == old_zip
+
+
 def test_draft_saves_documented_channel_avoid_settings_with_exact_review(
     profile_store: FavoritesProfileStore,
 ) -> None:
@@ -3557,6 +3769,86 @@ def test_draft_creation_identifies_only_same_named_favorites_lists(
             (edit,) = response.json()["review"]["edits"]
             assert edit["parents"][0] == roots[0]["name"]
             assert edit.get("destination_list_file") == neighbor_label
+            assert "department_occurrence" not in edit
+
+
+@pytest.mark.parametrize(
+    ("group_prefix", "channel_prefix", "department", "value"),
+    [
+        (b"C-Group", b"C-Freq", "Synthetic Department", "154.625"),
+        (b"T-Group", b"TGID", "Synthetic Talkgroups", "65534"),
+    ],
+)
+def test_draft_creation_identifies_same_named_sibling_departments(
+    tmp_path: Path, group_prefix: bytes, channel_prefix: bytes, department: str, value: str,
+) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    lines = hpd.splitlines(keepends=True)
+    group = next(line for line in lines if line.startswith(group_prefix + b"\t"))
+    marker, *other_channels = (line for line in lines if line.startswith(channel_prefix + b"\t"))
+    baseline = hpd.replace(
+        group + marker + b"".join(other_channels), group + group + marker, 1,
+    )
+    snapshot = FavoritesStorageSnapshot(
+        catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
+    )
+    name = "Added to either department"
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Draft creation must not open the daemon"),
+            lan_authentication=_authentication(), favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with TestClient(app, base_url=ORIGIN) as client:
+            _login(client)
+            response = _open_draft(client)
+            assert response.status_code == 200
+            state = response.json()
+            for position in range(2):
+                siblings = [node for node in state["nodes"] if node["name"] == department]
+                assert len(siblings) == 2 and siblings[0]["node_id"] != siblings[1]["node_id"]
+                assert siblings[0]["parent_node_id"] == siblings[1]["parent_node_id"]
+                response = _draft_post(
+                    client, state["draft"], "create-channel", node_id=siblings[position]["node_id"],
+                    name=name, value=value, service_type="208",
+                )
+                assert response.status_code == 200
+                state = response.json()
+            response = _draft_post(client, state["draft"], "review")
+            assert response.status_code == 200
+            review = response.json()["review"]
+            assert not review["blocked"]
+            first, second = review["edits"]
+            assert first["parents"] == second["parents"]
+            assert first["department_occurrence"] == [1, 2]
+            assert second["department_occurrence"] == [2, 2]
+            assert all("destination_list_file" not in edit for edit in review["edits"])
+
+            token = review["confirmation_token"]
+            wrong_token = ("b" if token.startswith("a") else "a") + token[1:]
+            assert _draft_post(
+                client, state["draft"], "save", confirmation_token=wrong_token,
+            ).status_code == 422
+            assert store.get_profile(PROFILE_ID).snapshot == snapshot
+            assert _draft_post(
+                client, state["draft"], "save", confirmation_token=token,
+            ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+            saved = store.get_profile(PROFILE_ID).snapshot
+            assert saved.catalog_bytes == catalog
+            (document,) = saved.documents
+            lines = document.content.splitlines(keepends=True)
+            added = [
+                line for line in lines
+                if line.startswith(channel_prefix + b"\t") and name.encode() in line
+            ]
+            assert len(added) == 2 and added[0] == added[1]
+            before_first, in_first, in_second = document.content.split(group, 2)
+            assert added[0] not in before_first
+            assert in_first == added[0]
+            assert added[1] in in_second
+            assert document.content.replace(added[0], b"") == baseline
 
 
 def test_draft_projects_only_supported_saved_channel_settings(tmp_path: Path) -> None:

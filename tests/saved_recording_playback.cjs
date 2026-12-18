@@ -24,8 +24,20 @@ class Player extends Node {
 }
 const player = new Player(), toggle = new Node(), stop = new Node(), status = new Node();
 status.textContent = "No saved recording selected.";
+const shutdown = [];
+const history = {open: true, hidden: false};
+const historyEvents = {
+  children: ["Scanner connected"],
+  replaceChildren(...children) {
+    this.children = children;
+    shutdown.push("clear history");
+  },
+};
+const daemonStateChangedAt = {textContent: "Previous daemon transition"};
 const nodes = {"saved-recording-player":player, "saved-playback-toggle":toggle,
-  "saved-playback-stop":stop, "saved-playback-status":status};
+  "saved-playback-stop":stop, "saved-playback-status":status,
+  "scanner-connection-history": history, "scanner-connection-events": historyEvents,
+  "daemon-state-changed-at": daemonStateChangedAt};
 const page = new Node();
 const context = {
   element(id) { assert.ok(id in nodes, id); return nodes[id]; },
@@ -35,9 +47,16 @@ const context = {
   window: page, mimicPageSuspended: false, nativeSessionTimer: null,
   document: {documentElement: {dataset: {}}},
   mimicDisplay: {stop() {}}, currentDaemonHello: {},
+  connectionHistoryState: new Map([["status", "Scanner connected"]]),
+  lastObservedDaemonTransition: 7,
   reconcileMimicDisplay() {}, clearHomeAssistantBridgeKey() {},
-  clearHomeAssistantAdvancedSecrets() {}, stopEventStream() {},
-  stopWaterfallStream() {}, stopAudioPlayback() {}, setScannerControls() {},
+  clearHomeAssistantAdvancedSecrets() {},
+  stopEventStream() { shutdown.push("stop events"); },
+  stopWaterfallStream({status}) {
+    shutdown.push(["stop waterfall", status, daemonStateChangedAt.textContent, Boolean(player.src)]);
+  },
+  stopAudioPlayback() {},
+  setScannerControls() { shutdown.push(["update controls", player.src]); },
   clearFrontPanelInventory() {},
 };
 vm.createContext(context);
@@ -109,7 +128,19 @@ async function run() {
       for (const name of ["play", "pause", "ended", "error", "emptied"]) player.emit(name);
       stopped(); break;
     case "session_stop":
-      context.authenticationRequired = true; context.stopNativeSessionActivity("Ended");
+      context.authenticationRequired = true;
+      context.stopNativeSessionActivity("Ended");
+      assert.equal(history.hidden, true);
+      assert.equal(history.open, false);
+      assert.deepEqual(historyEvents.children, []);
+      assert.equal(context.connectionHistoryState.size, 0);
+      assert.equal(context.lastObservedDaemonTransition, 0);
+      assert.deepEqual(shutdown, [
+        "stop events",
+        "clear history",
+        ["stop waterfall", "Ended", "Unavailable", true],
+        ["update controls", ""],
+      ]);
       player.plays[0].reject(new Error("late")); await Promise.resolve();
       stopped(); context.resumeSavedRecording(); assert.equal(player.plays.length, 1); break;
     case "pagehide":
