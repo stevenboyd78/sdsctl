@@ -135,22 +135,29 @@ def _duplicate_list_files(
     }
 
 
-def _department_occurrence(
+_SYSTEM_KINDS = (
+    FavoritesNavigationKind.CONVENTIONAL_SYSTEM, FavoritesNavigationKind.TRUNK_SYSTEM,
+)
+_DEPARTMENT_KINDS = (
+    FavoritesNavigationKind.CONVENTIONAL_DEPARTMENT, FavoritesNavigationKind.TRUNK_DEPARTMENT,
+)
+
+
+def _sibling_name_occurrence(
     editor: FavoritesEditorSession, path: FavoritesNavigationPath | None,
+    kinds: tuple[FavoritesNavigationKind, ...],
 ) -> tuple[int, int] | None:
-    """Return a named department's occurrence among same-named siblings."""
+    """Return a named branch's occurrence among its same-named siblings."""
 
     if path is None:
         return None
     parent = path.parent
     node = editor.node(path)
-    if parent is None or not node.name or node.kind not in (
-        FavoritesNavigationKind.CONVENTIONAL_DEPARTMENT, FavoritesNavigationKind.TRUNK_DEPARTMENT,
-    ):
+    if parent is None or not node.name or node.kind not in kinds:
         return None
     matches = [
         sibling.path for sibling in editor.node(parent).children
-        if sibling.kind is node.kind and sibling.name == node.name
+        if sibling.kind in kinds and sibling.name == node.name
     ]
     return (matches.index(path) + 1, len(matches)) if len(matches) > 1 else None
 
@@ -378,6 +385,7 @@ class FavoritesProfileEdit:
     channel_creation: FavoritesProfileChannelCreation | None = None
     destination_list_file: str | None = None
     department_occurrence: tuple[int, int] | None = None
+    system_occurrence: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1078,10 +1086,15 @@ class FavoritesWebWorkspaces:
             path = self._node_path_locked(workspace, node_id)
             node = workspace.editor.node(path)
             parents = self._profile_edit_parents(workspace, path)
-            department_occurrence = (
-                _department_occurrence(workspace.editor, path.parent)
-                if operation != "channel-value" else None
-            )
+            department = path.parent
+            department_occurrence = system_occurrence = None
+            if operation != "channel-value" and department is not None:
+                department_occurrence = _sibling_name_occurrence(
+                    workspace.editor, department, _DEPARTMENT_KINDS,
+                )
+                system_occurrence = _sibling_name_occurrence(
+                    workspace.editor, department.parent, _SYSTEM_KINDS,
+                )
             setters = {
                 "channel-value": workspace.editor.set_channel_value,
                 "channel-avoid": workspace.editor.set_channel_avoid,
@@ -1105,6 +1118,7 @@ class FavoritesWebWorkspaces:
                 FavoritesProfileEdit(
                     operation, node.kind, parents, before, after,
                     entry=node.name or "Unnamed", department_occurrence=department_occurrence,
+                    system_occurrence=system_occurrence,
                 ),
             )
 
@@ -1135,7 +1149,12 @@ class FavoritesWebWorkspaces:
             target_node = workspace.editor.node(target)
             root = FavoritesNavigationPath(target.indexes[:1])
             list_file = _duplicate_list_files(workspace.editor.navigation.roots).get(root)
-            department_occurrence = _department_occurrence(workspace.editor, target)
+            department_occurrence = _sibling_name_occurrence(
+                workspace.editor, target, _DEPARTMENT_KINDS,
+            )
+            system_occurrence = _sibling_name_occurrence(
+                workspace.editor, target.parent, _SYSTEM_KINDS,
+            )
             parents = (
                 *self._profile_edit_parents(workspace, target),
                 target_node.name or "Unnamed",
@@ -1157,6 +1176,7 @@ class FavoritesWebWorkspaces:
                     channel_creation=FavoritesProfileChannelCreation(channel_value, settings),
                     destination_list_file=list_file,
                     department_occurrence=department_occurrence,
+                    system_occurrence=system_occurrence,
                 ),
             )
 
