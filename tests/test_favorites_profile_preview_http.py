@@ -1688,6 +1688,115 @@ def test_draft_review_identifies_same_named_sibling_systems(
             assert exported(1) == old_zip
 
 
+@pytest.mark.parametrize(
+    ("record", "tag_index", "raw_tunings", "tuning_display"),
+    [
+        (b"C-Freq", 16, (b"155000000", b"156000000"), ("155", "156")),
+        (b"TGID", 14, (b"1000", b"1002"), ("1000", "1002")),
+    ],
+)
+def test_draft_review_identifies_same_named_sibling_channels(
+    tmp_path: Path, record: bytes, tag_index: int, raw_tunings: tuple[bytes, bytes],
+    tuning_display: tuple[str, str],
+) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    marker = next(
+        line for line in hpd.splitlines(keepends=True) if line.startswith(record + b"\t")
+    )
+    expected_qualifiers = {
+        "Different tuning": [["tuning", tuning_display[0]], ["tuning", tuning_display[1]]],
+        "Different tags": [["number-tag", "21"], ["number-tag", "22"]],
+        "Matching values": [["occurrence", [1, 2]], ["occurrence", [2, 2]]],
+        "Unique": [None],
+    }
+    cases = (
+        ("Different tuning", ((raw_tunings[0], b"Off"), (raw_tunings[1], b"Off"))),
+        ("Different tags", ((raw_tunings[0], b"21"), (raw_tunings[0], b"22"))),
+        ("Matching values", ((raw_tunings[0], b"1"), (raw_tunings[0], b"001"))),
+        ("Unique", ((raw_tunings[0], b"Off"),)),
+    )
+    original = []
+    changed_bytes = []
+    for name, channels in cases:
+        for tuning, tag in channels:
+            fields = marker.split(b"\t")
+            fields[3], fields[5], fields[tag_index] = name.encode(), tuning, tag
+            original.append(b"\t".join(fields))
+            assert fields[4] == b"Off"
+            fields[4] = b"On"
+            changed_bytes.append(b"\t".join(fields))
+    baseline = hpd.replace(marker, b"".join(original), 1)
+    expected = hpd.replace(marker, b"".join(changed_bytes), 1)
+    snapshot = FavoritesStorageSnapshot(
+        catalog, (FavoritesStorageDocument("f_000001.hpd", baseline),),
+    )
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Copied profile must not access the daemon"),
+            lan_authentication=_authentication(), favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        with TestClient(app, base_url=ORIGIN) as client:
+            _login(client)
+            export_options = {"profile_id": PROFILE_ID, "profile_revision": 1}
+            initial_export = client.post(
+                _EXPORT_PATH, headers=_CREATION_HEADERS, json=export_options,
+            )
+            assert initial_export.status_code == 200
+            state = _open_draft(client).json()
+            stale_confirmation = None
+            for name, qualifiers in expected_qualifiers.items():
+                for position in range(len(qualifiers)):
+                    siblings = [node for node in state["nodes"] if node["name"] == name]
+                    assert len({node["node_id"] for node in siblings}) == len(qualifiers)
+                    assert len({node["parent_node_id"] for node in siblings}) == 1
+                    assert [node.get("channel_qualifier") for node in siblings] == qualifiers
+                    assert [node["channel_avoid"] for node in siblings] == (
+                        ["On"] * position + ["Off"] * (len(qualifiers) - position)
+                    )
+                    response = _draft_post(
+                        client, state["draft"], "channel-avoid",
+                        node_id=siblings[position]["node_id"], value="On",
+                    )
+                    assert response.status_code == 200
+                    state = response.json()
+                    if stale_confirmation is None:
+                        stale_confirmation = _draft_post(
+                            client, state["draft"], "review",
+                        ).json()["review"]["confirmation_token"]
+
+            review = _draft_post(client, state["draft"], "review").json()["review"]
+            assert not review["blocked"]
+            assert [edit.get("channel_qualifier") for edit in review["edits"]] == [
+                qualifier for qualifiers in expected_qualifiers.values() for qualifier in qualifiers
+            ]
+            assert [edit["entry"] for edit in review["edits"]] == [
+                name for name, qualifiers in expected_qualifiers.items() for _ in qualifiers
+            ]
+            assert [(edit["before"], edit["after"]) for edit in review["edits"]] == [
+                ("Off", "On"),
+            ] * len(original)
+            assert _draft_post(
+                client, state["draft"], "save", confirmation_token=stale_confirmation,
+            ).status_code == 422
+            assert store.get_profile(PROFILE_ID).snapshot == snapshot
+            assert _draft_post(
+                client, state["draft"], "save", confirmation_token=review["confirmation_token"],
+            ).json() == {"profile_id": PROFILE_ID, "revision": 2}
+            earlier = client.post(_EXPORT_PATH, headers=_CREATION_HEADERS, json=export_options)
+            assert earlier.content == initial_export.content
+            current = client.post(
+                _EXPORT_PATH, headers=_CREATION_HEADERS,
+                json={**export_options, "profile_revision": 2},
+            )
+            assert current.status_code == 200
+            with zipfile.ZipFile(io.BytesIO(current.content)) as archive:
+                assert archive.read("favorites_lists/f_list.cfg") == catalog
+                assert archive.read("favorites_lists/f_000001.hpd") == expected
+
+
 def test_draft_saves_documented_channel_avoid_settings_with_exact_review(
     profile_store: FavoritesProfileStore,
 ) -> None:
