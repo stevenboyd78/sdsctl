@@ -46,11 +46,58 @@ def preflight(o, **changes):
     )
 
 
+def _review_with_original_helper_diagnostic(qualification, observed, monkeypatch):
+    """Capture only the failed operand of the first post-read helper check."""
+    runtime = m.launch.runtime
+    collector = runtime._collect_process_environment.__code__
+    witness = observed.helper.witness
+    original_time = runtime.time.monotonic
+    original_exit = witness.exited
+    refusal = None
+
+    def is_post_read_check(frame):
+        # _collect_process_environment attaches this check to the first read
+        # at :373. The other checks share the same inner function and guard.
+        parent = frame.f_back
+        return frame.f_lineno == 349 and parent.f_code is collector and parent.f_lineno == 373
+
+    def observe_time():
+        nonlocal refusal
+        sampled = original_time()
+        frame = sys._getframe(1)
+        if is_post_read_check(frame) and not sampled < frame.f_locals["deadline"]:
+            refusal = "deadline expired"
+        return sampled
+
+    def observe_exit():
+        nonlocal refusal
+        exited = original_exit()
+        if exited and is_post_read_check(sys._getframe(1)):
+            refusal = "original witness exited"
+        return exited
+
+    with monkeypatch.context() as diagnostic:
+        # Scope the clock observer to this module and the poll to this witness.
+        # Neither observer rereads its input or changes the result.
+        diagnostic.setattr(runtime, "time", SimpleNamespace(monotonic=observe_time))
+        diagnostic.setattr(witness, "exited", observe_exit)
+        try:
+            qualification.review_and_qualify(observed.review)
+        except m.launch.UnconfirmedHostLaunch as error:
+            if refusal is not None:
+                error.add_note(f"Original helper environment guard: {refusal}")
+            raise
+
+
 @pytest.fixture
-def prepared(observed):
+def prepared(observed, monkeypatch, request):
     o = observed
     p = preflight(o)
-    p.review_and_qualify(o.review)
+    selected_case = "test_later_original_custody_replacement_is_sticky[preflight_pins-service]"
+    if request.node.name == selected_case:
+        _review_with_original_helper_diagnostic(p, o, monkeypatch)
+    else:
+        p.review_and_qualify(o.review)
     plan = o.helper.template.preview(m.launch.plans.clock.read())
     link = m.final.clocks.ObserverClock(plan, o.clock, o.domain, o.helper.witness.identity)
     try:
