@@ -877,6 +877,129 @@ def test_waterfall_card_waits_for_new_context_and_visibility_after_remount() -> 
     assert result == {"visibleFirst": expected, "contextsFirst": expected}
 
 
+def test_waterfall_remount_retires_delayed_home_assistant_contexts() -> None:
+    result = run_waterfall_card_javascript(
+        """
+(async () => {
+  document.addEventListener = () => {};
+  document.removeEventListener = () => {};
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  let intersection;
+  global.IntersectionObserver = class {
+    constructor(callback) { intersection = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  const fetches = [];
+  const aborted = [];
+  global.fetch = (url, {signal}) => {
+    const source = new URL(url).pathname.split("/")[3];
+    fetches.push(source);
+    return new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => {
+        aborted.push(source);
+        reject(new Error("Synthetic stream cancelled."));
+      }, {once: true});
+    });
+  };
+
+  const requests = [];
+  const releases = [];
+  const paintedRatios = [];
+  class TestCard extends Sds200WaterfallCard {
+    attachShadow() {}
+    dispatchEvent(event) { this.contexts.set(event.context, event.callback); }
+    _build() {
+      this._status = {dataset: {}};
+      this._telemetryValues = {session: {}, rate: {}, age: {}, loss: {}, sequence: {}};
+    }
+    _render() {}
+    _schedulePaint() { paintedRatios.push(this._canvasPixelRatio()); }
+  }
+  function api(source) {
+    return {callWS: async ({endpoint}) => {
+      requests.push([source, endpoint]);
+      if (endpoint === "/ingress/session") {
+        return {session: `synthetic_session_${source}`};
+      }
+      return {state: "started", ingress: true, ingress_url: `/api/hassio_ingress/${source}/`};
+    }};
+  }
+  const panels = {scanner: {component_name: "app", config: {addon: "sds200"}}};
+  function snapshot() {
+    return {requests: [...requests], fetches: [...fetches], releases: [...releases],
+      paintedRatios: [...paintedRatios]};
+  }
+
+  const card = new TestCard();
+  card.contexts = new Map();
+  card.connectedCallback();
+  const retiredApi = card.contexts.get("hassApi");
+  const retiredUi = card.contexts.get("hassUi");
+  card.disconnectedCallback();
+  paintedRatios.length = 0;
+
+  window.devicePixelRatio = 2;
+  card.contexts = new Map();
+  card.connectedCallback();
+  const currentApi = card.contexts.get("hassApi");
+  const currentUi = card.contexts.get("hassUi");
+  intersection([{isIntersecting: true, intersectionRatio: 1}]);
+
+  retiredApi(api("retired"));
+  retiredUi({panels}, () => releases.push("retired"));
+  await settle();
+  const afterRetired = snapshot();
+
+  currentUi({panels}, () => releases.push("current"));
+  await settle();
+  const afterCurrentUi = snapshot();
+
+  currentApi(api("current"));
+  await settle();
+  const afterCurrentApi = snapshot();
+
+  card.disconnectedCallback();
+  await settle();
+  console.log(JSON.stringify({
+    afterRetired, afterCurrentUi, afterCurrentApi, aborted, releases,
+    leases: sds200WaterfallIngressSession._leases,
+  }));
+})().catch(error => {
+  process.stderr.write(error.stack);
+  process.exitCode = 1;
+});
+"""
+    )
+
+    assert result == {
+        "afterRetired": {
+            "requests": [],
+            "fetches": [],
+            "releases": ["retired"],
+            "paintedRatios": [],
+        },
+        "afterCurrentUi": {
+            "requests": [],
+            "fetches": [],
+            "releases": ["retired"],
+            "paintedRatios": [2],
+        },
+        "afterCurrentApi": {
+            "requests": [
+                ["current", "/ingress/session"],
+                ["current", "/addons/sds200/info"],
+            ],
+            "fetches": ["current"],
+            "releases": ["retired"],
+            "paintedRatios": [2, 2],
+        },
+        "aborted": ["current"],
+        "releases": ["retired", "current"],
+        "leases": 0,
+    }
+
+
 @pytest.mark.parametrize(
     "media_type", ("text/event-stream", "application/x-ndjson"), ids=("sse", "ndjson")
 )

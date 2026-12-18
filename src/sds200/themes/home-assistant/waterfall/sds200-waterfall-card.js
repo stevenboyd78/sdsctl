@@ -628,6 +628,7 @@ class Sds200WaterfallCard extends HTMLElement {
     this._api = null;
     this._ui = null;
     this._uiUnsubscribe = null;
+    this._mount = 0;
     this._intersectionObserver = null;
     this._resizeObserver = null;
     this._generation = 0;
@@ -662,6 +663,7 @@ class Sds200WaterfallCard extends HTMLElement {
       return;
     }
     this._connected = true;
+    const mount = ++this._mount;
     document.addEventListener("visibilitychange", this._onVisibilityChange);
     if (typeof IntersectionObserver === "function") {
       this._intersectionObserver = new IntersectionObserver((entries) => {
@@ -689,6 +691,9 @@ class Sds200WaterfallCard extends HTMLElement {
       this,
       "hassApi",
       (api) => {
+        if (!this._connected || mount !== this._mount) {
+          return;
+        }
         this._api = api;
         this._reconcileDemand();
       },
@@ -697,8 +702,20 @@ class Sds200WaterfallCard extends HTMLElement {
       this,
       "hassUi",
       (ui, unsubscribe) => {
+        if (!this._connected || mount !== this._mount) {
+          if (typeof unsubscribe === "function") {
+            unsubscribe();
+          }
+          return;
+        }
         this._ui = ui;
-        if (typeof unsubscribe === "function") {
+        if (
+          typeof unsubscribe === "function" &&
+          unsubscribe !== this._uiUnsubscribe
+        ) {
+          if (typeof this._uiUnsubscribe === "function") {
+            this._uiUnsubscribe();
+          }
           this._uiUnsubscribe = unsubscribe;
         }
         this._schedulePaint();
@@ -715,6 +732,7 @@ class Sds200WaterfallCard extends HTMLElement {
       return;
     }
     this._connected = false;
+    this._mount += 1;
     document.removeEventListener("visibilitychange", this._onVisibilityChange);
     if (this._intersectionObserver !== null) {
       this._intersectionObserver.disconnect();
