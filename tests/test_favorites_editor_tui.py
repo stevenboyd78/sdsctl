@@ -10,6 +10,7 @@ from textual.containers import Grid, Vertical
 from textual.widgets import Button, Input, Static, Tree
 
 from sds200 import (
+    FavoritesEditorError,
     FavoritesEditorSession,
     FavoritesEditorSourceKind,
     FavoritesEditorWriteResult,
@@ -256,6 +257,12 @@ def test_manual_usb_cli_renders_recovery_status(
                         f"Operation ID: {operation_id}",
                         "Reopen Favorites for a fresh read before reviewing another write.",
                     ]
+                    assert confirmation.value == ""
+                    with pytest.raises(FavoritesEditorError, match="Reopen Favorites"):
+                        session.review()
+                    confirmation.value = review.confirmation_token
+                    app.action_execute()
+                    assert "Reopen Favorites" in str(status.render())
                 elif phase:
                     assert str(status.render()).splitlines() == [
                         "Execution rejected or failed: Recovery could not be verified.",
@@ -270,8 +277,9 @@ def test_manual_usb_cli_renders_recovery_status(
                         "Recovery: unavailable",
                     ]
                 assert calls == [review.plan]
-                assert session.review() == review
-                assert confirmation.value == review.confirmation_token
+                if phase != "completed":
+                    assert session.review() == review
+                    assert confirmation.value == review.confirmation_token
 
         asyncio.run(exercise())
 

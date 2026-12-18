@@ -73,6 +73,7 @@ from .favorites_write_execution import (
 )
 from .favorites_write_plan import FavoritesWritePlan, plan_favorites_write
 from .favorites_write_usb import (
+    FavoritesUsbWriteExecutionError,
     FavoritesUsbWriteExecutionResult,
     execute_favorites_usb_write,
 )
@@ -386,6 +387,7 @@ class FavoritesEditorSession:
         self._baseline_snapshot = baseline_snapshot
         self._intended_snapshot = baseline_snapshot
         self._history: tuple[FavoritesStorageSnapshot, ...] = ()
+        self._requires_fresh_read = False
         self._last_adopted_external_execution_result: (
             FavoritesEditorExternalDurableExecutionResult | None
         ) = None
@@ -941,6 +943,10 @@ class FavoritesEditorSession:
     def review(self) -> FavoritesEditorReview:
         """Return the exact current plan and its separate confirmation token."""
 
+        if self._requires_fresh_read:
+            raise FavoritesEditorError(
+                "Reopen Favorites for a fresh read before reviewing another write."
+            )
         plan = self.plan
         if plan.is_noop:
             raise FavoritesEditorError("Favorites editor has no changes to review.")
@@ -963,7 +969,12 @@ class FavoritesEditorSession:
             blockers = ", ".join(blocker.value for blocker in review.plan.blockers)
             raise FavoritesEditorError(f"Favorites write plan is blocked: {blockers}.")
 
-        result = self._storage.execute(review.plan)
+        try:
+            result = self._storage.execute(review.plan)
+        except FavoritesUsbWriteExecutionError as error:
+            if error.verified_write_without_report:
+                self._requires_fresh_read = True
+            raise
         try:
             reloaded = self._storage.read_snapshot()
         except (OSError, RuntimeError, ValueError) as error:
