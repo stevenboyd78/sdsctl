@@ -4547,6 +4547,29 @@ export async function runMatrix(cdp, baseUrl, timeoutMs, pageFailures) {
     }
   }
 
+  await setViewport(cdp, {width: 390, height: 844, dpr: 2});
+  await activatePane(cdp, "diagnostics");
+  collector.add("390x844@2/ingress-connection-history", await evaluate(cdp, `(() => {
+    const failures = [];
+    const history = document.querySelector('#scanner-connection-history');
+    const list = document.querySelector('#scanner-connection-events');
+    for (let index = 0; index < 8; index++) {
+      recordScannerConnection({scanner_connected: index % 2 === 0});
+    }
+    history.open = true;
+    const last = list.lastElementChild;
+    last.scrollIntoView({block: 'nearest'});
+    const bounds = last.getBoundingClientRect();
+    const pane = document.querySelector('#pane-diagnostics').getBoundingClientRect();
+    const card = history.closest('.scanner-panel').getBoundingClientRect();
+    if (list.children.length !== 6 || bounds.height <= 0 ||
+        bounds.top < Math.max(0, pane.top, card.top) - 1 ||
+        bounds.bottom > Math.min(innerHeight, pane.bottom, card.bottom) + 1) {
+      failures.push('The latest connection history row is not reachable in compact Ingress');
+    }
+    return {failures};
+  })()`));
+
   for (const failure of pageFailures) {
     collector.add("browser-runtime", {failures: [failure]});
   }
@@ -5650,6 +5673,17 @@ async function auditDisplayKiosk(cdp, baseUrl, timeoutMs, pageFailures) {
         await refreshWhenIdle();
         const recovered = !authenticationRequired && document.querySelector('#status-badge').dataset.state !== 'offline';
         const recoveredState = document.querySelector('#dashboard-message').dataset.state;
+        activateWorkspacePane('diagnostics');
+        const history = document.querySelector('#scanner-connection-history');
+        const summary = history.querySelector('summary');
+        const eventList = document.querySelector('#scanner-connection-events');
+        const historyInitiallyCollapsed = !history.hidden && !history.open;
+        summary.click();
+        const historyOpened = history.open && summary.getBoundingClientRect().height > 0;
+        const historyRows = Array.from(eventList.children, row => row.textContent);
+        const historyTimesValid = Array.from(eventList.querySelectorAll('time'))
+          .every(time => Number.isFinite(Date.parse(time.dateTime)));
+        summary.click();
         startEventStream();
         if (!document.querySelector('#native-menu').open) document.querySelector('#native-menu-toggle').click();
         window.__kioskAudit.expired = true;
@@ -5662,6 +5696,8 @@ async function auditDisplayKiosk(cdp, baseUrl, timeoutMs, pageFailures) {
         reconcileWaterfallDemand();
         return {geometry, visibleTabs, rejectedPane, liveCanvas, outageMarkedStale, outageVisible,
           outageState, recovered, recoveredState,
+          historyInitiallyCollapsed, historyOpened, historyRows, historyTimesValid,
+          historyCleared: history.hidden && !history.open && eventList.children.length === 0,
           loginVisible: document.querySelector('#native-session-status').getBoundingClientRect().height > 0,
           menuClosed: !document.querySelector('#native-menu').open,
           alertContract: document.querySelector('#native-session-status').getAttribute('role') === 'alert' &&
@@ -5688,6 +5724,10 @@ async function auditDisplayKiosk(cdp, baseUrl, timeoutMs, pageFailures) {
           !state.outageMarkedStale || !state.outageVisible || state.outageState !== 'offline' ||
           !state.loginVisible || !state.menuClosed || !state.alertContract || !state.staleLogoutDisabled ||
           !state.recovered || state.recoveredState !== 'online' || !state.boundedReads ||
+          !state.historyInitiallyCollapsed || !state.historyOpened || !state.historyCleared ||
+          !state.historyTimesValid || !state.historyRows.at(-2)?.endsWith(' · Status unavailable') ||
+          !state.historyRows.at(-1)?.endsWith(' · Scanner connected') ||
+          state.historyRows.some(row => row.includes('Fictional network outage')) ||
           !state.eventsClosed || !state.waterfallClosed || state.requestsAtExpiry !== state.requestsAfter ||
           !state.message.includes('stale') || state.loginState !== 'offline' || !state.login?.endsWith('/auth/display/login') ||
           state.paths.some(path => /\/(scanner\/|recording|audio)/.test(path)) || state.horizontalOverflow) {

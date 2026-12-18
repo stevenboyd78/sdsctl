@@ -196,7 +196,7 @@ function dashboardFixture(managed, reply) {
     replaceChildren(...children){this.children=children;},
     setAttribute(){}});
   const f={timers:[],navigations:[],requests:[],listeners:[],cleared:[],stops:[],closed:0,invalidations:0,mimicStops:0,
-    savedSource:'fixture.wav',savedLoads:0,savedSyncs:0}, banner=node('div');
+    savedSource:'fixture.wav',savedLoads:0,savedSyncs:0,lifecycleTimeClears:0}, banner=node('div');
   const savedPlayer={pause(){f.stops.push('recording');},
     getAttribute(name){assert.equal(name,'src');return f.savedSource;},
     removeAttribute(name){assert.equal(name,'src');f.savedSource=null;},load(){f.savedLoads++;}};
@@ -212,7 +212,11 @@ function dashboardFixture(managed, reply) {
     syncSavedPlaybackControls(){f.savedSyncs++;},
     stopEventStream(){f.stops.push('events');},stopWaterfallStream(){f.stops.push('waterfall');},
     stopAudioPlayback(){f.stops.push('audio');},setScannerControls(){f.stops.push('controls');},
-    clearFrontPanelInventory(){},
+    clearFrontPanelInventory(){},clearConnectionHistory(){},
+    renderDaemonStateChange(snapshot){
+      assert.deepEqual(Object.keys(snapshot),[]);
+      f.lifecycleTimeClears++;
+    },
     // This fixture exercises the recovery/session coordinator. Real-Chrome
     // acceptance owns the menu DOM, focus and navigation wiring contracts.
     initializeNativeMenu:(form,button)=>{
@@ -251,6 +255,7 @@ test("managed renewal checks current session and does not replay login or stale 
   assert.equal(f.requests[0].url,origin+"/auth/session");assert.equal(f.timers[0].ms,112500);
   assert.equal(f.timers[0].fn,f.scope.refreshManagedNativeSession);
   assert.equal(f.navigations.length,0);
+  assert.equal(f.lifecycleTimeClears,0);
 });
 for(const reply of [{status:401},{device_enrolled:false,display_only:true,remaining_seconds:150},
   {device_enrolled:true,display_only:false,remaining_seconds:150},
@@ -258,6 +263,7 @@ for(const reply of [{status:401},{device_enrolled:false,display_only:true,remain
   test("managed invalid session returns to guarded device entry, never password login",async()=>{
     const f=dashboardFixture(true,reply);await f.scope.refreshManagedNativeSession();
     assert.deepEqual(f.navigations,[origin+"/device-display"]);assert.equal(f.timers.length,0);
+    assert.equal(f.lifecycleTimeClears,1);
   });
 }
 test('session expiry stops Mimic rendering, including when no renderer is mounted',()=>{
@@ -377,7 +383,8 @@ for(const reject of [false,true]) {
     let resolve,rejection;const payload=new Promise((yes,no)=>{resolve=yes;rejection=no;});
     const f=dashboardFixture(true,enrolledSession);await f.scope.initializeNativeSession();
     let rendered=0,changed=0;
-    Object.assign(f.scope,{refreshInProgress:false,fetchStatusPayload:()=>payload,
+    Object.assign(f.scope,{refreshInProgress:false,daemonEventGeneration:0,lastStatusInvalidation:0,
+      fetchStatusPayload:()=>payload,
       renderStatus:()=>{rendered++;},setOverallStatus:()=>{changed++;},
       setText:()=>{changed++;},scannerControlMutationInProgress:false});
     vm.runInContext(dashboard.slice(dashboard.indexOf('async function refreshStatus()'),
