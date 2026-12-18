@@ -85,6 +85,55 @@ def test_waterfall_card_packaged_asset_is_importable() -> None:
     assert 'name: "SDS200 Waterfall"' in text
 
 
+def test_waterfall_canvas_refreshes_for_visible_effective_pixel_ratio_changes() -> None:
+    result = run_waterfall_card_javascript(
+        """
+const card = Object.create(Sds200WaterfallCard.prototype);
+card._config = requireWaterfallCardConfig({palette: "amber"});
+card._intersecting = true;
+card._paintedPixelRatio = 1;
+let paints = 0;
+card._schedulePaint = () => paints++;
+const check = () => {
+  const previous = paints;
+  card._refreshCanvasAppearance();
+  return paints > previous;
+};
+
+window.devicePixelRatio = 2;
+const explicitPalette = check();
+card._paintedPixelRatio = 2;
+window.devicePixelRatio = 3;
+const aboveRatioCap = check();
+window.devicePixelRatio = 1.25;
+document.hidden = true;
+const hidden = check();
+document.hidden = false;
+card._intersecting = false;
+const outsideViewport = check();
+card._intersecting = true;
+const visibleAgain = check();
+
+card._paintedPixelRatio = 1.25;
+card._config = requireWaterfallCardConfig({palette: "theme"});
+card._paintedPalette = {background: "#000000"};
+card._palette = () => ({background: "#ffffff"});
+const themeColorChanged = check();
+console.log(JSON.stringify({
+  explicitPalette, aboveRatioCap, hidden, outsideViewport, visibleAgain, themeColorChanged,
+}));
+"""
+    )
+    assert result == {
+        "explicitPalette": True,
+        "aboveRatioCap": False,
+        "hidden": False,
+        "outsideViewport": False,
+        "visibleAgain": True,
+        "themeColorChanged": True,
+    }
+
+
 def test_waterfall_card_configuration_is_bounded_and_transport_free() -> None:
     result = run_waterfall_card_javascript(
         """
@@ -713,6 +762,359 @@ def test_waterfall_card_distinguishes_app_setup_from_stream_failures() -> None:
             0,
         ]
         for scenario, message in messages.items()
+    }
+
+
+def test_waterfall_card_waits_for_new_context_and_visibility_after_remount() -> None:
+    result = run_waterfall_card_javascript(
+        """
+(async () => {
+  document.addEventListener = () => {};
+  document.removeEventListener = () => {};
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  let intersection;
+  global.IntersectionObserver = class {
+    constructor(callback) { intersection = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  let contexts;
+  class TestCard extends Sds200WaterfallCard {
+    attachShadow() {}
+    dispatchEvent(event) { contexts.set(event.context, event.callback); }
+    _build() {
+      this._status = {dataset: {}};
+      this._telemetryValues = {session: {}, rate: {}, age: {}, loss: {}, sequence: {}};
+    }
+    _render() {}
+    _schedulePaint() {}
+  }
+  const outcomes = {};
+  for (const visibleFirst of [true, false]) {
+    const requests = [];
+    const fetches = [];
+    const aborted = [];
+    const released = [];
+    global.fetch = (url, {signal}) => {
+      const source = new URL(url).pathname.split("/")[3];
+      fetches.push(source);
+      return new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => {
+          aborted.push(source);
+          reject(new Error("Synthetic stream cancelled."));
+        }, {once: true});
+      });
+    };
+    function api(source) {
+      return {callWS: async ({endpoint}) => {
+        requests.push(source);
+        if (endpoint === "/ingress/session") {
+          return {session: `synthetic_session_${source}`};
+        }
+        return {state: "started", ingress: true, ingress_url: `/api/hassio_ingress/${source}/`};
+      }};
+    }
+    function addUi(source) {
+      const panels = {scanner: {component_name: "app", config: {addon: "sds200"}}};
+      contexts.get("hassUi")({panels}, () => released.push(source));
+    }
+    function show() { intersection([{isIntersecting: true, intersectionRatio: 1}]); }
+    function demand() { return [requests.length, ...fetches]; }
+
+    const card = new TestCard();
+    contexts = new Map();
+    card.connectedCallback();
+    contexts.get("hassApi")(api("old"));
+    addUi("old");
+    show();
+    await settle();
+    const initial = demand();
+    card.disconnectedCallback();
+    await settle();
+
+    contexts = new Map();
+    card.connectedCallback();
+    await settle();
+    const waiting = [demand()];
+    if (visibleFirst) {
+      show();
+      await settle();
+      waiting.push(demand());
+    }
+    addUi("new");
+    await settle();
+    waiting.push(demand());
+    contexts.get("hassApi")(api("new"));
+    if (!visibleFirst) {
+      await settle();
+      waiting.push(demand());
+      show();
+    }
+    await settle();
+    const restarted = demand();
+    card.disconnectedCallback();
+    await settle();
+    outcomes[visibleFirst ? "visibleFirst" : "contextsFirst"] = {
+      initial, waiting, restarted, aborted, released, leases: sds200WaterfallIngressSession._leases,
+    };
+  }
+  console.log(JSON.stringify(outcomes));
+})().catch(error => {
+  process.stderr.write(error.stack);
+  process.exitCode = 1;
+});
+"""
+    )
+
+    expected = {
+        "initial": [2, "old"],
+        "waiting": [[2, "old"]] * 3,
+        "restarted": [4, "old", "new"],
+        "aborted": ["old", "new"],
+        "released": ["old", "new"],
+        "leases": 0,
+    }
+    assert result == {"visibleFirst": expected, "contextsFirst": expected}
+
+
+def test_waterfall_remount_retires_delayed_home_assistant_contexts() -> None:
+    result = run_waterfall_card_javascript(
+        """
+(async () => {
+  document.addEventListener = () => {};
+  document.removeEventListener = () => {};
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  let intersection;
+  global.IntersectionObserver = class {
+    constructor(callback) { intersection = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  const fetches = [];
+  const aborted = [];
+  global.fetch = (url, {signal}) => {
+    const source = new URL(url).pathname.split("/")[3];
+    fetches.push(source);
+    return new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => {
+        aborted.push(source);
+        reject(new Error("Synthetic stream cancelled."));
+      }, {once: true});
+    });
+  };
+
+  const requests = [];
+  const releases = [];
+  const paintedRatios = [];
+  class TestCard extends Sds200WaterfallCard {
+    attachShadow() {}
+    dispatchEvent(event) { this.contexts.set(event.context, event.callback); }
+    _build() {
+      this._status = {dataset: {}};
+      this._telemetryValues = {session: {}, rate: {}, age: {}, loss: {}, sequence: {}};
+    }
+    _render() {}
+    _schedulePaint() { paintedRatios.push(this._canvasPixelRatio()); }
+  }
+  function api(source) {
+    return {callWS: async ({endpoint}) => {
+      requests.push([source, endpoint]);
+      if (endpoint === "/ingress/session") {
+        return {session: `synthetic_session_${source}`};
+      }
+      return {state: "started", ingress: true, ingress_url: `/api/hassio_ingress/${source}/`};
+    }};
+  }
+  const panels = {scanner: {component_name: "app", config: {addon: "sds200"}}};
+  function snapshot() {
+    return {requests: [...requests], fetches: [...fetches], releases: [...releases],
+      paintedRatios: [...paintedRatios]};
+  }
+
+  const card = new TestCard();
+  card.contexts = new Map();
+  card.connectedCallback();
+  const retiredApi = card.contexts.get("hassApi");
+  const retiredUi = card.contexts.get("hassUi");
+  card.disconnectedCallback();
+  paintedRatios.length = 0;
+
+  window.devicePixelRatio = 2;
+  card.contexts = new Map();
+  card.connectedCallback();
+  const currentApi = card.contexts.get("hassApi");
+  const currentUi = card.contexts.get("hassUi");
+  intersection([{isIntersecting: true, intersectionRatio: 1}]);
+
+  retiredApi(api("retired"));
+  retiredUi({panels}, () => releases.push("retired"));
+  await settle();
+  const afterRetired = snapshot();
+
+  currentUi({panels}, () => releases.push("current"));
+  await settle();
+  const afterCurrentUi = snapshot();
+
+  currentApi(api("current"));
+  await settle();
+  const afterCurrentApi = snapshot();
+
+  card.disconnectedCallback();
+  await settle();
+  console.log(JSON.stringify({
+    afterRetired, afterCurrentUi, afterCurrentApi, aborted, releases,
+    leases: sds200WaterfallIngressSession._leases,
+  }));
+})().catch(error => {
+  process.stderr.write(error.stack);
+  process.exitCode = 1;
+});
+"""
+    )
+
+    assert result == {
+        "afterRetired": {
+            "requests": [],
+            "fetches": [],
+            "releases": ["retired"],
+            "paintedRatios": [],
+        },
+        "afterCurrentUi": {
+            "requests": [],
+            "fetches": [],
+            "releases": ["retired"],
+            "paintedRatios": [2],
+        },
+        "afterCurrentApi": {
+            "requests": [
+                ["current", "/ingress/session"],
+                ["current", "/addons/sds200/info"],
+            ],
+            "fetches": ["current"],
+            "releases": ["retired"],
+            "paintedRatios": [2, 2],
+        },
+        "aborted": ["current"],
+        "releases": ["retired", "current"],
+        "leases": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    "media_type", ("text/event-stream", "application/x-ndjson"), ids=("sse", "ndjson")
+)
+def test_waterfall_remount_ignores_fulfilled_read_from_retired_stream(
+    media_type: str,
+) -> None:
+    result = run_waterfall_card_javascript(
+        f"const mediaType = {json.dumps(media_type)};\n"
+        """
+(async () => {
+  document.addEventListener = () => {};
+  document.removeEventListener = () => {};
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  let showIntersection;
+  global.IntersectionObserver = class {
+    constructor(callback) { showIntersection = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  let nextTimer = 0;
+  window.setTimeout = () => ++nextTimer;
+  window.clearTimeout = () => {};
+  const streams = new Map();
+  const cancellations = [];
+  global.fetch = async (url) => {
+    const source = new URL(url).pathname.split("/")[3];
+    const body = new ReadableStream({
+      start(controller) { streams.set(source, controller); },
+      cancel() { cancellations.push(source); },
+    });
+    return new Response(body, {headers: {"Content-Type": mediaType}});
+  };
+
+  const sequenceWrites = [];
+  class TestCard extends Sds200WaterfallCard {
+    attachShadow() {}
+    dispatchEvent(event) { this.contexts.set(event.context, event.callback); }
+    _build() {
+      this._status = {dataset: {}};
+      this._telemetryValues = {session: {}, rate: {}, age: {}, loss: {}, sequence: {
+        set textContent(value) { sequenceWrites.push(value); },
+      }};
+    }
+    _render() {}
+    _renderScale() {}
+    _renderPointer() {}
+    _schedulePaint() {}
+  }
+  const card = new TestCard();
+  function mount(source) {
+    card.contexts = new Map();
+    card.connectedCallback();
+    card.contexts.get("hassApi")({callWS: async ({endpoint}) => {
+      if (endpoint === "/ingress/session") return {session: `synthetic_session_${source}`};
+      return {state: "started", ingress: true, ingress_url: `/api/hassio_ingress/${source}/`};
+    }});
+    card.contexts.get("hassUi")({
+      panels: {scanner: {component_name: "app", config: {addon: "sds200"}}},
+    }, () => {});
+    showIntersection([{isIntersecting: true, intersectionRatio: 1}]);
+  }
+
+  function checkpoint(source, sequence) {
+    const record = JSON.stringify({
+      protocol: "sdsctl.waterfall", version: 1, sequence,
+      observed_at: "2026-12-16T00:00:00Z",
+      kind: "session.checkpoint",
+      payload: {state: `Provider ${source}`, gwf_poll_failures: 0},
+    });
+    const chunk = mediaType === "text/event-stream"
+      ? `id: ${sequence}\ndata: ${record}\n\n`
+      : `${record}\n`;
+    streams.get(source).enqueue(new TextEncoder().encode(chunk));
+  }
+
+  mount("old");
+  await settle();
+  checkpoint("old", 1);
+  await settle();
+  const original = card._lastSequence;
+
+  // Fulfill the old read, then remount before its continuation can run.
+  checkpoint("old", 2);
+  card.disconnectedCallback();
+  mount("new");
+  await settle();
+  const waiting = card._lastSequence;
+  checkpoint("new", 10);
+  await settle();
+  const replacement = card._lastSequence;
+  const status = card._status.dataset.state;
+  const retryScheduled = card._retryTimer !== null;
+  card.disconnectedCallback();
+  await settle();
+
+  console.log(JSON.stringify({
+    original, waiting, replacement, status, retryScheduled, cancellations,
+    sequenceWrites: sequenceWrites.filter(value => value !== "Unavailable"),
+    leases: sds200WaterfallIngressSession._leases,
+  }));
+})().catch(error => {
+  process.stderr.write(error.stack);
+  process.exitCode = 1;
+});
+"""
+    )
+    assert result == {
+        "original": 1,
+        "waiting": None,
+        "replacement": 10,
+        "status": "live",
+        "retryScheduled": False,
+        "cancellations": ["old", "new"],
+        "sequenceWrites": ["1", "10"],
+        "leases": 0,
     }
 
 
