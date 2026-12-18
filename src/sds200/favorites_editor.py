@@ -75,6 +75,7 @@ from .favorites_write_plan import FavoritesWritePlan, plan_favorites_write
 from .favorites_write_usb import (
     FavoritesUsbWriteExecutionError,
     FavoritesUsbWriteExecutionResult,
+    FavoritesUsbWriteExecutionStatus,
     execute_favorites_usb_write,
 )
 
@@ -94,6 +95,15 @@ class FavoritesEditorSourceKind(StrEnum):
 FavoritesEditorWriteResult: TypeAlias = (
     FavoritesCopiedTreeWriteExecutionResult | FavoritesUsbWriteExecutionResult
 )
+
+
+def _is_verified_completed_usb_write(
+    result: FavoritesEditorWriteResult,
+) -> bool:
+    return (
+        isinstance(result, FavoritesUsbWriteExecutionResult)
+        and result.status is FavoritesUsbWriteExecutionStatus.COMPLETED
+    )
 
 
 class FavoritesEditorStorage(Protocol):
@@ -243,10 +253,21 @@ class FavoritesEditorReloadError(FavoritesEditorError):
         detail: str = "did not exactly match the reviewed intended snapshot",
     ) -> None:
         self.result = result
+        fresh_read_instruction = (
+            " Reopen Favorites for a fresh read before reviewing another write."
+            if self.requires_fresh_read
+            else ""
+        )
         super().__init__(
             f"Favorites write completed but fresh reload {detail}. "
-            "Inspect durable operation artifacts."
+            f"Inspect durable operation artifacts.{fresh_read_instruction}"
         )
+
+    @property
+    def requires_fresh_read(self) -> bool:
+        """Identify a verified USB completion whose editor reload failed."""
+
+        return _is_verified_completed_usb_write(self.result)
 
 
 def _walk_nodes(
@@ -429,6 +450,12 @@ class FavoritesEditorSession:
     @property
     def has_changes(self) -> bool:
         return self._baseline_snapshot != self._intended_snapshot
+
+    @property
+    def requires_fresh_read(self) -> bool:
+        """Return whether this session must be replaced before another write."""
+
+        return self._requires_fresh_read
 
     @property
     def undo_count(self) -> int:
@@ -975,6 +1002,8 @@ class FavoritesEditorSession:
             if error.verified_write_without_report:
                 self._requires_fresh_read = True
             raise
+        if _is_verified_completed_usb_write(result):
+            self._requires_fresh_read = True
         try:
             reloaded = self._storage.read_snapshot()
         except (OSError, RuntimeError, ValueError) as error:
@@ -987,6 +1016,7 @@ class FavoritesEditorSession:
         self._baseline_snapshot = reloaded
         self._intended_snapshot = reloaded
         self._history = ()
+        self._requires_fresh_read = False
         return FavoritesEditorExecution(result=result, reloaded_snapshot=reloaded)
 
     def adopt_external_execution(

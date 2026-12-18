@@ -1087,10 +1087,7 @@ class FavoritesEditorApp(App[None]):
         try:
             execution = self.session.execute(token)
         except (FavoritesEditorError, OSError, RuntimeError, ValueError) as error:
-            if (
-                isinstance(error, FavoritesUsbWriteExecutionError)
-                and error.verified_write_without_report
-            ):
+            if self.session.requires_fresh_read:
                 self.query_one("#confirmation", Input).value = ""
             self._set_status(self._execution_error_text(error))
             return
