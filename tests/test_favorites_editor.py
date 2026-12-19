@@ -9,12 +9,15 @@ from sds200 import (
     FavoritesCopiedTreeWriteExecutionResult,
     FavoritesCopiedTreeWriteExecutionStatus,
     FavoritesEditorError,
+    FavoritesEditorReloadError,
     FavoritesEditorSession,
     FavoritesEditorSourceKind,
     FavoritesNavigationPath,
     FavoritesRecordEditError,
     FavoritesStorageDocument,
     FavoritesStorageSnapshot,
+    FavoritesUsbWriteExecutionResult,
+    FavoritesUsbWriteExecutionStatus,
     FavoritesWritePlan,
     open_favorites_copied_tree_editor,
 )
@@ -65,6 +68,57 @@ class _Storage:
             displaced_directory=self.requested_path.parent / "displaced",
             rollback_manifest_path=self.requested_path.parent / "rollback.json",
             operation_report_path=self.requested_path.parent / "report.json",
+        )
+
+
+class _CompletedUsbReloadStorage:
+    kind = FavoritesEditorSourceKind.USB
+
+    def __init__(
+        self,
+        path: Path,
+        snapshot: FavoritesStorageSnapshot,
+        reload_outcome: str,
+    ) -> None:
+        if reload_outcome not in {"exact", "exception", "mismatch"}:
+            raise ValueError("Unsupported synthetic USB reload outcome.")
+        self.requested_path = path
+        self._snapshot = snapshot
+        self._reload_outcome = reload_outcome
+        self._completed_snapshot: FavoritesStorageSnapshot | None = None
+        self.read_calls = 0
+        self.executed_plans: list[FavoritesWritePlan] = []
+
+    @property
+    def favorites_directory(self) -> Path:
+        return self.requested_path
+
+    def read_snapshot(self) -> FavoritesStorageSnapshot:
+        self.read_calls += 1
+        if self.read_calls == 1:
+            return self._snapshot
+        if self._reload_outcome == "exception":
+            raise OSError("synthetic completed-write reload failure")
+        if self._reload_outcome == "exact":
+            assert self._completed_snapshot is not None
+            return self._completed_snapshot
+        return self._snapshot
+
+    def execute(
+        self,
+        plan: FavoritesWritePlan,
+    ) -> FavoritesUsbWriteExecutionResult:
+        self.executed_plans.append(plan)
+        self._completed_snapshot = plan.intended_snapshot
+        operation = "b" * 64
+        return FavoritesUsbWriteExecutionResult(
+            status=FavoritesUsbWriteExecutionStatus.COMPLETED,
+            target_directory=self.requested_path,
+            operation_id=operation,
+            backup_directory=self.requested_path.parent / "usb-backup",
+            staging_directory=self.requested_path.parent / "usb-staging",
+            rollback_manifest_path=self.requested_path.parent / "usb-rollback.json",
+            operation_report_path=self.requested_path.parent / "usb-report.json",
         )
 
 
@@ -246,8 +300,61 @@ def test_execute_rejects_reload_mismatch(tmp_path: Path) -> None:
 
     storage.execute = execute_without_reload  # type: ignore[method-assign]
 
-    with pytest.raises(FavoritesEditorError, match="fresh reload"):
+    with pytest.raises(FavoritesEditorReloadError, match="fresh reload") as raised:
         session.execute(review.confirmation_token)
+
+    assert not raised.value.requires_fresh_read
+    assert session.review() == review
+
+
+@pytest.mark.parametrize("reload_outcome", ["exception", "mismatch"])
+def test_completed_usb_execute_requires_reopen_when_fresh_reload_fails(
+    tmp_path: Path,
+    reload_outcome: str,
+) -> None:
+    storage = _CompletedUsbReloadStorage(
+        tmp_path.resolve(),
+        _snapshot(),
+        reload_outcome,
+    )
+    session = FavoritesEditorSession.open(storage)
+    path = FavoritesNavigationPath((2, 2, 4, 5))
+    session.rename(path, "Verified USB completion")
+    review = session.review()
+
+    with pytest.raises(FavoritesEditorReloadError, match="Reopen Favorites") as raised:
+        session.execute(review.confirmation_token)
+
+    assert raised.value.requires_fresh_read
+    assert session.requires_fresh_read
+    assert raised.value.result.status is FavoritesUsbWriteExecutionStatus.COMPLETED
+    assert storage.executed_plans == [review.plan]
+    with pytest.raises(FavoritesEditorError, match="Reopen Favorites"):
+        session.review()
+    with pytest.raises(FavoritesEditorError, match="Reopen Favorites"):
+        session.execute(review.confirmation_token)
+    assert storage.executed_plans == [review.plan]
+
+
+def test_completed_usb_execute_releases_reopen_guard_after_exact_reload(
+    tmp_path: Path,
+) -> None:
+    storage = _CompletedUsbReloadStorage(
+        tmp_path.resolve(),
+        _snapshot(),
+        "exact",
+    )
+    session = FavoritesEditorSession.open(storage)
+    path = FavoritesNavigationPath((2, 2, 4, 5))
+    session.rename(path, "Verified USB completion")
+    review = session.review()
+
+    execution = session.execute(review.confirmation_token)
+
+    assert execution.reloaded_snapshot == review.plan.intended_snapshot
+    assert not session.requires_fresh_read
+    session.rename(path, "Next reviewed edit")
+    assert session.review().plan.baseline_snapshot == review.plan.intended_snapshot
 
 
 def test_review_rejects_noop(tmp_path: Path) -> None:
