@@ -129,7 +129,11 @@ def test_plan_exchange_rechecks_original_bytes_without_redecoding_the_relation(
     assert len(guards) == 3
 
 
-@pytest.mark.parametrize("joined", [pipeline.SELECTION], indirect=True)
+@pytest.mark.parametrize(
+    "joined",
+    [pipeline.SELECTION | dict(compress_publication_scheduler_time=True)],
+    indirect=True,
+)
 @pytest.mark.parametrize("fault", ["template", "expectations", "expectations_bytes", "plan_field"])
 def test_plan_relation_guard_refuses_replacement_or_changed_records(
     binary, direct_launcher, reviewed_binary, joined, monkeypatch, fault
