@@ -96,7 +96,7 @@ global.window = {{}};
 def test_display_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_DISPLAY_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-display-card.js?v="
-        "fbfde424c15c44a6280d7b9cf7365aedef6ce57bb7bf27efaeb3f1484a55dbf8"
+        "aa6a7f62a6b9e1c502af3b5f32217a540a491cb4cb6ed39ae796db21d51aea84"
     )
 
 
@@ -278,9 +278,7 @@ process.stdout.write(JSON.stringify(result));
     }
 
 
-def test_display_card_retains_native_shell_across_auto_layout_and_fit_changes() -> None:
-    result = run_display_card_javascript(
-        """
+_DISPLAY_CARD_DOM = """
 function node(tag) {
   const styles = new Map();
   return {
@@ -292,7 +290,13 @@ function node(tag) {
     addEventListener(name, callback) { this.listeners[name] = callback; },
   };
 }
+"""
 
+
+def test_display_card_retains_native_shell_across_auto_layout_and_fit_changes() -> None:
+    result = run_display_card_javascript(
+        _DISPLAY_CARD_DOM
+        + """
 const card = Object.assign(Object.create(Sds200DisplayCard.prototype), {
   _card: null,
   ownerDocument: {createElement: node},
@@ -367,6 +371,89 @@ process.stdout.write(JSON.stringify({
                 "Central Valley Interagency Emergency Coordination and Dispatch 32C",
             ],
         ],
+    }
+
+
+def test_display_card_clears_previous_scanner_values_on_remount() -> None:
+    result = run_display_card_javascript(
+        _DISPLAY_CARD_DOM
+        + """
+const requests = [];
+const released = [];
+const card = Object.assign(Object.create(Sds200DisplayCard.prototype), {
+  _card: null,
+  _unsubscribe: null,
+  _states: {},
+  ownerDocument: {createElement: node},
+  shadowRoot: node("shadow-root"),
+  dispatchEvent(event) { requests.push(event); },
+});
+card._updateStates = card._updateStates.bind(card);
+card.setConfig({layout: "auto", scan_layout: "detail", entities: {
+  screen_kind: "sensor.fixture_screen_kind",
+  channel: "sensor.fixture_channel",
+  signal: "sensor.fixture_signal",
+}});
+const shell = card._card;
+const namesDialog = card._namesDialog;
+namesDialog.open = true;
+namesDialog.close = () => { namesDialog.open = false; };
+function readout() {
+  const frame = card._content.children[0];
+  return {
+    layout: frame.dataset.layout,
+    screen: frame.dataset.screenKind,
+    channel: card._namesRows.find(({field}) => field === "channel").value.textContent,
+    signal: card._stateText("signal"),
+  };
+}
+
+card.connectedCallback();
+requests[0].callback({
+  "sensor.fixture_screen_kind": {state: "weather"},
+  "sensor.fixture_channel": {state: "Old weather channel"},
+  "sensor.fixture_signal": {state: "5"},
+}, () => released.push("old"));
+const initial = readout();
+card.disconnectedCallback();
+card.connectedCallback();
+const waiting = readout();
+requests[1].callback({
+  "sensor.fixture_screen_kind": {state: "tone_out"},
+  "sensor.fixture_channel": {state: "New tone-out channel"},
+  "sensor.fixture_signal": {state: "2"},
+}, () => released.push("new"));
+const fresh = readout();
+card.disconnectedCallback();
+console.log(JSON.stringify({
+  initial, waiting, fresh, released,
+  subscriptions: requests.map(({context, subscribe}) => [context, subscribe]),
+  shellUnchanged: card._card === shell,
+  namesDialogUnchanged: card._namesDialog === namesDialog,
+  namesDialogClosed: !namesDialog.open,
+}));
+"""
+    )
+
+    assert result == {
+        "initial": {
+            "layout": "weather",
+            "screen": "weather",
+            "channel": "Old weather channel",
+            "signal": "5",
+        },
+        "waiting": {"layout": "detail", "screen": "unknown", "channel": "—", "signal": "—"},
+        "fresh": {
+            "layout": "tone_out",
+            "screen": "tone_out",
+            "channel": "New tone-out channel",
+            "signal": "2",
+        },
+        "released": ["old", "new"],
+        "subscriptions": [["states", True], ["states", True]],
+        "shellUnchanged": True,
+        "namesDialogUnchanged": True,
+        "namesDialogClosed": True,
     }
 
 

@@ -509,10 +509,10 @@ Home Assistant serves them to the frontend as:
 
 ```text
 /local/sds200/sds200-card.js?v=d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28
-/local/sds200/sds200-display-card.js?v=fbfde424c15c44a6280d7b9cf7365aedef6ce57bb7bf27efaeb3f1484a55dbf8
+/local/sds200/sds200-display-card.js?v=aa6a7f62a6b9e1c502af3b5f32217a540a491cb4cb6ed39ae796db21d51aea84
 /local/sds200/sds200-waterfall-card.js?v=792b85368fb679febd5e8dab120043c97ee30946623688c3bfe3661bf5f5168c
 /local/sds200/sds200-mimic-card.js?v=770f48eb8f08bd7be38f86688f7d0c4da057b4e1e78ce02482386a5c4b8e320a
-/local/sds200/sds200-cards.js?v=e2f4ad7cedb1bd5d9b11f7698df506e6bd5c857f6ef703bb8d8fffb776c3f23f
+/local/sds200/sds200-cards.js?v=6dba1558bce689b902552ad9ebac7be271a72348c1a948559960ec24062955e6
 ```
 
 The `v` value is the exact SHA-256 of the installed JavaScript module. Home
