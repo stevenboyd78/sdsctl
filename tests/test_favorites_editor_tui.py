@@ -10,6 +10,7 @@ from textual.containers import Grid, Vertical
 from textual.widgets import Button, Input, Static, Tree
 
 from sds200 import (
+    FavoritesEditorError,
     FavoritesEditorSession,
     FavoritesEditorSourceKind,
     FavoritesEditorWriteResult,
@@ -26,6 +27,7 @@ from sds200 import (
 )
 from sds200.favorites_editor_tui import FavoritesEditorApp
 from sds200.favorites_write_usb import FavoritesUsbWriteExecutionError
+from tests.test_favorites_editor import _CompletedUsbReloadStorage
 from tests.test_favorites_editor_external_execution import _controller_plan
 from tests.test_favorites_editor_external_preview import _controller, _observation
 
@@ -256,6 +258,12 @@ def test_manual_usb_cli_renders_recovery_status(
                         f"Operation ID: {operation_id}",
                         "Reopen Favorites for a fresh read before reviewing another write.",
                     ]
+                    assert confirmation.value == ""
+                    with pytest.raises(FavoritesEditorError, match="Reopen Favorites"):
+                        session.review()
+                    confirmation.value = review.confirmation_token
+                    app.action_execute()
+                    assert "Reopen Favorites" in str(status.render())
                 elif phase:
                     assert str(status.render()).splitlines() == [
                         "Execution rejected or failed: Recovery could not be verified.",
@@ -270,8 +278,9 @@ def test_manual_usb_cli_renders_recovery_status(
                         "Recovery: unavailable",
                     ]
                 assert calls == [review.plan]
-                assert session.review() == review
-                assert confirmation.value == review.confirmation_token
+                if phase != "completed":
+                    assert session.review() == review
+                    assert confirmation.value == review.confirmation_token
 
         asyncio.run(exercise())
 
@@ -283,6 +292,46 @@ def test_manual_usb_cli_renders_recovery_status(
         environ={"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "config")},
     ) == 0
     assert not target.exists() and not host_state.exists()
+
+
+@pytest.mark.parametrize("reload_outcome", ["exception", "mismatch"])
+def test_tui_completed_usb_reload_failure_clears_confirmation_and_blocks_retry(
+    tmp_path: Path,
+    reload_outcome: str,
+) -> None:
+    async def exercise() -> None:
+        storage = _CompletedUsbReloadStorage(
+            tmp_path.resolve(),
+            _ReadOnlyTestStorage(tmp_path.resolve()).read_snapshot(),
+            reload_outcome,
+        )
+        session = FavoritesEditorSession.open(storage)
+        app = FavoritesEditorApp(session)
+
+        async with app.run_test(size=(140, 50)):
+            app.selected_path = FavoritesNavigationPath((2, 2, 4, 5))
+            app.query_one("#edit-name", Input).value = "Completed USB reload failure"
+            app.action_rename()
+            review = session.review()
+            confirmation = app.query_one("#confirmation", Input)
+            status = app.query_one("#status", Static)
+
+            confirmation.value = review.confirmation_token
+            app.action_execute()
+
+            assert confirmation.value == ""
+            assert "Favorites write completed" in str(status.render())
+            assert "Reopen Favorites" in str(status.render())
+            assert storage.executed_plans == [review.plan]
+
+            confirmation.value = review.confirmation_token
+            app.action_execute()
+
+            assert confirmation.value == ""
+            assert "Reopen Favorites" in str(status.render())
+            assert storage.executed_plans == [review.plan]
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.parametrize(
