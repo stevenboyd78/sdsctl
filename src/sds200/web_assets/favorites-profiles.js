@@ -882,6 +882,16 @@
     }
   }
 
+  function requireProfileSignIn() {
+    profiles = Object.freeze([]);
+    visibleProfiles = [];
+    if (compatibilityFilter instanceof HTMLSelectElement) compatibilityFilter.disabled = true;
+    text(selectedName, "Profile summary");
+    text(selectedRevision, "Revision —");
+    Object.values(metrics).forEach((element) => text(element, "—"));
+    renderFailure(true);
+  }
+
   function renderPreviewFailure(profile, revision) {
     activeProfile = null;
     syncDraftControls();
@@ -927,6 +937,11 @@
           profile_revision: savedRevision ?? profile.revision,
         }),
       });
+      if (generation !== selectionGeneration) return;
+      if (response.status === 401) {
+        requireProfileSignIn();
+        return;
+      }
       if (response.status !== 201) throw new Error("preview request failed");
       const data = await response.json();
       let displayedProfile = profile;
@@ -956,6 +971,11 @@
           headers: {Accept: "application/json"},
         },
       );
+      if (generation !== selectionGeneration) return;
+      if (nodesResponse.status === 401) {
+        requireProfileSignIn();
+        return;
+      }
       if (!nodesResponse.ok) throw new Error("preview navigation failed");
       const payload = await nodesResponse.json();
       if (payload === null
@@ -1074,10 +1094,11 @@
         credentials: "same-origin",
         headers: {Accept: "application/json"},
       });
-      if (!response.ok) {
-        renderFailure(response.status === 401);
+      if (response.status === 401) {
+        requireProfileSignIn();
         return false;
       }
+      if (!response.ok) throw new Error("profile request failed");
       const values = decodeEnvelope(await response.json(), "profiles", PROFILE_PROTOCOL);
       if (!Array.isArray(values) || values.length > MAX_PROFILES) {
         throw new Error("invalid profile response");

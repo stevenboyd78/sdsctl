@@ -109,7 +109,7 @@ def test_configured_scanner_import_has_its_own_optional_form() -> None:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
-@pytest.mark.parametrize("obsolete_status", [201, 409])
+@pytest.mark.parametrize("obsolete_status", [201, 401, 409])
 def test_profile_runtime_loads_and_keeps_the_latest_selection(obsolete_status: int) -> None:
     source = _text("favorites-profiles.js")
     harness = f"""
@@ -202,6 +202,8 @@ let summaries = [
 ];
 let refreshResponse = null;
 let refreshError = 0;
+let previewError = 0;
+let navigationError = 0;
 let settleObsoletePreview;
 const obsoletePreview = new Promise((resolve) => {{ settleObsoletePreview = resolve; }});
 global.fetch = async (url, options) => {{
@@ -222,6 +224,7 @@ global.fetch = async (url, options) => {{
       await obsoletePreview;
       if ({obsolete_status} !== 201) return {{ok: false, status: {obsolete_status}}};
     }}
+    if (previewError) return {{ok: false, status: previewError}};
     return {{ok: true, status: 201, json: async () => ({{
       protocol: "sdsctl.favorites-profile-preview", version: 1,
       ...(historical ? {{profile: profile(selected.profile_id, "Portable", "sds100",
@@ -245,6 +248,9 @@ global.fetch = async (url, options) => {{
         absolute_expires_at: 3,
       }},
     }})}};
+  }}
+  if (url.includes("/revisions/0/nodes") && navigationError) {{
+    return {{ok: false, status: navigationError}};
   }}
   if (url.includes("/revisions/0/nodes")) return {{
     ok: true, status: 200, json: async () => ({{
@@ -401,7 +407,7 @@ async function verify() {{
   }}
   if (nodes["favorites-selected-name"].textContent !== "Travel") throw new Error("latest name");
   if (nodes["favorites-metric-revision"].textContent !== "3 of 3") throw new Error("revision");
-  if (document.documentElement.dataset.workspaceState !== "preview-ready") {{
+  if (document.documentElement.dataset.workspaceState !== "preview-ready" || !signIn.hidden) {{
     throw new Error("latest state");
   }}
   const sharedRequests = requests.length;
@@ -513,6 +519,39 @@ async function verify() {{
   if (document.documentElement.dataset.revisionView === "history"
       || nodes["favorites-metric-revision"].textContent !== "6 of 6") {{
     throw new Error("Back to current did not reopen the latest revision");
+  }}
+  historyRevision.value = "3";
+  const openHistory = () => historyForm.listeners.submit({{preventDefault() {{}}}});
+  for (const [label, setError, open] of [
+    ["current revision", (code) => {{ previewError = code; }}, () => choose("0")],
+    ["historical revision", (code) => {{ previewError = code; }}, openHistory],
+    ["hierarchy", (code) => {{ navigationError = code; }}, () => choose("0")],
+  ]) {{
+    setError(401);
+    open();
+    await nextTurn();
+    if (document.documentElement.dataset.workspaceState !== "profiles-login-required"
+        || document.documentElement.dataset.revisionView === "history"
+        || nodes["favorites-selection-state"].textContent !== "Sign in required"
+        || nodes["favorites-selected-name"].textContent !== "Profile summary"
+        || nodes["favorites-metric-revision"].textContent !== "—"
+        || picker.children.length !== 1 || !picker.disabled
+        || !compatibilityFilter.disabled || !search.disabled || signIn.hidden) {{
+      throw new Error(label + " kept stale data or did not offer sign-in");
+    }}
+    setError(0);
+    refresh.listeners.click();
+    await nextTurn();
+    if (document.documentElement.dataset.workspaceState !== "preview-ready" || !signIn.hidden) {{
+      throw new Error(label + " did not recover after Refresh");
+    }}
+  }}
+  previewError = 503;
+  choose("0");
+  await nextTurn();
+  if (document.documentElement.dataset.workspaceState !== "preview-unavailable"
+      || !signIn.hidden) {{
+    throw new Error("ordinary preview failure changed the retry state");
   }}
 }}
 verify().catch((error) => {{
