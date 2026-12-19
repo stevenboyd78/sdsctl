@@ -1717,7 +1717,7 @@
       if (draft !== null && (error.status === 401 || error.status === 404)) {
         focusStatus = edit["edit-status"];
         await finishDraft(error.status === 401
-          ? "Sign in again to check the current profile revision."
+          ? "This draft cannot be resumed after session expiry. Sign in again, reopen the saved profile, and check its current revision before making more changes."
           : "The draft is unavailable. Check the current profile revision.");
       } else {
         // On an interrupted response, reload before retrying a mutation.

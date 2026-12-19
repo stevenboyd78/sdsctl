@@ -568,6 +568,343 @@ verify().catch((error) => {{
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize("failure_status", [401, 404])
+def test_active_draft_failure_does_not_retry_or_retain_confirmation(
+    failure_status: int,
+) -> None:
+    source = _text("favorites-profiles.js")
+    harness = r"""
+const source = __SOURCE__;
+const failureStatus = __FAILURE_STATUS__;
+const DRAFT = "api/v1/favorites/profile-drafts";
+const PROFILE = "api/v1/favorites/profiles";
+const PREVIEW = "api/v1/favorites/profile-previews";
+const FTP = "api/v1/favorites/ftp-import-sources";
+const WORKSPACE = "workspace_draft_identifier_000001";
+const TOKEN = "confirmation_token_identifier_0000000000000001";
+
+class FakeElement {
+  constructor(tagName = "div") {
+    this.tagName = tagName.toUpperCase();
+    this.children = [];
+    this.dataset = {};
+    this.attributes = {};
+    this.disabled = false;
+    this.hidden = false;
+    this.listeners = {};
+    this.textContent = "";
+    this.value = "";
+    this.className = "";
+    this.elements = [];
+    this.options = [];
+    this.type = "";
+    this.open = false;
+  }
+  addEventListener(name, callback) { this.listeners[name] = callback; }
+  append(...children) {
+    for (const child of children) {
+      if (child instanceof FakeFragment) this.children.push(...child.children);
+      else this.children.push(child);
+    }
+  }
+  replaceChildren(...children) {
+    this.children = [];
+    this.append(...children);
+  }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
+  querySelector(selector) {
+    if (selector === "button") {
+      this.formButton ??= new FakeElement("button");
+      return this.formButton;
+    }
+    const matches = (element) => element instanceof FakeElement && (
+      selector === ".edit-entry" ? element.className.split(" ").includes("edit-entry")
+        : selector === "summary" ? element.tagName === "SUMMARY" : false
+    );
+    const visit = (children) => {
+      for (const child of children) {
+        if (matches(child)) return child;
+        if (child instanceof FakeElement) {
+          const nested = visit(child.children);
+          if (nested !== null) return nested;
+        }
+      }
+      return null;
+    };
+    return visit(this.children);
+  }
+  focus() { document.activeElement = this; }
+  scrollIntoView() {}
+  before() {}
+  remove() {}
+  reset() { this.value = ""; }
+  select() {}
+}
+class FakeFragment extends FakeElement {}
+class FakeOption extends FakeElement {
+  constructor(text = "", value = "") {
+    super("option");
+    this.textContent = text;
+    this.value = value;
+  }
+}
+class FakeSelect extends FakeElement {
+  constructor() { super("select"); }
+  reindex() {
+    const options = [];
+    const visit = (children) => children.forEach((child) => {
+      if (child instanceof FakeOption) options.push(child);
+      else if (child instanceof FakeElement) visit(child.children);
+    });
+    visit(this.children);
+    this.options = options;
+  }
+  append(...children) { super.append(...children); this.reindex(); }
+  replaceChildren(...children) { super.replaceChildren(...children); this.reindex(); }
+}
+class FakeInput extends FakeElement { constructor() { super("input"); } }
+global.HTMLElement = FakeElement;
+global.HTMLSelectElement = FakeSelect;
+global.HTMLInputElement = FakeInput;
+global.Option = FakeOption;
+
+const selectIds = new Set([
+  "favorites-profile-select", "favorites-compatibility-filter",
+  "favorites-import-model", "favorites-ftp-import-source", "favorites-entry-operation",
+  "favorites-channel-avoid", "favorites-channel-attenuation", "favorites-channel-delay",
+  "favorites-channel-priority", "favorites-channel-audio-option",
+  "favorites-channel-modulation", "favorites-channel-volume-offset",
+  "favorites-channel-alert-tone", "favorites-channel-alert-volume",
+  "favorites-channel-alert-color", "favorites-channel-alert-pattern",
+  "favorites-channel-service-type", "favorites-channel-number-tag",
+  "favorites-channel-tdma-slot", "favorites-copy-source",
+  "favorites-new-channel-service-type",
+]);
+const inputIds = new Set([
+  "favorites-history-revision", "favorites-hierarchy-search", "favorites-import-files",
+  "favorites-import-name", "favorites-ftp-import-name", "favorites-entry-name",
+  "favorites-channel-value",
+]);
+const baseIds = [
+  "favorites-profile-select", "favorites-compatibility-filter", "favorites-profiles-refresh",
+  "favorites-sign-in", "favorites-revision-history", "favorites-history-form",
+  "favorites-history-revision", "favorites-history-current", "favorites-history-range",
+  "favorites-profile-count", "favorites-source-state", "favorites-selection-state",
+  "favorites-selection-message", "favorites-selected-name", "favorites-selected-revision",
+  "favorites-hierarchy", "favorites-hierarchy-search", "favorites-hierarchy-results",
+  "favorites-metric-compatibility", "favorites-metric-documents", "favorites-metric-revision",
+  "favorites-metric-storage",
+];
+const editNames = [
+  "edit-tools", "open-draft", "undo-draft", "reload-draft", "edit-status",
+  "export-tools", "export-revision", "export-status",
+  "import-tools", "import-form", "import-files", "import-name", "import-model",
+  "import-help", "import-status",
+  "ftp-import-tools", "ftp-import-form", "ftp-import-source", "ftp-import-name",
+  "ftp-import-status", "ftp-compare-tools", "ftp-compare-source", "ftp-compare-revision",
+  "ftp-compare-status", "entry-form", "edit-entry", "entry-name", "cancel-entry",
+  "entry-operation", "entry-operation-field", "entry-name-field", "entry-apply",
+  "review-state", "review-summary", "channel-value", "channel-value-field",
+  "channel-value-label", "channel-value-help", "channel-avoid", "channel-avoid-field",
+  "channel-attenuation", "channel-attenuation-field", "channel-delay", "channel-delay-field",
+  "channel-delay-help", "channel-priority", "channel-priority-field", "channel-audio-option",
+  "channel-audio-option-field", "channel-modulation", "channel-modulation-field",
+  "channel-volume-offset", "channel-volume-offset-field", "channel-alert-tone",
+  "channel-alert-tone-field", "channel-alert-volume", "channel-alert-volume-field",
+  "channel-alert-color", "channel-alert-color-field", "channel-alert-pattern",
+  "channel-alert-pattern-field", "channel-service-type", "channel-service-type-field",
+  "channel-number-tag", "channel-number-tag-field", "channel-tdma-slot",
+  "channel-tdma-slot-field", "copy-source", "copy-source-field",
+  "new-channel-service-type", "new-channel-service-type-field", "review-help",
+  "review-reasons", "review-draft", "save-draft", "save-status", "discard-draft",
+];
+const ids = [...baseIds, ...editNames.map((name) => `favorites-${name}`)];
+const nodes = Object.fromEntries(ids.map((id) => [id,
+  selectIds.has(id) ? new FakeSelect() : inputIds.has(id) ? new FakeInput() : new FakeElement(),
+]));
+nodes["favorites-sign-in"].hidden = true;
+nodes["favorites-compatibility-filter"].value = "all";
+nodes["favorites-entry-operation"].append(new FakeOption("Rename", "rename"));
+nodes["favorites-entry-operation"].value = "rename";
+
+const body = new FakeElement("body");
+body.dataset.profileEditing = "true";
+global.document = {
+  activeElement: body,
+  body,
+  documentElement: {dataset: {}},
+  querySelector: (selector) => nodes[selector.slice(1)] ?? null,
+  getElementById: (id) => nodes[id] ?? null,
+  createElement: (tag) => tag === "select" ? new FakeSelect()
+    : tag === "input" ? new FakeInput() : tag === "option" ? new FakeOption()
+      : new FakeElement(tag),
+  createDocumentFragment: () => new FakeFragment(),
+  createTextNode: (value) => value,
+};
+
+const profile = {
+  profile_id: "profile_identifier_000000000001",
+  name: "Portable",
+  compatibility: "sds200",
+  revision: 1,
+  revision_count: 1,
+  document_count: 1,
+  snapshot_bytes: 2048,
+  snapshot_sha256: "a".repeat(64),
+  created_at_ns: 100,
+  updated_at_ns: 200,
+};
+const summary = (readOnly, revision, dirty) => ({
+  workspace_id: readOnly ? "workspace_preview_identifier_000001" : WORKSPACE,
+  source_label: profile.profile_id,
+  source_revision: 1,
+  read_only: readOnly,
+  revision,
+  dirty,
+  undo_count: dirty ? 1 : 0,
+  mutation_count: dirty ? 1 : 0,
+  document_count: 1,
+  record_count: 4,
+  snapshot_bytes: 2048,
+  diagnostic_count: 0,
+  error_count: 0,
+  created_at: 1,
+  idle_expires_at: 2,
+  absolute_expires_at: 3,
+});
+const previewNode = {
+  node_id: "node_identifier_000000000001",
+  parent_node_id: null,
+  kind: "favorites_list",
+  name: "Portable Favorites",
+  child_count: 0,
+  operations: {rename: false, duplicate: false, delete: false},
+};
+const requests = [];
+let draftFailureSeen = false;
+global.fetch = async (url, options = {}) => {
+  requests.push({url, options});
+  if (url === PROFILE) {
+    if (draftFailureSeen && failureStatus === 401) {
+      return {ok: false, status: 401, json: async () => ({detail: "Authentication is required."})};
+    }
+    return {ok: true, status: 200, json: async () => ({
+      protocol: "sdsctl.favorites-profiles", version: 1, profiles: [profile],
+    })};
+  }
+  if (url === FTP) return {ok: false, status: 404};
+  if (url === PREVIEW) return {ok: true, status: 201, json: async () => ({
+    protocol: "sdsctl.favorites-profile-preview", version: 1,
+    preview: summary(true, 0, false),
+  })};
+  if (url.endsWith("/revisions/0/nodes")) return {ok: true, status: 200, json: async () => ({
+    protocol: "sdsctl.favorites-profile-preview", version: 1,
+    workspace_id: "workspace_preview_identifier_000001", revision: 0,
+    nodes: [previewNode],
+  })};
+  if (url === DRAFT) return {ok: true, status: 200, json: async () => ({
+    draft: summary(false, 1, true),
+    nodes: [previewNode],
+    channel_service_types: {"1": "Law Dispatch"},
+  })};
+  if (url === `${DRAFT}/${WORKSPACE}/review`) return {ok: true, status: 200, json: async () => ({
+    review: {
+      workspace_id: WORKSPACE, revision: 1, blocked: false,
+      confirmation_token: TOKEN,
+      edits: [{
+        operation: "rename", kind: "conventional_channel",
+        parents: ["Portable", "System", "Department"],
+        before: "Dispatch", after: "Primary Dispatch",
+      }],
+    },
+  })};
+  if (url === `${DRAFT}/${WORKSPACE}/save`) {
+    draftFailureSeen = true;
+    return {
+      ok: false,
+      status: failureStatus,
+      json: async () => ({detail: failureStatus === 401
+        ? "Authentication is required." : "Favorites draft is unavailable."}),
+    };
+  }
+  throw new Error(`unexpected endpoint ${url}`);
+};
+
+eval(source);
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+const settle = async () => { for (let index = 0; index < 8; index += 1) await nextTurn(); };
+
+async function verify() {
+  await settle();
+  if (document.documentElement.dataset.workspaceState !== "preview-ready") {
+    throw new Error("initial profile preview did not load");
+  }
+  const edit = Object.fromEntries(editNames.map((name) => [name, nodes[`favorites-${name}`]]));
+  if (edit["open-draft"].disabled) throw new Error("profile was not editable");
+  edit["open-draft"].listeners.click();
+  await settle();
+  if (edit["review-draft"].hidden || edit["review-draft"].disabled) {
+    throw new Error("dirty draft was not ready for review");
+  }
+  edit["review-draft"].listeners.click();
+  await settle();
+  if (edit["save-draft"].hidden || edit["save-draft"].disabled) {
+    throw new Error("reviewed draft was not ready to save");
+  }
+  edit["save-draft"].listeners.click();
+  await settle();
+
+  const saves = requests.filter(({url}) => url === `${DRAFT}/${WORKSPACE}/save`);
+  if (saves.length !== 1) throw new Error(`save request count ${saves.length}`);
+  const saveBody = JSON.parse(saves[0].options.body);
+  if (saveBody.confirmation_token !== TOKEN || saveBody.revision !== 1) {
+    throw new Error("save request lost its exact review authority");
+  }
+  const tokenRequests = requests.filter(({options}) => options.body?.includes(TOKEN));
+  if (tokenRequests.length !== 1 || tokenRequests[0] !== saves[0]) {
+    throw new Error("confirmation token was retained or replayed");
+  }
+  if (!edit["save-draft"].hidden || !edit["review-draft"].hidden
+      || !edit["discard-draft"].hidden || !edit["entry-form"].hidden
+      || !edit["review-summary"].hidden || edit["review-state"].textContent !== "Not reviewed") {
+    throw new Error("failed draft retained local edit or confirmation state");
+  }
+  if (edit["open-draft"].hidden) throw new Error("edit profile control stayed hidden");
+
+  const expected = failureStatus === 401
+    ? "This draft cannot be resumed after session expiry. Sign in again, reopen the saved "
+      + "profile, and check its current revision before making more changes."
+    : "The draft is unavailable. Check the current profile revision.";
+  if (edit["edit-status"].textContent !== expected) throw new Error("draft recovery message");
+  if (failureStatus === 401) {
+    if (document.documentElement.dataset.workspaceState !== "profiles-login-required"
+        || nodes["favorites-sign-in"].hidden || !edit["open-draft"].disabled) {
+      throw new Error("expired draft did not expose sign-in and disable editing");
+    }
+  } else if (document.documentElement.dataset.workspaceState !== "preview-ready"
+      || !nodes["favorites-sign-in"].hidden || edit["open-draft"].disabled) {
+    throw new Error("missing draft did not preserve ordinary profile recovery");
+  }
+}
+verify().catch((error) => {
+  console.error(error.stack || error.message);
+  process.exitCode = 1;
+});
+"""
+    harness = harness.replace("__SOURCE__", repr(source)).replace(
+        "__FAILURE_STATUS__", str(failure_status)
+    )
+    result = subprocess.run(
+        ["node", "--input-type=commonjs", "--eval", harness],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_styles_use_semantic_light_dark_and_accessibility_contracts() -> None:
     source = _text("favorites-workspace.css")
 
