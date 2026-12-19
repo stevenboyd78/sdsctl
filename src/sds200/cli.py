@@ -2831,6 +2831,11 @@ def build_parser(
         metavar="TEXT",
         help="Find text in inventory-relative paths, ignoring case",
     )
+    recording_list.add_argument(
+        "--scanner-match",
+        metavar="TEXT",
+        help="Find text in System, Department, Channel or Site labels in recording sidecars",
+    )
     recording_list.add_argument("--json", action="store_true", help="Print stable JSON output")
 
     retention = recording_commands.add_parser(
@@ -6815,11 +6820,23 @@ def _reject_recording_connection_options(args: argparse.Namespace) -> None:
 
 
 def _list_recordings(args: argparse.Namespace) -> int:
-    inventory = scan_recording_inventory(args.root)
-    query = args.match.casefold()
+    scanner_query = (
+        args.scanner_match.strip().casefold() if args.scanner_match is not None else None
+    )
+    if scanner_query == "":
+        raise ValueError("--scanner-match requires nonblank text.")
+    inventory = scan_recording_inventory(
+        args.root, include_scanner_labels=scanner_query is not None
+    )
+    path_query = args.match.casefold()
     entries = [
-        entry for entry in inventory.entries
-        if query in str(entry.relative_audio_path).casefold()
+        entry
+        for entry in inventory.entries
+        if path_query in str(entry.relative_audio_path).casefold()
+        and (
+            scanner_query is None
+            or any(scanner_query in label.casefold() for label in entry.scanner_labels)
+        )
     ]
     if args.json:
         payload = {
