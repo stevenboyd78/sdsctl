@@ -99,6 +99,8 @@ select:disabled {
   outline-offset: 0.18rem;
 }
 
+#favorites-sign-in { color: var(--accent-strong); }
+
 .skip-link {
   position: fixed;
   z-index: 20;

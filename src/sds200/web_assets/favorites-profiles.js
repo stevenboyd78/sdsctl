@@ -176,6 +176,7 @@
   const picker = document.querySelector("#favorites-profile-select");
   const compatibilityFilter = document.querySelector("#favorites-compatibility-filter");
   const refresh = document.querySelector("#favorites-profiles-refresh");
+  const signIn = document.querySelector("#favorites-sign-in");
   const count = document.querySelector("#favorites-profile-count");
   const sourceState = document.querySelector("#favorites-source-state");
   const selectionState = document.querySelector("#favorites-selection-state");
@@ -859,15 +860,18 @@
     resetHierarchy("No hierarchy available");
   }
 
-  function renderFailure() {
+  function renderFailure(loginRequired = false) {
     configureRevisionHistory(null);
     activeProfile = null;
     syncDraftControls();
-    root.dataset.workspaceState = "profiles-unavailable";
-    status(selectionState, "unavailable", "Unavailable");
+    root.dataset.workspaceState = loginRequired ? "profiles-login-required" : "profiles-unavailable";
+    status(selectionState, "unavailable", loginRequired ? "Sign in required" : "Unavailable");
     status(count, "unavailable", "—");
-    text(sourceState, "Saved profiles are unavailable.");
-    text(selectionMessage, "Select Refresh profiles to try again.");
+    text(sourceState, loginRequired ? "Sign in to view saved profiles." : "Saved profiles are unavailable.");
+    text(selectionMessage, loginRequired
+      ? "After signing in, reopen this page."
+      : "Select Refresh profiles to try again.");
+    if (signIn !== null) signIn.hidden = !loginRequired;
     resetHierarchy("Hierarchy unavailable");
     if (picker instanceof HTMLSelectElement) {
       picker.replaceChildren();
@@ -876,6 +880,16 @@
       picker.append(option);
       picker.disabled = true;
     }
+  }
+
+  function requireProfileSignIn() {
+    profiles = Object.freeze([]);
+    visibleProfiles = [];
+    if (compatibilityFilter instanceof HTMLSelectElement) compatibilityFilter.disabled = true;
+    text(selectedName, "Profile summary");
+    text(selectedRevision, "Revision —");
+    Object.values(metrics).forEach((element) => text(element, "—"));
+    renderFailure(true);
   }
 
   function renderPreviewFailure(profile, revision) {
@@ -923,6 +937,11 @@
           profile_revision: savedRevision ?? profile.revision,
         }),
       });
+      if (generation !== selectionGeneration) return;
+      if (response.status === 401) {
+        requireProfileSignIn();
+        return;
+      }
       if (response.status !== 201) throw new Error("preview request failed");
       const data = await response.json();
       let displayedProfile = profile;
@@ -952,6 +971,11 @@
           headers: {Accept: "application/json"},
         },
       );
+      if (generation !== selectionGeneration) return;
+      if (nodesResponse.status === 401) {
+        requireProfileSignIn();
+        return;
+      }
       if (!nodesResponse.ok) throw new Error("preview navigation failed");
       const payload = await nodesResponse.json();
       if (payload === null
@@ -1051,6 +1075,7 @@
     pendingSelection = null;
     profiles = Object.freeze([]);
     visibleProfiles = [];
+    if (signIn !== null) signIn.hidden = true;
     refresh?.setAttribute("aria-disabled", "true");
     if (picker instanceof HTMLSelectElement) picker.disabled = true;
     if (compatibilityFilter instanceof HTMLSelectElement) compatibilityFilter.disabled = true;
@@ -1069,6 +1094,10 @@
         credentials: "same-origin",
         headers: {Accept: "application/json"},
       });
+      if (response.status === 401) {
+        requireProfileSignIn();
+        return false;
+      }
       if (!response.ok) throw new Error("profile request failed");
       const values = decodeEnvelope(await response.json(), "profiles", PROFILE_PROTOCOL);
       if (!Array.isArray(values) || values.length > MAX_PROFILES) {
@@ -1366,7 +1395,7 @@
   async function downloadRevision() {
     if (activeProfile === null || downloadBusy || draft !== null || draftBusy) return;
     const {profile_id, revision, compatibility, name} = activeProfile;
-    const filename = `favorites-${compatibility}-r${revision}.zip`;
+    const archiveFilename = `favorites-${compatibility}-r${revision}.zip`;
     downloadBusy = true;
     syncDraftControls();
     text(edit["export-status"], `Preparing ${name}, revision ${revision}…`);
@@ -1385,13 +1414,16 @@
       });
       if (!response.ok) throw new Error((await response.json()).detail);
       if (response.headers.get("Content-Type") !== "application/zip"
-          || response.headers.get("Content-Disposition") !== `attachment; filename="${filename}"`) {
+          || response.headers.get("Content-Disposition") !== `attachment; filename="${archiveFilename}"`) {
         throw new Error("The Favorites download response was invalid.");
       }
+      const safeLabel = name.normalize("NFC")
+        .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-/, "");
+      const label = Array.from(safeLabel).slice(0, 20).join("").replace(/-$/, "") || "profile";
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
       link.href = url;
-      link.download = filename;
+      link.download = `favorites-${label}-${compatibility}-r${revision}-${profile_id}.zip`;
       document.body.append(link);
       link.click();
       link.remove();
@@ -1685,10 +1717,13 @@
       }
     } catch (error) {
       review = null;
-      if (draft !== null && (error.status === 401 || error.status === 404)) {
+      if (draft === null && error.status === 401) {
+        requireProfileSignIn();
+        focusStatus = signIn;
+      } else if (draft !== null && (error.status === 401 || error.status === 404)) {
         focusStatus = edit["edit-status"];
         await finishDraft(error.status === 401
-          ? "Sign in again to check the current profile revision."
+          ? "This draft cannot be resumed after session expiry. Sign in again, reopen the saved profile, and check its current revision before making more changes."
           : "The draft is unavailable. Check the current profile revision.");
       } else {
         // On an interrupted response, reload before retrying a mutation.
