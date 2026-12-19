@@ -569,13 +569,25 @@ verify().catch((error) => {{
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
-@pytest.mark.parametrize("failure_status", [401, 404])
-def test_active_draft_failure_does_not_retry_or_retain_confirmation(
+@pytest.mark.parametrize(
+    ("scenario", "failure_status"),
+    [
+        pytest.param("save", 401, id="active-save-session-expired"),
+        pytest.param("save", 404, id="active-save-draft-missing"),
+        pytest.param("open", 401, id="open-session-expired"),
+        pytest.param("open", 403, id="open-forbidden"),
+        pytest.param("open", 404, id="open-profile-missing"),
+        pytest.param("open", 503, id="open-service-unavailable"),
+    ],
+)
+def test_draft_request_failure_does_not_retry_or_retain_confirmation(
+    scenario: str,
     failure_status: int,
 ) -> None:
     source = _text("favorites-profiles.js")
     harness = r"""
 const source = __SOURCE__;
+const scenario = __SCENARIO__;
 const failureStatus = __FAILURE_STATUS__;
 const DRAFT = "api/v1/favorites/profile-drafts";
 const PROFILE = "api/v1/favorites/profiles";
@@ -725,6 +737,7 @@ const nodes = Object.fromEntries(ids.map((id) => [id,
   selectIds.has(id) ? new FakeSelect() : inputIds.has(id) ? new FakeInput() : new FakeElement(),
 ]));
 nodes["favorites-sign-in"].hidden = true;
+nodes["favorites-sign-in"].textContent = "Sign in again";
 nodes["favorites-compatibility-filter"].value = "all";
 nodes["favorites-entry-operation"].append(new FakeOption("Rename", "rename"));
 nodes["favorites-entry-operation"].value = "rename";
@@ -784,6 +797,7 @@ const previewNode = {
 };
 const requests = [];
 let draftFailureSeen = false;
+let openFailureSeen = false;
 global.fetch = async (url, options = {}) => {
   requests.push({url, options});
   if (url === PROFILE) {
@@ -804,11 +818,19 @@ global.fetch = async (url, options = {}) => {
     workspace_id: "workspace_preview_identifier_000001", revision: 0,
     nodes: [previewNode],
   })};
-  if (url === DRAFT) return {ok: true, status: 200, json: async () => ({
-    draft: summary(false, 1, true),
-    nodes: [previewNode],
-    channel_service_types: {"1": "Law Dispatch"},
-  })};
+  if (url === DRAFT) {
+    if (scenario === "open" && !openFailureSeen) {
+      openFailureSeen = true;
+      return {ok: false, status: failureStatus, json: async () => ({
+        detail: `Open draft failed ${failureStatus}.`,
+      })};
+    }
+    return {ok: true, status: 200, json: async () => ({
+      draft: summary(false, 1, true),
+      nodes: [previewNode],
+      channel_service_types: {"1": "Law Dispatch"},
+    })};
+  }
   if (url === `${DRAFT}/${WORKSPACE}/review`) return {ok: true, status: 200, json: async () => ({
     review: {
       workspace_id: WORKSPACE, revision: 1, blocked: false,
@@ -845,6 +867,48 @@ async function verify() {
   if (edit["open-draft"].disabled) throw new Error("profile was not editable");
   edit["open-draft"].listeners.click();
   await settle();
+  if (scenario === "open") {
+    const opens = requests.filter(({url}) => url === DRAFT);
+    if (opens.length !== 1) throw new Error(`open request count ${opens.length}`);
+    if (requests.filter(({url}) => url === PROFILE).length !== 1) {
+      throw new Error("failed open unexpectedly reloaded the profile list");
+    }
+    const openBody = JSON.parse(opens[0].options.body);
+    if (openBody.profile_id !== profile.profile_id || openBody.profile_revision !== 1) {
+      throw new Error("open request lost its exact saved revision");
+    }
+    if (requests.some(({url}) => url.startsWith(`${DRAFT}/`))) {
+      throw new Error("failed open requested another draft endpoint");
+    }
+    if (requests.some(({options}) => options.body?.includes(TOKEN))) {
+      throw new Error("open failure sent or retained a confirmation token");
+    }
+    if (!edit["save-draft"].hidden || !edit["review-draft"].hidden
+        || !edit["discard-draft"].hidden || !edit["reload-draft"].hidden
+        || !edit["undo-draft"].hidden || !edit["entry-form"].hidden
+        || !edit["review-summary"].hidden || edit["review-state"].textContent !== "Not reviewed") {
+      throw new Error("failed open created local draft or confirmation state");
+    }
+    if (edit["open-draft"].hidden) throw new Error("edit profile control stayed hidden");
+    if (failureStatus === 401) {
+      if (document.documentElement.dataset.workspaceState !== "profiles-login-required"
+          || nodes["favorites-selection-state"].textContent !== "Sign in required"
+          || nodes["favorites-source-state"].textContent !== "Sign in to view saved profiles."
+          || nodes["favorites-selected-name"].textContent !== "Profile summary"
+          || nodes["favorites-metric-revision"].textContent !== "—"
+          || nodes["favorites-sign-in"].hidden || !edit["open-draft"].disabled
+          || document.activeElement !== nodes["favorites-sign-in"]
+          || edit["edit-status"].textContent !== "") {
+        throw new Error("expired open did not use the existing sign-in state");
+      }
+    } else if (document.documentElement.dataset.workspaceState !== "preview-ready"
+        || nodes["favorites-selected-name"].textContent !== "Portable"
+        || !nodes["favorites-sign-in"].hidden || edit["open-draft"].disabled
+        || edit["edit-status"].textContent !== `Open draft failed ${failureStatus}.`) {
+      throw new Error("ordinary open failure changed profile recovery");
+    }
+    return;
+  }
   if (edit["review-draft"].hidden || edit["review-draft"].disabled) {
     throw new Error("dirty draft was not ready for review");
   }
@@ -893,8 +957,10 @@ verify().catch((error) => {
   process.exitCode = 1;
 });
 """
-    harness = harness.replace("__SOURCE__", repr(source)).replace(
-        "__FAILURE_STATUS__", str(failure_status)
+    harness = (
+        harness.replace("__SOURCE__", repr(source))
+        .replace("__SCENARIO__", repr(scenario))
+        .replace("__FAILURE_STATUS__", str(failure_status))
     )
     result = subprocess.run(
         ["node", "--input-type=commonjs", "--eval", harness],
