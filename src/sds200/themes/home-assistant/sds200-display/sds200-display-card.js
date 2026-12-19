@@ -436,6 +436,7 @@ class Sds200DisplayCard extends HTMLElement {
       this._unsubscribe();
     }
     this._unsubscribe = null;
+    this._states = {};
     this._namesObserver?.disconnect();
     this._namesObserver = null;
     if (this._namesDialog?.open) {
