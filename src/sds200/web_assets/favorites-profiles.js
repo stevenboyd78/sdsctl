@@ -1395,7 +1395,7 @@
   async function downloadRevision() {
     if (activeProfile === null || downloadBusy || draft !== null || draftBusy) return;
     const {profile_id, revision, compatibility, name} = activeProfile;
-    const filename = `favorites-${compatibility}-r${revision}.zip`;
+    const archiveFilename = `favorites-${compatibility}-r${revision}.zip`;
     downloadBusy = true;
     syncDraftControls();
     text(edit["export-status"], `Preparing ${name}, revision ${revision}…`);
@@ -1414,13 +1414,16 @@
       });
       if (!response.ok) throw new Error((await response.json()).detail);
       if (response.headers.get("Content-Type") !== "application/zip"
-          || response.headers.get("Content-Disposition") !== `attachment; filename="${filename}"`) {
+          || response.headers.get("Content-Disposition") !== `attachment; filename="${archiveFilename}"`) {
         throw new Error("The Favorites download response was invalid.");
       }
+      const safeLabel = name.normalize("NFC")
+        .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-/, "");
+      const label = Array.from(safeLabel).slice(0, 20).join("").replace(/-$/, "") || "profile";
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
       link.href = url;
-      link.download = filename;
+      link.download = `favorites-${label}-${compatibility}-r${revision}-${profile_id}.zip`;
       document.body.append(link);
       link.click();
       link.remove();
