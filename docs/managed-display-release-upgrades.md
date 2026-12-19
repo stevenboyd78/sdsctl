@@ -20,7 +20,7 @@ path that has not been classified is not a cleanup target.
 | Class | TUI display examples | Browser-kiosk examples | Upgrade treatment |
 | --- | --- | --- | --- |
 | Versioned application payload | `/opt/sdsctl-display-vVERSION` | `/opt/sdsctl-kiosk-vVERSION` | Install fresh; remove the superseded exact version only after acceptance |
-| Stable release selector | `/opt/sdsctl-display` | `/opt/sdsctl-kiosk` | Required boot state; atomically select one accepted versioned payload |
+| Stable release selector | `/opt/sdsctl-display` | `/opt/sdsctl-kiosk` | Required boot state. Atomically select the versioned payload the service will run |
 | Portable service manifest | `/etc/sdsctl/display-client.toml` | `/etc/sdsctl/browser-kiosk.toml` | Preserve, validate with the new release, and change only through separate review |
 | Application configuration | `/var/lib/sdsctl-display/.config/sdsctl` | `/var/lib/sdsctl-kiosk/.config/sdsctl` | Preserve owner, mode, content, and path |
 | Client identity and trust | Remote-client profile, client secret, server certificate | Browser role/profile binding and public CA | Preserve exactly; do not clone to another host or rotate during a code-only update |
@@ -41,12 +41,13 @@ independent SSH or recovery-console path available.
 
 ### 1. Inventory and clean only transient artifacts
 
-Record the active release selector, exact application version, package source
-and digest where available, service and drop-in content, enablement, effective
-command, manifest, protected file metadata, runtime directories, owned
-processes, terminal or graphical seat, and recent service result. Remove only
-identified temporary acceptance artifacts and already retired releases. Do not
-remove the active selector or active payload during this phase.
+Record the active release selector, its resolved versioned path, exact
+application version, package source and digest where available, service and
+drop-in content, enablement, effective command, manifest, protected file
+metadata, runtime directories, owned processes, terminal or graphical seat,
+and recent service result. Remove only identified temporary acceptance
+artifacts and already retired releases. Do not remove the active selector or
+active payload during this phase.
 
 ### 2. Preserve and verify runtime state
 
@@ -55,6 +56,16 @@ manifest, application configuration, remote-client profile or browser-role
 binding, credential references, public certificate, recording inventory,
 dedicated browser profile, and service integration. Verify ownership and modes
 as well as bytes. A copy that cannot be read back is not a backup.
+
+For a manifest-backed TUI, record the service's system and user application
+TOML paths separately. Mark each optional file as present or absent. For a
+present file, retain its exact path, owner, mode and verified private copy.
+An absent user override is part of the accepted configuration.
+
+For a browser kiosk, record the dedicated profile's path, directory identity
+(device and inode), ownership, private permissions, and any existing role and
+audio policy markers. Retain the whole profile as persistent state alongside
+the release and configuration needed for rollback.
 
 Do not place secret bytes in logs or a release report. Record path identities,
 safe metadata and digests only where that is already permitted by the relevant
@@ -71,6 +82,15 @@ manifest parsing, effective command, terminal/browser prerequisites and
 read-only service preflight. The stable selector must still reference the
 accepted old release throughout candidate preparation.
 
+When migrating a legacy TUI service to a portable manifest, compare the
+previously effective launch with the candidate executable's
+`service-config show-sources --manifest PATH` and
+`service-config show-command --manifest PATH`. Carry any custom audio buffer
+and history limits into the manifest's `[audio]` table as `buffer_ms` and
+`history_limit`. If those fields are omitted, the managed launcher passes
+250 ms and 100 history entries as TUI arguments. Those arguments take
+precedence over the layered application TOML.
+
 This is a clean installation even though the old directory remains available
 for rollback. Deleting the only working release before the candidate passes
 offline preflight creates downtime without increasing cleanliness.
@@ -86,6 +106,12 @@ contract. Do not kill unrelated browser, audio, daemon or scanner processes.
 Record the stopped result before changing the selector. A service that is still
 `deactivating`, owns a process, or has an uncertain browser shutdown is not
 ready for replacement.
+
+After quiescence and before switching the selector, compare those application
+paths with the backup inventory. A newly present or missing layer can change
+the effective settings even when manifest validation and preflight pass.
+Preserve any changed file separately and reconcile the path, presence,
+ownership, mode and content with the inventory before continuing.
 
 ### 5. Atomically select the candidate
 
@@ -135,8 +161,11 @@ selector was never changed. If startup or functional validation fails after the
 switch:
 
 1. stop the exact affected service and prove it is quiescent;
-2. atomically restore the stable selector to the retained accepted release;
-3. re-read the selector and version through the stable path;
+2. verify the retained accepted release and atomically restore the stable
+   selector if it still names the unaccepted candidate;
+3. re-read the selector and version through the stable path, then complete the
+   applicable configuration or browser profile checks below while the service
+   remains stopped;
 4. start the exact service and repeat its bounded health and functional checks;
 5. retain the failed candidate and evidence until the cause is understood.
 
@@ -145,6 +174,54 @@ virtual environment in place, restoring only part of a browser profile, or
 silently reverting a changed configuration schema. Configuration migration,
 credential rotation, operating-system change and browser-profile migration are
 separate changes and need their own compatibility and rollback plans.
+
+### Resume after an interrupted switch
+
+If an upgrade stops before acceptance is recorded, re-read the stable selector
+and the affected service state. Use the pre-switch inventory and the last
+recorded acceptance to identify the rollback target by its versioned path and
+exact release version. Verify that its retained `bin/sdsctl` is executable
+and reports that version. Use `sdsctl --version` through the stable path to
+check the selected release. A selected candidate remains provisional until
+the checks in step 6 pass and are recorded.
+
+If the selector already points to the accepted release, verify its version in
+place. Check service health if the service is running. If it is stopped,
+complete the applicable checks below before restarting it. If the selector
+points to the unaccepted candidate, recheck quiescence even if the previous
+session recorded a stop, then follow the rollback steps above. If the selector
+points elsewhere or the accepted payload cannot be verified, resolve the
+discrepancy before switching the selector or starting the service.
+
+For a manifest-backed TUI, `service-config validate` checks the portable
+manifest. Before restarting the stopped service, run
+`service-config preflight --manifest PATH` with the verified rollback
+executable, the same manifest, and the service's configured XDG paths. This
+bounded preflight also reads the layered application TOML. Follow the terminal
+access requirements in the
+[managed-display preflight procedure](managed-pi-display.md#3-run-the-managed-display-preflight).
+
+Compare the layered TOML with the pre-switch inventory before rollback
+preflight. If a configuration migration changed it, preserve both copies and
+use that migration's rollback plan to restore the matching application file
+under the service's original XDG paths. If the inventory recorded an absent
+override, preserve the unexpected file separately and restore the recorded
+absence. This restores the prior inherited PSI interval and stale threshold.
+Use `show-sources` and `show-command` with the rollback executable and
+manifest to compare portable audio limits with the inventory. Start the
+service after rollback preflight passes and the settings match the inventory.
+
+For a browser kiosk, check the directory at the configured profile path against
+the pre-switch inventory before restarting. The HTTPS login preflight can pass
+while a replacement profile has the same path, owner, and private permissions.
+Compare the directory identity and the recorded role and audio policy markers.
+If a replacement occupies the path, keep it separate. With the kiosk stopped,
+restore the verified retained profile as a whole at its original path, then
+check its identity, ownership, and private permissions before reopening the
+browser session.
+
+Preserve both versioned directories, the portable manifest, application
+configuration and runtime state while reviewing the interrupted attempt.
 
 ## Relationship to a literal uninstall-first procedure
 
