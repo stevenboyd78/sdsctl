@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from sds200 import daemon_display_read_research as research
+from sds200 import radio as radio_module
 from sds200.daemon_display_read_research import (
     DisplayReadKind,
     DisplayReadRefused,
@@ -29,6 +30,8 @@ class ReplySocket(FakeDatagramSocket):
         self.initial_psi = initial_psi
         self.clock_fields = ("0", "2026", "09", "17", "09", "45", "02", "1")
         self.receive_started = threading.Event()
+        self.reply_published = threading.Event()
+        self.expected_reply: str | None = None
         self.reply_queued = False
 
     def recv(self, size: int) -> bytes:
@@ -45,9 +48,9 @@ class ReplySocket(FakeDatagramSocket):
     def send(self, data):
         size = super().send(data)
         if data == b"MDL\r":
-            self.feed(b"MDL,SDS200\r")
+            self.feed_reply(b"MDL,SDS200\r")
         elif data == b"VER\r":
-            self.feed(f"VER,{FIRMWARE}\r".encode())
+            self.feed_reply(f"VER,{FIRMWARE}\r".encode())
         elif not self.no_reply:
             name = data.decode().split(",")[0].strip()
             fields = (
@@ -57,14 +60,31 @@ class ReplySocket(FakeDatagramSocket):
                 if name == "FQK"
                 else ("1", "23", *STATES)
             )
-            self.feed((name + "," + ",".join(fields) + "\r").encode())
+            self.feed_reply((name + "," + ",".join(fields) + "\r").encode())
             self.reply_queued = True
         return size
+
+    def feed_reply(self, reply: bytes) -> None:
+        self.expected_reply = reply.split(b",", 1)[0].decode("ascii")
+        self.reply_published.clear()
+        self.feed(reply)
+        if not self.reply_published.wait(TRANSPORT_TEST_TIMEOUT):
+            pytest.fail(f"The UDP reader did not publish the synthetic {self.expected_reply} reply")
 
 
 def _run_with_ordered_psi(probe, radio, socket, monkeypatch):
     native_subscribe = radio.on_psi
+    native_publish = radio._publish
     initial_observed = threading.Event()
+    now = 10.0
+
+    def monotonic():
+        return now
+
+    def publish(command, response):
+        native_publish(command, response)
+        if command == socket.expected_reply:
+            socket.reply_published.set()
 
     def subscribe(callback):
         if not socket.initial_psi:
@@ -85,16 +105,26 @@ def _run_with_ordered_psi(probe, radio, socket, monkeypatch):
 
     class ContinuityCondition(threading.Condition):
         def wait(self, timeout=None):
+            nonlocal now
             # Once the selected reply is queued, the research condition is
             # next awaited after validation stamps its completion time.
             if socket.reply_queued:
                 socket.reply_queued = False
                 socket.feed_psi()
                 socket.feed_psi()
-            return super().wait(timeout)
+            notified = super().wait(timeout)
+            if not notified and timeout is not None:
+                now += timeout
+            return notified
 
     with monkeypatch.context() as fixture:
         fixture.setattr(radio, "on_psi", subscribe)
+        fixture.setattr(radio, "_publish", publish)
+        # Keep synthetic reply scheduling outside the policy and command clocks.
+        # The real reader publishes each expected reply before send returns. A
+        # missing reply still waits on the radio's real bounded response queue.
+        fixture.setattr(research, "monotonic", monotonic)
+        fixture.setattr(radio_module, "monotonic", monotonic)
         # Keep the UDP reader and other threading users on their real waits.
         fixture.setattr(
             research,

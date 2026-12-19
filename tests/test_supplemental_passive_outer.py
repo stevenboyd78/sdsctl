@@ -22,7 +22,9 @@ binary, direct_launcher = pipeline.binary, pipeline.direct_launcher
 reviewed_binary, pytestmark = pipeline.reviewed_binary, pipeline.pytestmark
 
 
-@pytest.mark.parametrize("joined", [pipeline.SELECTION], indirect=True)
+@pytest.mark.parametrize(
+    "joined", [pipeline.SELECTION | dict(compress_handoff_scheduler_time=True)], indirect=True
+)
 @pytest.mark.parametrize("after", ["plan", "writer"])
 def test_late_accept_refuses_before_next_phase_without_renewing_original_cutoff(
     binary, direct_launcher, reviewed_binary, joined, monkeypatch, after
@@ -56,8 +58,9 @@ def test_late_accept_refuses_before_next_phase_without_renewing_original_cutoff(
             ),
         )
 
-    # Only this new outer's cooperative time view changes. Every peer, retained
-    # clock, native timer and independent actual-exit cutoff remains original.
+    # The shared synthetic handoff clock keeps setup independent of scheduler
+    # delay. Only the outer consumes the original cutoff after the chosen accept;
+    # the listeners, retained clock and native timer receive no renewed deadline.
     monkeypatch.setattr(
         command.outer,
         "time",
@@ -126,7 +129,11 @@ def test_plan_exchange_rechecks_original_bytes_without_redecoding_the_relation(
     assert len(guards) == 3
 
 
-@pytest.mark.parametrize("joined", [pipeline.SELECTION], indirect=True)
+@pytest.mark.parametrize(
+    "joined",
+    [pipeline.SELECTION | dict(compress_publication_scheduler_time=True)],
+    indirect=True,
+)
 @pytest.mark.parametrize("fault", ["template", "expectations", "expectations_bytes", "plan_field"])
 def test_plan_relation_guard_refuses_replacement_or_changed_records(
     binary, direct_launcher, reviewed_binary, joined, monkeypatch, fault
