@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 from collections.abc import Callable, Iterator
@@ -11687,6 +11688,17 @@ class FavoritesUsbWriteExecutionError(RuntimeError):
         self.last_verified_rollback_phase = last_verified_rollback_phase
         super().__init__(
             message
+        )
+
+    @property
+    def verified_write_without_report(self) -> bool:
+        """Identify a completed write whose final report is unavailable."""
+        return (
+            self.last_verified_rollback_phase == "completed"
+            and self.report_path is None
+            and self.recovery_status is None
+            and isinstance(self.operation_id, str)
+            and re.fullmatch(r"[0-9a-f]{64}", self.operation_id) is not None
         )
 
 

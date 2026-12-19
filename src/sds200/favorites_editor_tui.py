@@ -1087,6 +1087,8 @@ class FavoritesEditorApp(App[None]):
         try:
             execution = self.session.execute(token)
         except (FavoritesEditorError, OSError, RuntimeError, ValueError) as error:
+            if self.session.requires_fresh_read:
+                self.query_one("#confirmation", Input).value = ""
             self._set_status(self._execution_error_text(error))
             return
         self.query_one("#confirmation", Input).value = ""
@@ -1114,11 +1116,7 @@ class FavoritesEditorApp(App[None]):
     def _execution_error_text(error: BaseException) -> str:
         if (
             isinstance(error, FavoritesUsbWriteExecutionError)
-            and error.last_verified_rollback_phase == "completed"
-            and error.report_path is None
-            and error.recovery_status is None
-            and isinstance(error.operation_id, str)
-            and re.fullmatch(r"[0-9a-f]{64}", error.operation_id)
+            and error.verified_write_without_report
         ):
             return (
                 "USB write and readback were verified. The final operation report is unavailable.\n"
