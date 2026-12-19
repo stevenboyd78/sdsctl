@@ -44,6 +44,7 @@ def test_shell_applies_appearance_before_styles_and_exposes_no_write_authority()
     assert 'body data-workspace-state="profiles-loading"' in source
     assert 'src="favorites-profiles.js" defer' in source
     assert 'id="favorites-profiles-refresh" aria-disabled="true"' in source
+    assert '<a id="favorites-sign-in" href="auth/login" hidden>Sign in again</a>' in source
     assert ">Refresh profiles</button>" in source
     assert '<label for="favorites-compatibility-filter">Scanner compatibility</label>' in source
     assert 'aria-controls="favorites-profile-select" autocomplete="off" disabled' in source
@@ -142,6 +143,8 @@ const picker = new FakeSelect();
 const compatibilityFilter = new FakeSelect();
 compatibilityFilter.value = "all";
 const refresh = new FakeElement();
+const signIn = new FakeElement();
+signIn.hidden = true;
 const historyForm = new FakeElement();
 const historyRevision = new FakeInput();
 const historyCurrent = new FakeElement();
@@ -152,6 +155,7 @@ const nodes = {{
   "favorites-profile-select": picker,
   "favorites-compatibility-filter": compatibilityFilter,
   "favorites-profiles-refresh": refresh,
+  "favorites-sign-in": signIn,
   "favorites-revision-history": new FakeElement(),
   "favorites-history-form": historyForm,
   "favorites-history-revision": historyRevision,
@@ -197,14 +201,14 @@ let summaries = [
   profile("profile_identifier_000003", "Travel", "shared", 3),
 ];
 let refreshResponse = null;
-let failRefresh = false;
+let refreshError = 0;
 let settleObsoletePreview;
 const obsoletePreview = new Promise((resolve) => {{ settleObsoletePreview = resolve; }});
 global.fetch = async (url, options) => {{
   requests.push({{url, options}});
   if (url === "api/v1/favorites/profiles") {{
     await refreshResponse;
-    if (failRefresh) return {{ok: false, status: 503}};
+    if (refreshError) return {{ok: false, status: refreshError}};
     return {{
       ok: true, status: 200, json: async () => ({{
         protocol: "sdsctl.favorites-profiles", version: 1, profiles: summaries,
@@ -441,19 +445,28 @@ async function verify() {{
     throw new Error("refresh did not open the latest revision");
   }}
   if (refresh.attributes["aria-disabled"] !== "false") throw new Error("refresh stayed disabled");
-  failRefresh = true;
+  refreshError = 503;
   refresh.listeners.click();
   await nextTurn();
   if (document.documentElement.dataset.workspaceState !== "profiles-unavailable"
       || nodes["favorites-metric-revision"].textContent !== "—"
-      || refresh.attributes["aria-disabled"] !== "false") {{
+      || refresh.attributes["aria-disabled"] !== "false" || !signIn.hidden) {{
     throw new Error("failed refresh did not clear stale data or allow retry");
   }}
-  failRefresh = false;
+  refreshError = 401;
+  refresh.listeners.click();
+  await nextTurn();
+  if (document.documentElement.dataset.workspaceState !== "profiles-login-required"
+      || nodes["favorites-selection-state"].textContent !== "Sign in required"
+      || nodes["favorites-metric-revision"].textContent !== "—"
+      || !picker.disabled || !search.disabled || signIn.hidden) {{
+    throw new Error("expired session did not clear stale data and offer sign-in");
+  }}
+  refreshError = 0;
   refresh.listeners.click();
   await nextTurn();
   if (nodes["favorites-selected-revision"].textContent !== "Revision 4"
-      || document.documentElement.dataset.workspaceState !== "preview-ready") {{
+      || document.documentElement.dataset.workspaceState !== "preview-ready" || !signIn.hidden) {{
     throw new Error("refresh could not recover after a failed request");
   }}
   summaries = [profile("profile_identifier_000001", "Portable", "sds100", 5)];

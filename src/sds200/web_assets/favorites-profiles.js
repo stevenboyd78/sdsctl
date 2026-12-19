@@ -176,6 +176,7 @@
   const picker = document.querySelector("#favorites-profile-select");
   const compatibilityFilter = document.querySelector("#favorites-compatibility-filter");
   const refresh = document.querySelector("#favorites-profiles-refresh");
+  const signIn = document.querySelector("#favorites-sign-in");
   const count = document.querySelector("#favorites-profile-count");
   const sourceState = document.querySelector("#favorites-source-state");
   const selectionState = document.querySelector("#favorites-selection-state");
@@ -859,15 +860,18 @@
     resetHierarchy("No hierarchy available");
   }
 
-  function renderFailure() {
+  function renderFailure(loginRequired = false) {
     configureRevisionHistory(null);
     activeProfile = null;
     syncDraftControls();
-    root.dataset.workspaceState = "profiles-unavailable";
-    status(selectionState, "unavailable", "Unavailable");
+    root.dataset.workspaceState = loginRequired ? "profiles-login-required" : "profiles-unavailable";
+    status(selectionState, "unavailable", loginRequired ? "Sign in required" : "Unavailable");
     status(count, "unavailable", "—");
-    text(sourceState, "Saved profiles are unavailable.");
-    text(selectionMessage, "Select Refresh profiles to try again.");
+    text(sourceState, loginRequired ? "Sign in to view saved profiles." : "Saved profiles are unavailable.");
+    text(selectionMessage, loginRequired
+      ? "After signing in, reopen this page."
+      : "Select Refresh profiles to try again.");
+    if (signIn !== null) signIn.hidden = !loginRequired;
     resetHierarchy("Hierarchy unavailable");
     if (picker instanceof HTMLSelectElement) {
       picker.replaceChildren();
@@ -1051,6 +1055,7 @@
     pendingSelection = null;
     profiles = Object.freeze([]);
     visibleProfiles = [];
+    if (signIn !== null) signIn.hidden = true;
     refresh?.setAttribute("aria-disabled", "true");
     if (picker instanceof HTMLSelectElement) picker.disabled = true;
     if (compatibilityFilter instanceof HTMLSelectElement) compatibilityFilter.disabled = true;
@@ -1069,7 +1074,10 @@
         credentials: "same-origin",
         headers: {Accept: "application/json"},
       });
-      if (!response.ok) throw new Error("profile request failed");
+      if (!response.ok) {
+        renderFailure(response.status === 401);
+        return false;
+      }
       const values = decodeEnvelope(await response.json(), "profiles", PROFILE_PROTOCOL);
       if (!Array.isArray(values) || values.length > MAX_PROFILES) {
         throw new Error("invalid profile response");
