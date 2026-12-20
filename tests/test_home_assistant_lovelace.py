@@ -79,8 +79,20 @@ global.window = {{}};
 def test_lovelace_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-card.js?v="
-        "d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28"
+        "1cd61fadc2e2f31397fb108bce92e371bd6c37c3f358ef4a599e9e4128636957"
     )
+
+
+def test_compact_card_muted_text_falls_back_to_native_primary_text() -> None:
+    text = card_text()
+    fallback = (
+        "var(--sds200-card-muted, var(--secondary-text-color, "
+        "var(--primary-text-color, #687078)))"
+    )
+
+    for selector in (".hierarchy", ".label", ".configuration"):
+        block = text.split(f"{selector} {{", maxsplit=1)[1].split("}", maxsplit=1)[0]
+        assert f"color: {fallback};" in block
 
 
 def test_lovelace_card_packaged_asset_is_importable() -> None:

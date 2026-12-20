@@ -556,7 +556,7 @@ class Sds200Card extends HTMLElement {
 
       .hierarchy {
         margin: 0.25rem 0 0;
-        color: var(--sds200-card-muted, var(--secondary-text-color, #687078));
+        color: var(--sds200-card-muted, var(--secondary-text-color, var(--primary-text-color, #687078)));
         font-size: 0.9rem;
         overflow-wrap: anywhere;
       }
@@ -603,7 +603,7 @@ class Sds200Card extends HTMLElement {
 
       .label {
         margin: 0;
-        color: var(--sds200-card-muted, var(--secondary-text-color, #687078));
+        color: var(--sds200-card-muted, var(--secondary-text-color, var(--primary-text-color, #687078)));
         font-size: 0.72rem;
         font-weight: 600;
         text-transform: uppercase;
@@ -619,7 +619,7 @@ class Sds200Card extends HTMLElement {
       .configuration {
         margin: 0;
         padding: 0.8rem 1rem 1rem;
-        color: var(--sds200-card-muted, var(--secondary-text-color, #687078));
+        color: var(--sds200-card-muted, var(--secondary-text-color, var(--primary-text-color, #687078)));
         font-size: 0.85rem;
       }
 
