@@ -76,7 +76,7 @@ def test_built_in_home_assistant_theme_registry_is_ordered_and_immutable() -> No
         "/local/sds200/sds200-card.js?v="
         "d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28",
         "/local/sds200/sds200-display-card.js?v="
-        "fbfde424c15c44a6280d7b9cf7365aedef6ce57bb7bf27efaeb3f1484a55dbf8",
+        "aa6a7f62a6b9e1c502af3b5f32217a540a491cb4cb6ed39ae796db21d51aea84",
         "/local/sds200/sds200-waterfall-card.js?v="
         + hashlib.sha256(
             read_built_in_home_assistant_theme_module(registry.require("waterfall"))
@@ -103,7 +103,7 @@ def test_mqtt_modules_match_reviewed_asset_bytes() -> None:
 
     assert hashes == {
         "compact": "d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28",
-        "sds200-display": "fbfde424c15c44a6280d7b9cf7365aedef6ce57bb7bf27efaeb3f1484a55dbf8",
+        "sds200-display": "aa6a7f62a6b9e1c502af3b5f32217a540a491cb4cb6ed39ae796db21d51aea84",
     }
 
 
