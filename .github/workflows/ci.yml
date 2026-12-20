@@ -257,3 +257,14 @@ jobs:
         run: |
           python scripts/generate_web_dashboard_screenshots.py --verify-sdist dist
           python -m twine check dist/*
+
+      - name: Real-Chrome Favorites acceptance
+        if: needs.classify.outputs.scope == 'full' || needs.classify.outputs.scope == 'favorites-web'
+        run: |
+          unshare --user --map-current-user --net --keep-caps bash -ec '
+            ip link set lo up
+            test "$(id -u)" -ne 0
+            exec env TMPDIR=/tmp setpriv --ambient-caps=-all --inh-caps=-all \
+              timeout --kill-after=5s 140s node scripts/audit_favorites_browser.mjs \
+                --python "$(command -v python)" --timeout-ms 30000
+          '

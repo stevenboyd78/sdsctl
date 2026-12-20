@@ -409,3 +409,18 @@ def test_ci_workflow_runs_the_classifier_before_any_selective_job() -> None:
     assert "needs.classify.outputs.scope != 'full'" in namespace_job
     assert "needs: classify" in package
     assert "if: needs.classify.outputs.full_suite" not in package
+    existing_package_steps, favorites_audit = package.split(
+        "      - name: Real-Chrome Favorites acceptance\n", 1
+    )
+    for step in (
+        "Real-Chrome dashboard acceptance",
+        "Real-Chrome Mimic card acceptance",
+        "Same-Chrome screenshot repeatability",
+        "Check distributions",
+    ):
+        assert f"- name: {step}\n" in existing_package_steps
+    assert (
+        "if: needs.classify.outputs.scope == 'full' || needs.classify.outputs.scope == 'favorites-web'"
+        in favorites_audit
+    )
+    assert "node scripts/audit_favorites_browser.mjs" in favorites_audit
