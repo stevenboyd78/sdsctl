@@ -53,17 +53,22 @@ closed. The adapter has no CLI or configuration wiring, so ordinary dashboard
 construction does not create the routes.
 
 The same opt-in also makes an authenticated `/favorites` shell and its three
-fixed same-origin assets available. The shell lists path-free summaries and may
-open only the selected profile's exact current revision as one bounded,
-process-local read-only preview. It renders path-free hierarchy names and
-aggregate counts; every node advertises rename, duplicate and delete as false.
+fixed same-origin assets available. The shell lists path-free summaries and
+opens the selected profile's current revision by default.
+[Revision history](#browse-revision-history) can open an earlier saved revision
+in the same bounded, process-local read-only preview. The preview renders
+path-free hierarchy names and aggregate counts. Every node advertises rename,
+duplicate and delete as false.
 Use **Scanner compatibility** to show all profiles or only those for an SDS100
 or SDS200. Shared profiles appear for both models. Changing the filter keeps
 the current preview if the profile still matches. Otherwise the page opens the
 first matching profile or clears the preview when there are no matches.
 Use **Refresh profiles** to retrieve the current summaries and reopen the
-selected profile's latest revision. Refresh keeps the filter. If the selected
-profile is gone, the page opens the first matching profile, if one exists.
+selected profile. Refresh keeps your scanner compatibility filter and any
+earlier revision you are viewing. Use **Back to current revision** in
+[Revision history](#browse-revision-history) to open the latest saved version.
+If the selected profile is gone, the page opens the first matching profile
+when one exists.
 It does not receive catalog bytes, HPD filenames or bytes, accept a mutation,
 store a profile or draft in browser storage, or enable its review and execution
 controls. Native display identities cannot load the shell, assets or preview
