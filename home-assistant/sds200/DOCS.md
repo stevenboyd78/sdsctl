@@ -15,10 +15,26 @@ For normal installation:
 2. open the top-right three-dot menu and choose **Repositories**;
 3. add `https://github.com/stevenboyd78/sdsctl`;
 4. select the **sds200** App from the repository;
-5. install it, then configure the scanner host.
+5. install it, then continue to [First connection](#first-connection).
 
 Published versions use the release image from GHCR. Local `/addons` staging is
 only for development builds.
+
+## First connection
+
+1. In the App's **Configuration** tab, enter the SDS200's LAN IP address or
+   hostname under **Scanner host**. Home Assistant must be able to reach that
+   address and resolve it if you use a hostname.
+2. Save the settings and start the App.
+3. On the App page, select **Open Web UI**. Use your usual Home Assistant address
+   and sign-in.
+
+Leave the two advanced switches and their optional TCP Network mappings at
+their disabled defaults for this setup.
+
+- If the dashboard shows the scanner as disconnected, check the scanner
+  address and its reachability from Home Assistant.
+- If the App fails to start, open the App's **Logs** tab.
 
 ## Configuration
 
@@ -33,17 +49,6 @@ only for development builds.
 | `advanced_access_host_address` | remote daemon only | empty |
 | `qualified_sds200_menu_control_enabled` | no | `false` |
 | `scanner_display_config` | no | empty |
-
-For the dashboard inside Home Assistant, enter the SDS200's LAN IP address
-or hostname under **Scanner host** (`scanner_host`). Home Assistant must be
-able to reach that address and resolve it if you use a hostname. Save the
-settings, start the App, then select **Open Web UI** on the App page. Your
-browser uses the usual Home Assistant address and sign-in.
-
-Leave the two advanced switches and their optional TCP Network mappings at
-their disabled defaults for this setup. If the dashboard opens and shows the
-scanner disconnected, check the scanner address and its reachability from
-Home Assistant. If the App fails to start, open the App's **Logs** tab.
 
 Set `recording_directory` to a relative path below Home Assistant `/media`. The
 default `sdsctl/recordings` resolves to `/media/sdsctl/recordings`. Absolute
