@@ -96,7 +96,7 @@ global.window = {{}};
 def test_display_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_DISPLAY_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-display-card.js?v="
-        "aa6a7f62a6b9e1c502af3b5f32217a540a491cb4cb6ed39ae796db21d51aea84"
+        "03aab3b38b7b8b31690481a8f40c1c2d8fe74f8b462fd4b3914aa38a939e32cf"
     )
 
 
@@ -457,6 +457,120 @@ console.log(JSON.stringify({
     }
 
 
+def test_display_card_rejects_retired_state_context_callbacks() -> None:
+    result = run_display_card_javascript(
+        _DISPLAY_CARD_DOM
+        + """
+const requests = [];
+const released = {old: 0, rotated: 0, retired: 0, fresh: 0};
+const card = Object.assign(Object.create(Sds200DisplayCard.prototype), {
+  _card: null,
+  _states: {},
+  _unsubscribe: null,
+  ownerDocument: {createElement: node},
+  shadowRoot: node("shadow-root"),
+  dispatchEvent(event) { requests.push(event); },
+});
+card._updateStates = card._updateStates.bind(card);
+card.setConfig({layout: "auto", scan_layout: "detail", entities: {
+  screen_kind: "sensor.fixture_screen_kind",
+  channel: "sensor.fixture_channel",
+}});
+card.connectedCallback();
+const oldRelease = () => { released.old += 1; };
+requests[0].callback({
+  "sensor.fixture_screen_kind": {state: "weather"},
+  "sensor.fixture_channel": {state: "Initial channel"},
+}, oldRelease);
+requests[0].callback({
+  "sensor.fixture_screen_kind": {state: "tone_out"},
+  "sensor.fixture_channel": {state: "Handleless update"},
+});
+const afterHandlelessUpdate = {
+  layout: card._resolvedLayout(),
+  channel: card._stateText("channel"),
+  released: {...released},
+};
+const rotatedRelease = () => { released.rotated += 1; };
+requests[0].callback({
+  "sensor.fixture_screen_kind": {state: "search"},
+  "sensor.fixture_channel": {state: "Current rotated channel"},
+}, rotatedRelease);
+const afterRotation = {
+  layout: card._resolvedLayout(),
+  channel: card._stateText("channel"),
+  released: {...released},
+};
+card.disconnectedCallback();
+card.disconnectedCallback();
+const afterDisconnect = {
+  layout: card._resolvedLayout(),
+  channel: card._stateText("channel"),
+};
+requests[0].callback({
+  "sensor.fixture_screen_kind": {state: "tone_out"},
+  "sensor.fixture_channel": {state: "Late retired channel"},
+}, oldRelease);
+requests[0].callback({
+  "sensor.fixture_screen_kind": {state: "search"},
+  "sensor.fixture_channel": {state: "Second retired channel"},
+}, () => { released.retired += 1; });
+const afterRetired = {
+  layout: card._resolvedLayout(),
+  channel: card._stateText("channel"),
+  unsubscribe: card._unsubscribe,
+};
+card.connectedCallback();
+const waiting = {
+  layout: card._resolvedLayout(),
+  channel: card._stateText("channel"),
+};
+requests[1].callback({
+  "sensor.fixture_screen_kind": {state: "tone_out"},
+  "sensor.fixture_channel": {state: "Fresh channel"},
+}, () => { released.fresh += 1; });
+const fresh = {
+  layout: card._resolvedLayout(),
+  channel: card._stateText("channel"),
+};
+card.disconnectedCallback();
+process.stdout.write(JSON.stringify({
+  afterHandlelessUpdate,
+  afterRotation,
+  afterDisconnect,
+  afterRetired: {
+    layout: afterRetired.layout,
+    channel: afterRetired.channel,
+    unsubscribe: afterRetired.unsubscribe,
+  },
+  waiting,
+  fresh,
+  requestCount: requests.length,
+  released,
+}));
+"""
+    )
+
+    assert result == {
+        "afterHandlelessUpdate": {
+            "layout": "tone_out",
+            "channel": "Handleless update",
+            "released": {"old": 0, "rotated": 0, "retired": 0, "fresh": 0},
+        },
+        "afterRotation": {
+            "layout": "search",
+            "channel": "Current rotated channel",
+            "released": {"old": 1, "rotated": 0, "retired": 0, "fresh": 0},
+        },
+        "afterDisconnect": {"layout": "detail", "channel": "—"},
+        "afterRetired": {"layout": "detail", "channel": "—", "unsubscribe": None},
+        "waiting": {"layout": "detail", "channel": "—"},
+        "fresh": {"layout": "tone_out", "channel": "Fresh channel"},
+        "requestCount": 2,
+        "released": {"old": 1, "rotated": 1, "retired": 1, "fresh": 1},
+    }
+
+
 def test_display_card_explicit_layout_ignores_screen_kind() -> None:
     result = run_display_card_javascript(
         """
@@ -696,9 +810,10 @@ def test_display_card_uses_supported_state_context_subscription() -> None:
         '"context-request"',
         'event.context = "states";',
         "event.subscribe = true;",
-        "event.callback = this._updateStates;",
+        "event.callback = (states, unsubscribe) => {",
         "disconnectedCallback()",
-        "this._unsubscribe();",
+        "const unsubscribe = this._unsubscribe;",
+        "unsubscribe();",
     ):
         assert required in text
 
