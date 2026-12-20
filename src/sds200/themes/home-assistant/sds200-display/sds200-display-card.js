@@ -1093,7 +1093,7 @@ class Sds200DisplayCard extends HTMLElement {
       .configuration {
         margin: 0;
         padding: 0.6rem 0.8rem;
-        color: var(--secondary-text-color, #687078);
+        color: var(--secondary-text-color, var(--primary-text-color, CanvasText));
         font-size: 0.85rem;
         text-align: center;
       }

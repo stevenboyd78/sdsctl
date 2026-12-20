@@ -96,7 +96,7 @@ global.window = {{}};
 def test_display_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_DISPLAY_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-display-card.js?v="
-        "03aab3b38b7b8b31690481a8f40c1c2d8fe74f8b462fd4b3914aa38a939e32cf"
+        "acc311d82a6c57457252837f49a49edf9f66a8fb6103f44c512c713108683d07"
     )
 
 
@@ -148,6 +148,17 @@ def test_display_card_uses_exact_existing_discovery_fields() -> None:
     )
 
     assert fields == EXPECTED_ENTITY_FIELDS
+
+
+def test_unconfigured_instruction_uses_native_text_color_fallbacks() -> None:
+    instruction_style = re.search(
+        r"\.configuration\s*\{([^}]+)\}", display_card_text()
+    )
+    assert instruction_style is not None
+    assert (
+        "color: var(--secondary-text-color, var(--primary-text-color, CanvasText));"
+        in instruction_style.group(1)
+    )
 
 
 def test_scanner_names_uses_home_assistant_dialog_and_card_background_tokens() -> None:
