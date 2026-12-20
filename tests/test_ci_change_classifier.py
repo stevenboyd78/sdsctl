@@ -420,7 +420,8 @@ def test_ci_workflow_runs_the_classifier_before_any_selective_job() -> None:
     ):
         assert f"- name: {step}\n" in existing_package_steps
     assert (
-        "if: needs.classify.outputs.scope == 'full' || needs.classify.outputs.scope == 'favorites-web'"
+        "if: needs.classify.outputs.scope == 'full' || "
+        "needs.classify.outputs.scope == 'favorites-web'"
         in favorites_audit
     )
     assert "node scripts/audit_favorites_browser.mjs" in favorites_audit
