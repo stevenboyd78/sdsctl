@@ -212,7 +212,7 @@
     "edit-tools", "open-draft", "undo-draft", "reload-draft", "edit-status",
     "export-tools", "export-revision", "export-status",
     "import-tools", "import-form", "import-files", "import-name", "import-model",
-    "import-help", "import-status",
+    "import-picker-help", "import-status",
     "ftp-import-tools", "ftp-import-form", "ftp-import-source", "ftp-import-name", "ftp-import-status",
     "ftp-compare-tools", "ftp-compare-source", "ftp-compare-revision", "ftp-compare-status",
     "entry-form", "edit-entry", "entry-name", "cancel-entry", "entry-operation",
@@ -1255,7 +1255,8 @@
     }
     edit["ftp-compare-tools"].hidden = !available;
     edit["ftp-compare-revision"].disabled = !available || importBusy || Boolean(ftpComparison?.pending);
-    text(edit["ftp-compare-source"], available ? `Configured source: ${ftpSource}` : "");
+    text(edit["ftp-compare-source"], available
+      ? `Read-only comparison of the displayed revision with ${ftpSource}.` : "");
   }
 
   function syncDraftControls() {
@@ -1757,7 +1758,7 @@
     const importFiles = edit["import-files"];
     if ("webkitdirectory" in importFiles) {
       importFiles.webkitdirectory = true;
-      text(edit["import-help"], "Select BCDx36HP/favorites_lists on the scanner's drive or a copied favorites_lists folder.");
+      text(edit["import-picker-help"], "Select BCDx36HP/favorites_lists on the scanner's drive or a copied favorites_lists folder.");
     }
     edit["import-form"].addEventListener("submit", importProfile);
     edit["ftp-import-form"].addEventListener("submit", importFtpProfile);

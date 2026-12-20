@@ -311,7 +311,7 @@ profile previews are enabled.
 
 With `--favorites-profile-editing` enabled, sign in as a native HTTPS operator.
 Open the current profile or choose an earlier revision under **Revision
-history**, then select **Download saved revision**. The download is a ZIP with
+history**, then select **Download saved revision ZIP**. The download is a ZIP with
 one `favorites_lists` directory containing the exact saved `f_list.cfg` and
 Favorites documents. Extract it to a normal local directory to keep an offline
 copy. You can also use that extracted directory with

@@ -77,8 +77,11 @@
           <input id="favorites-import-files" type="file" accept=".cfg,.hpd" multiple required
             aria-describedby="favorites-import-source favorites-import-help">
           <p id="favorites-import-help">
-            Select f_list.cfg and its HPD files together from BCDx36HP/favorites_lists
-            on the scanner's drive or from a copied Favorites folder.
+            <span id="favorites-import-picker-help">
+              Select f_list.cfg and its HPD files together from BCDx36HP/favorites_lists
+              on the scanner's drive or from a copied Favorites folder.
+            </span>
+            Extract a downloaded revision ZIP before selecting its <code>favorites_lists</code> folder.
           </p>
           <label for="favorites-import-name">New profile name</label>
           <input id="favorites-import-name" type="text" autocomplete="off" maxlength="80" required>
@@ -172,7 +175,7 @@
       </div>
 
       <div id="favorites-export-tools" class="export-tools" hidden>
-        <button id="favorites-export-revision" type="button" disabled>Download saved revision</button>
+        <button id="favorites-export-revision" type="button" disabled>Download saved revision ZIP</button>
         <p id="favorites-export-status" role="status"></p>
       </div>
 
