@@ -578,6 +578,8 @@ verify().catch((error) => {{
         pytest.param("open", 403, id="open-forbidden"),
         pytest.param("open", 404, id="open-profile-missing"),
         pytest.param("open", 503, id="open-service-unavailable"),
+        pytest.param("export", 401, id="export-session-expired"),
+        pytest.param("export", 503, id="export-service-unavailable"),
     ],
 )
 def test_draft_request_failure_does_not_retry_or_retain_confirmation(
@@ -590,6 +592,7 @@ const source = __SOURCE__;
 const scenario = __SCENARIO__;
 const failureStatus = __FAILURE_STATUS__;
 const DRAFT = "api/v1/favorites/profile-drafts";
+const EXPORT = "api/v1/favorites/profile-exports";
 const PROFILE = "api/v1/favorites/profiles";
 const PREVIEW = "api/v1/favorites/profile-previews";
 const FTP = "api/v1/favorites/ftp-import-sources";
@@ -809,6 +812,10 @@ global.fetch = async (url, options = {}) => {
     })};
   }
   if (url === FTP) return {ok: false, status: 404};
+  if (url === EXPORT) return {ok: false, status: failureStatus, json: async () => ({
+    detail: failureStatus === 401 ? "Authentication is required."
+      : `Export failed ${failureStatus}.`,
+  })};
   if (url === PREVIEW) return {ok: true, status: 201, json: async () => ({
     protocol: "sdsctl.favorites-profile-preview", version: 1,
     preview: summary(true, 0, false),
@@ -865,6 +872,34 @@ async function verify() {
   }
   const edit = Object.fromEntries(editNames.map((name) => [name, nodes[`favorites-${name}`]]));
   if (edit["open-draft"].disabled) throw new Error("profile was not editable");
+  if (scenario === "export") {
+    edit["export-revision"].listeners.click();
+    await settle();
+    const exports = requests.filter(({url}) => url === EXPORT);
+    if (exports.length !== 1) throw new Error(`export request count ${exports.length}`);
+    const exportBody = JSON.parse(exports[0].options.body);
+    if (exportBody.profile_id !== profile.profile_id || exportBody.profile_revision !== 1) {
+      throw new Error("export request lost its exact saved revision");
+    }
+    if (failureStatus === 401) {
+      if (document.documentElement.dataset.workspaceState !== "profiles-login-required"
+          || nodes["favorites-selection-state"].textContent !== "Sign in required"
+          || nodes["favorites-source-state"].textContent !== "Sign in to view saved profiles."
+          || nodes["favorites-selected-name"].textContent !== "Profile summary"
+          || nodes["favorites-metric-revision"].textContent !== "—"
+          || nodes["favorites-sign-in"].hidden || !edit["export-revision"].disabled
+          || document.activeElement !== nodes["favorites-sign-in"]
+          || edit["export-status"].textContent !== "Authentication is required.") {
+        throw new Error("expired export did not use the existing sign-in state");
+      }
+    } else if (document.documentElement.dataset.workspaceState !== "preview-ready"
+        || nodes["favorites-selected-name"].textContent !== "Portable"
+        || !nodes["favorites-sign-in"].hidden || edit["export-revision"].disabled
+        || edit["export-status"].textContent !== `Export failed ${failureStatus}.`) {
+      throw new Error("ordinary export failure changed profile recovery");
+    }
+    return;
+  }
   edit["open-draft"].listeners.click();
   await settle();
   if (scenario === "open") {
