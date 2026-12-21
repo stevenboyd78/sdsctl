@@ -205,7 +205,7 @@
   let historySelection = null;
   let selectionGeneration = 0;
   let pendingSelection = null;
-  let previewInProgress = false;
+  let previewTask = null;
   let hierarchyPreview = null;
   const editing = document.body?.dataset.profileEditing === "true";
   const edit = editing ? Object.fromEntries([
@@ -1002,7 +1002,6 @@
 
   async function openPendingPreviews() {
     // Each creation replaces the owner's previous preview on the server.
-    previewInProgress = true;
     try {
       while (pendingSelection !== null) {
         const {profile, generation, savedRevision} = pendingSelection;
@@ -1010,7 +1009,7 @@
         await openPreview(profile, generation, savedRevision);
       }
     } finally {
-      previewInProgress = false;
+      previewTask = null;
     }
   }
 
@@ -1022,7 +1021,7 @@
     selectionGeneration += 1;
     pendingSelection = {profile, generation: selectionGeneration, savedRevision};
     renderSelection(profile, savedRevision);
-    if (!previewInProgress) void openPendingPreviews();
+    previewTask ??= openPendingPreviews();
   }
 
   function renderProfiles({refreshPreview = false} = {}) {
@@ -1853,6 +1852,8 @@
           throw new Error("The save response was invalid.");
         }
         await finishDraft(`Saved revision ${saved.revision}.`);
+        // The refreshed hierarchy can move the confirmation while the preview opens.
+        await previewTask;
       }, () => restoreFocus && document.hasFocus() && document.activeElement === document.body
         ? edit["edit-status"] : null, edit["save-status"]);
     });
