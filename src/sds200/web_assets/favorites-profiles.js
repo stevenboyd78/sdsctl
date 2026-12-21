@@ -1413,7 +1413,11 @@
         },
         body: JSON.stringify({profile_id, profile_revision: revision}),
       });
-      if (!response.ok) throw new Error((await response.json()).detail);
+      if (!response.ok) {
+        const error = new Error((await response.json()).detail);
+        error.status = response.status;
+        throw error;
+      }
       if (response.headers.get("Content-Type") !== "application/zip"
           || response.headers.get("Content-Disposition") !== `attachment; filename="${archiveFilename}"`) {
         throw new Error("The Favorites download response was invalid.");
@@ -1431,6 +1435,10 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       text(edit["export-status"], `Download started for ${name}, revision ${revision}.`);
     } catch (error) {
+      if (error.status === 401) {
+        requireProfileSignIn();
+        signIn?.focus({preventScroll: true});
+      }
       text(edit["export-status"], error.message || "The Favorites download failed.");
     } finally {
       downloadBusy = false;
