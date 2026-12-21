@@ -257,3 +257,45 @@ jobs:
         run: |
           python scripts/generate_web_dashboard_screenshots.py --verify-sdist dist
           python -m twine check dist/*
+
+  favorites-browser:
+    name: Real-Chrome Favorites acceptance
+    needs: classify
+    if: needs.classify.outputs.scope == 'full' || needs.classify.outputs.scope == 'favorites-web'
+    # Use the same namespace-capable runner as the browser namespace jobs.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      # actions/setup-python v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.15"
+          cache: pip
+
+      # actions/setup-node v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24"
+
+      - name: Install Favorites browser test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libnss3-tools
+          python -m pip install -e ".[dev]"
+
+      - name: Run Favorites browser acceptance
+        run: |
+          unshare --user --map-current-user --net --keep-caps bash -ec '
+            ip link set lo up
+            test "$(id -u)" -ne 0
+            test "$(ip -o link show | wc -l)" -eq 1
+            test -z "$(ip route show default)"
+            test -z "$(ip -6 route show default)"
+            exec env TMPDIR=/tmp setpriv --ambient-caps=-all --inh-caps=-all \
+              timeout --kill-after=5s 140s node scripts/audit_favorites_browser.mjs \
+                --python "$(command -v python)" --timeout-ms 30000
+          '

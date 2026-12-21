@@ -69,6 +69,35 @@ def _read(relative_path: str) -> str:
     return (ROOT / relative_path).read_text(encoding="utf-8")
 
 
+def _workflow_job(workflow: str, job_id: str) -> str:
+    jobs = workflow.split("\njobs:\n", 1)[1]
+    match = re.search(
+        rf"^  {re.escape(job_id)}:[ \t]*\n(.*?)(?=^(?:  )?[\w-]+:|\Z)",
+        jobs,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert match is not None, job_id
+    return match.group(1)
+
+
+def _workflow_job_python_version(workflow: str, job_id: str) -> str:
+    job = _workflow_job(workflow, job_id)
+    steps = re.split(r"^      - ", job, flags=re.MULTILINE)[1:]
+    setup_steps = [
+        step
+        for step in steps
+        if re.search(r"^(?:        )?uses: actions/setup-python@", step, re.MULTILINE)
+    ]
+    assert len(setup_steps) == 1, job_id
+    version = re.search(
+        r"^        with:[ \t]*\n(?:^ {10}[^\n]*\n)*?^ {10}python-version: ([^\n]+)$",
+        setup_steps[0],
+        flags=re.MULTILINE,
+    )
+    assert version is not None, job_id
+    return version.group(1)
+
+
 def _workflow_executables(contents: str) -> tuple[str, ...]:
     """Collect executable run lines and action references, excluding comments."""
 
@@ -128,14 +157,23 @@ def test_python_315_public_support_surfaces_remain_synchronized() -> None:
     readme = _read("README.md")
     ci = _read(".github/workflows/ci.yml")
     release = _read(".github/workflows/release.yml")
-    supported_matrix = 'python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]'
+    supported_versions = '["3.11", "3.12", "3.13", "3.14", "3.15"]'
 
     assert "Programming Language :: Python :: 3.15" in classifiers
     assert "![Python 3.11–3.15]" in readme
     assert "python-3.11--3.15-blue" in readme
-    assert ci.count(supported_matrix) == 2
-    assert ci.count('python-version: "3.15"') == 1
-    assert release.count('python-version: "3.15"') == 1
+    for job_id in ("test", "browser-namespace"):
+        matrix = re.search(
+            r"^    strategy:[ \t]*\n(?:^ {6}[^\n]*\n)*?"
+            r"^      matrix:[ \t]*\n(?:^ {8}[^\n]*\n)*?^ {8}python-version: ([^\n]+)$",
+            _workflow_job(ci, job_id),
+            flags=re.MULTILINE,
+        )
+        assert matrix is not None and matrix.group(1) == supported_versions, job_id
+        assert _workflow_job_python_version(ci, job_id) == "${{ matrix.python-version }}", job_id
+    for job_id in ("package", "favorites-browser"):
+        assert _workflow_job_python_version(ci, job_id) == '"3.15"', job_id
+    assert _workflow_job_python_version(release, "build") == '"3.15"'
 
 
 def test_every_external_workflow_action_uses_a_reviewed_immutable_commit() -> None:

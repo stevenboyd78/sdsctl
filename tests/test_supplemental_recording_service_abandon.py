@@ -4,7 +4,6 @@ No test here authenticates native replies or claims an installed service,
 actual retained-file recovery, successful artifact, or audible acceptance.
 """
 
-import time
 from dataclasses import asdict, replace
 
 import pytest
@@ -66,8 +65,9 @@ def abandoned(recording, tree, monkeypatch):
     def started(relay):
         original_started(relay)
         relay.expected = replace(tree.expected, generation=s.run.pins.generation)
-        # Synthetic authenticated start return, but actual durable host entry.
-        s.ledger.started(relay.expected, now=time.monotonic(), success_sha256="a" * 64)
+        # Model the immediate synthetic receipt at its recorded intent time.
+        # The real ledger still validates and durably publishes the entry.
+        s.ledger.started(relay.expected, now=s.ledger.state.now, success_sha256="a" * 64)
         return relay.expected
 
     def abandon(ledger, *, now):
