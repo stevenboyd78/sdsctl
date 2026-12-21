@@ -1779,8 +1779,7 @@
     edit["ftp-compare-revision"].addEventListener("click", () => void compareFtpRevision());
     edit["export-revision"].addEventListener("click", () => void downloadRevision());
     const listen = (id, action, focusAfter) => {
-      const failureStatus = id === "save-draft" ? edit["save-status"] : null;
-      edit[id].addEventListener("click", () => void runDraft(action, focusAfter, failureStatus));
+      edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
     };
     listen("open-draft", async () => {
       const payload = await requestDraft("", {
@@ -1844,14 +1843,18 @@
       }
       review = result;
     }, () => review?.blocked ? edit["undo-draft"] : edit["save-draft"]);
-    listen("save-draft", async () => {
-      const saved = await requestDraft("/save", {
-        revision: draft.revision, confirmation_token: review.confirmation_token,
-      });
-      if (saved.profile_id !== activeProfile.profile_id || saved.revision !== activeProfile.revision + 1) {
-        throw new Error("The save response was invalid.");
-      }
-      await finishDraft(`Saved revision ${saved.revision}.`);
+    edit["save-draft"].addEventListener("click", () => {
+      const restoreFocus = document.activeElement === edit["save-draft"];
+      void runDraft(async () => {
+        const saved = await requestDraft("/save", {
+          revision: draft.revision, confirmation_token: review.confirmation_token,
+        });
+        if (saved.profile_id !== activeProfile.profile_id || saved.revision !== activeProfile.revision + 1) {
+          throw new Error("The save response was invalid.");
+        }
+        await finishDraft(`Saved revision ${saved.revision}.`);
+      }, () => restoreFocus && document.hasFocus() && document.activeElement === document.body
+        ? edit["edit-status"] : null, edit["save-status"]);
     });
     listen("discard-draft", async () => {
       await requestDraft("/discard", {revision: draft.revision});
