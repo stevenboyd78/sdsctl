@@ -2,9 +2,9 @@
 /** Focused real-Chrome Favorites acceptance with fictional data and a fresh HTTPS fixture. */
 import assert from "node:assert/strict";
 import {execFileSync, spawn} from "node:child_process";
-import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from "node:fs/promises";
 import {get} from "node:https";
-import {tmpdir} from "node:os";
+import {homedir, tmpdir} from "node:os";
 import {dirname, resolve} from "node:path";
 import {parseArgs} from "node:util";
 import {setTimeout as delay} from "node:timers/promises";
@@ -17,12 +17,10 @@ const help = `Usage: node scripts/audit_favorites_browser.mjs [--chrome PATH] [-
 
 Run 12 trusted real-Chrome Favorites scenarios at desktop and phone sizes.
 Use a Linux network namespace with only loopback up, Node 24+, Chrome or
-Chromium, OpenSSL, and the repository's Python development dependencies.
-The audit creates temporary HTTPS servers, stores and fresh browser profiles.
+Chromium, OpenSSL, NSS certutil, and the Python development dependencies.
+The audit creates temporary HTTPS servers and a private Chrome certificate store.
 By default it prints the scenario results without leaving any files.
 `;
-const profileId = "profile_identifier_000001";
-const drafts = "/api/v1/favorites/profile-drafts";
 const menuLink = '#native-menu nav a[href$="/favorites"]';
 const operation = "#favorites-entry-operation";
 const colorField = "#favorites-channel-alert-color";
@@ -44,9 +42,9 @@ const scenarioNames = [
   "read-only preview and edit refusal",
 ];
 
-function localHealth(url) {
+function localHealth(url, fixtureAuthority) {
   return new Promise((success, failure) => {
-    const request = get(url, {rejectUnauthorized: false, timeout: 800}, response => {
+    const request = get(url, {ca: fixtureAuthority, rejectUnauthorized: true, timeout: 800}, response => {
       response.resume();
       success({ok: response.statusCode === 200, status: response.statusCode});
     });
@@ -55,7 +53,34 @@ function localHealth(url) {
   });
 }
 
-async function auditViewport({python, chrome, timeoutMs}, metrics, scratch) {
+async function createFixtureCertificates(scratch, timeout) {
+  const authority = resolve(scratch, "fixture-ca.pem");
+  const authorityKey = resolve(scratch, "fixture-ca-key.pem");
+  const request = resolve(scratch, "fixture.csr");
+  const extensions = resolve(scratch, "fixture.ext");
+  const options = {stdio: ["ignore", "ignore", "pipe"], timeout};
+  const requestOptions = ["-config", "/dev/null", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes"];
+  execFileSync("openssl", ["req", ...requestOptions, "-x509", "-days", "1",
+    "-subj", "/CN=SDSctl Favorites Audit",
+    "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
+    "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+    "-keyout", authorityKey, "-out", authority], options);
+  execFileSync("openssl", ["req", ...requestOptions, "-new", "-subj", "/CN=127.0.0.1",
+    "-keyout", resolve(scratch, "key.pem"), "-out", request], options);
+  await writeFile(extensions, [
+    "basicConstraints=critical,CA:FALSE",
+    "keyUsage=critical,digitalSignature",
+    "extendedKeyUsage=serverAuth",
+    "subjectAltName=IP:127.0.0.1",
+    "",
+  ].join("\n"));
+  execFileSync("openssl", ["x509", "-req", "-days", "1", "-in", request,
+    "-CA", authority, "-CAkey", authorityKey, "-CAcreateserial", "-extfile", extensions,
+    "-out", resolve(scratch, "cert.pem")], options);
+  return authority;
+}
+
+async function auditViewport({python, chrome, timeoutMs, fixtureAuthority, launchPrefix}, metrics, scratch) {
   const started = performance.now();
   const cases = [];
   const measure = async (name, work) => {
@@ -90,7 +115,9 @@ async function auditViewport({python, chrome, timeoutMs}, metrics, scratch) {
       servers.push({child, origin});
       const output = audit.captureChildOutput(child);
       try {
-        await audit.waitForHttp(origin + "/auth/login", timeoutMs, child, {fetcher: localHealth});
+        await audit.waitForHttp(origin + "/auth/login", timeoutMs, child, {
+          fetcher: url => localHealth(url, fixtureAuthority),
+        });
       } catch (error) {
         throw new Error(`Could not start Favorites ${mode} fixture.\n${output()}`, {cause: error});
       }
@@ -100,7 +127,9 @@ async function auditViewport({python, chrome, timeoutMs}, metrics, scratch) {
     const operatorOrigin = await start("edit");
     const readOnlyOrigin = await start("read-only");
     const debugPort = await audit.availablePort();
-    const chromeProcess = await audit.openChrome(chrome, resolve(viewportRoot, "chrome-profile"), debugPort);
+    const chromeProcess = await audit.openChrome(
+      chrome, resolve(viewportRoot, "chrome-profile"), debugPort, launchPrefix,
+    );
     browser = chromeProcess.child;
     try {
       const socket = await audit.pageWebSocketUrl(debugPort, timeoutMs, browser);
@@ -109,7 +138,6 @@ async function auditViewport({python, chrome, timeoutMs}, metrics, scratch) {
       throw new Error(`Could not start Chrome.\n${chromeProcess.output()}`, {cause: error});
     }
     await cdp.send("Page.enable");
-    await cdp.send("Security.setIgnoreCertificateErrors", {ignore: true});
     await cdp.send("Runtime.enable");
     await cdp.send("Network.enable");
     await cdp.send("Emulation.setDeviceMetricsOverride", metrics);
@@ -186,9 +214,9 @@ async function auditViewport({python, chrome, timeoutMs}, metrics, scratch) {
         document.documentElement?.dataset.workspaceState === "preview-ready"`);
     }
     async function draftStatus() {
-      return evaluate(`(async () => (await fetch(${JSON.stringify(drafts)}, {
+      return evaluate(`(async () => (await fetch("/api/v1/favorites/profile-drafts", {
         method: "POST", headers: {"X-SDSCTL-Favorites-Preview": "1", "Content-Type": "application/json"},
-        body: JSON.stringify({profile_id: "${profileId}", profile_revision: 1}),
+        body: JSON.stringify({profile_id: "profile_identifier_000001", profile_revision: 1}),
       })).status)()`);
     }
 
@@ -333,22 +361,71 @@ async function main() {
   const devices = await readFile("/proc/net/dev", "utf8");
   const interfaces = [...devices.matchAll(/^\s*([^:\s]+):/gm)].map(([, name]) => name);
   assert.deepEqual(interfaces, ["lo"], "Run this audit in a Linux network namespace with only loopback.");
-  const chrome = await audit.findExecutable(values.chrome ?? null,
-    ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"], "Chrome or Chromium");
+  const chrome = await realpath(await audit.findExecutable(values.chrome ?? null,
+    ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"], "Chrome or Chromium"));
+  const certutil = await audit.findExecutable(null, ["certutil"], "NSS certutil");
   const python = await audit.findExecutable(values.python ?? null,
     [resolve(root, ".venv", "bin", "python"), "python3", "python"], "Python");
   const scratch = await mkdtemp(resolve(tmpdir(), "sdsctl-favorites-audit-"));
   const started = performance.now();
   let viewports;
   try {
-    execFileSync("openssl", [
-      "req", "-config", "/dev/null", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-days", "1", "-nodes",
-      "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
-      "-keyout", resolve(scratch, "key.pem"), "-out", resolve(scratch, "cert.pem"),
-    ], {stdio: ["ignore", "ignore", "pipe"], timeout: timeoutMs});
+    const fixtureHome = resolve(scratch, "browser-home");
+    const browserHome = await realpath(homedir());
+    assert.notEqual(browserHome, "/", "Chrome must have a non-root home directory");
+    const nssDirectory = resolve(fixtureHome, ".pki", "nssdb");
+    await mkdir(nssDirectory, {recursive: true});
+    // Keep an explicitly selected Chrome installation available inside the private home.
+    let chromeMount = "";
+    const chromeMountPoint = resolve(scratch, "chrome-installation");
+    if (chrome.startsWith(browserHome + "/")) {
+      const installation = dirname(chrome);
+      if (installation === browserHome) {
+        chromeMount = chrome;
+        await writeFile(chromeMountPoint, "");
+      } else {
+        assert.notEqual(installation, resolve(browserHome, ".pki"), "Keep Chrome outside the NSS store");
+        assert.ok(!chrome.startsWith(resolve(browserHome, ".pki", "nssdb") + "/"),
+          "Keep Chrome outside the NSS store");
+        chromeMount = installation;
+        await mkdir(chromeMountPoint);
+      }
+    }
+    const launchPrefix = [
+      "unshare", "--mount", "--propagation", "private", "--user", "--map-current-user", "--keep-caps",
+      "bash", "-ec", `
+        if [ -n "$3" ]; then
+          mount --bind "$3" "$4"
+          mount -o remount,bind,ro "$4"
+        fi
+        mount --bind "$1" "$2"
+        if [ -n "$3" ]; then
+          if [ -d "$4" ]; then
+            mkdir -p "$3"
+          else
+            touch "$3"
+          fi
+          mount --bind "$4" "$3"
+          mount -o remount,bind,ro "$3"
+        fi
+        shift 4
+        cd /tmp
+        unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR
+        unset DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY
+        exec setpriv --ambient-caps=-all --inh-caps=-all "$@"
+      `, "sdsctl-favorites-chrome", fixtureHome, browserHome, chromeMount, chromeMountPoint,
+    ];
+    const commandOptions = {stdio: ["ignore", "ignore", "pipe"], timeout: timeoutMs};
+    const authorityPath = await createFixtureCertificates(scratch, timeoutMs);
+    execFileSync(certutil, ["-N", "-d", `sql:${nssDirectory}`, "--empty-password"], commandOptions);
+    execFileSync(certutil, [
+      "-A", "-d", `sql:${nssDirectory}`, "-n", "sdsctl-favorites-fixture",
+      "-t", "C,,", "-i", authorityPath,
+    ], commandOptions);
+    const fixtureAuthority = await readFile(authorityPath);
     viewports = [];
     for (const metrics of dimensions) {
-      viewports.push(await auditViewport({python, chrome, timeoutMs}, metrics, scratch));
+      viewports.push(await auditViewport({python, chrome, timeoutMs, fixtureAuthority, launchPrefix}, metrics, scratch));
     }
   } finally {
     await rm(scratch, {recursive: true, force: true});
