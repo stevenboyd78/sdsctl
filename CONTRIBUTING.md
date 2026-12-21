@@ -54,8 +54,8 @@ The ordinary CI workflow classifies each pull request before selecting tests.
 - **Documentation only.** Changes confined to `docs/`, `wiki/`, or
   Markdown/reStructuredText files run the Documentation and package job. The
   Python and browser namespace jobs report a short scope check to preserve the
-  required check names. The two Real-Chrome acceptance audits are skipped for
-  these pull requests.
+  required check names. Real-Chrome Dashboard, Mimic and Favorites acceptance
+  are skipped for these pull requests.
 - **Favorites only.** Changes confined to the recognized Favorites source,
   assets, tests, fixtures, and documentation may include an entry in the
   root `CHANGELOG.md`. The Python 3.11–3.15 matrix runs Ruff, MyPy, Favorites
@@ -67,10 +67,12 @@ The ordinary CI workflow classifies each pull request before selecting tests.
   and configuration changes require this scope.
 
 The Documentation and package job checks links, fonts, the screenshot gallery,
-screenshot repeatability and built distributions for every scope. Favorites-only
-and full validation run both Real-Chrome acceptance audits. The classifier checks
-both sides of a rename. An unresolved comparison selects full CI, and a
-classifier job failure blocks CI.
+screenshot repeatability and built distributions for every scope. It runs the
+Real-Chrome Dashboard and Mimic audits for Favorites-only and Full validation.
+Those scopes also run the separate Real-Chrome Favorites acceptance job with
+temporary HTTPS fixtures and a loopback-only network namespace. The classifier
+checks both sides of a rename. An unresolved comparison selects full CI, and
+a classifier job failure blocks CI.
 
 The selective policy applies only to the ordinary CI workflow. Release and image
 validation/publication workflows retain their existing independent gates. Test
@@ -132,11 +134,11 @@ source-origin checks. The overall 25-minute job limit remains unchanged.
 
 The full-suite/coverage jobs remain on `ubuntu-latest`. Its current hosted image
 refuses unprivileged `bwrap` UID mapping even after the package is installed, so
-the dedicated namespace gate uses `ubuntu-22.04` without policy overrides. This is
-a bounded runner choice, not a production OS recommendation: [GitHub's runner
+the browser namespace and Favorites acceptance jobs use `ubuntu-22.04` and retain
+the runner's default security policy. [GitHub's runner
 notice](https://github.com/actions/runner-images/issues/14254) schedules brownouts
-from 2027-03-23 and removal on 2027-04-17. Qualify a replacement before the first
-brownout rather than removing the gate or weakening the runner's security policy.
+from 2027-03-23 and removal on 2027-04-17. Qualify a replacement for both jobs
+before the first brownout.
 
 ## Project structure
 
