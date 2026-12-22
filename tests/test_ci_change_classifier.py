@@ -377,7 +377,8 @@ def test_ci_workflow_runs_the_classifier_before_any_selective_job() -> None:
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     classify, ordinary = workflow.split("  test:\n", 1)
     test_job, namespace = ordinary.split("  browser-namespace:\n", 1)
-    namespace_job, package = namespace.split("  package:\n", 1)
+    namespace_job, remaining_jobs = namespace.split("  package:\n", 1)
+    package, favorites_audit = remaining_jobs.split("  favorites-browser:\n", 1)
 
     assert "  classify:\n" in classify
     assert "fetch-depth: 0" in classify
@@ -394,7 +395,14 @@ def test_ci_workflow_runs_the_classifier_before_any_selective_job() -> None:
     assert "tests/test_web_dashboard.py" in test_job
     assert "tests/test_browser_device_http.py" in test_job
     assert "needs.classify.outputs.scope == 'favorites-web'" in test_job
-    for selective_job, expected_full_guards in ((test_job, 6), (namespace_job, 8)):
+    assert (
+        "      - name: Precompile test scaffolding\n"
+        "        if: needs.classify.outputs.full_suite == 'true'\n"
+        "        run: python -I -m compileall -q -l --invalidation-mode checked-hash tests\n\n"
+        "      - name: Pytest\n"
+    ) in test_job
+    assert "Precompile test scaffolding" not in namespace_job + package + favorites_audit
+    for selective_job, expected_full_guards in ((test_job, 7), (namespace_job, 8)):
         assert "needs: classify" in selective_job
         pre_runner = selective_job.split("runs-on:", 1)[0]
         assert "if: needs.classify.outputs.full_suite" not in pre_runner
@@ -409,3 +417,25 @@ def test_ci_workflow_runs_the_classifier_before_any_selective_job() -> None:
     assert "needs.classify.outputs.scope != 'full'" in namespace_job
     assert "needs: classify" in package
     assert "if: needs.classify.outputs.full_suite" not in package
+    assert "audit_favorites_browser.mjs" not in package
+    for step in (
+        "Real-Chrome dashboard acceptance",
+        "Real-Chrome Mimic card acceptance",
+        "Same-Chrome screenshot repeatability",
+        "Check distributions",
+    ):
+        assert f"- name: {step}\n" in package
+    audit_job = favorites_audit.split("    steps:\n", 1)[0]
+    assert "name: Real-Chrome Favorites acceptance" in audit_job
+    assert "needs: classify" in audit_job
+    assert "runs-on: ubuntu-22.04" in audit_job
+    guards = [line.strip() for line in audit_job.splitlines() if line.strip().startswith("if:")]
+    assert guards == [
+        "if: needs.classify.outputs.scope == 'full' || "
+        "needs.classify.outputs.scope == 'favorites-web'"
+    ]
+    assert "unshare --user --map-current-user --net --keep-caps" in favorites_audit
+    assert 'test "$(ip -o link show | wc -l)" -eq 1' in favorites_audit
+    assert 'test -z "$(ip route show default)"' in favorites_audit
+    assert 'test -z "$(ip -6 route show default)"' in favorites_audit
+    assert "node scripts/audit_favorites_browser.mjs" in favorites_audit

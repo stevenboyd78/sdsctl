@@ -6047,10 +6047,12 @@ async function auditOperatorDrawer(cdp, baseUrl, timeoutMs, pageFailures) {
   }
 }
 
-export async function openChrome(chrome, profileDirectory, remotePort) {
+export async function openChrome(chrome, profileDirectory, remotePort, launchPrefix = []) {
+  const [executable, ...launcherArgs] = [...launchPrefix, chrome];
   const child = spawn(
-    chrome,
+    executable,
     [
+      ...launcherArgs,
       "--headless=new",
       "--disable-dev-shm-usage",
       "--disable-gpu",
