@@ -236,12 +236,13 @@ be played or downloaded through Ingress.
 
 The App enables the daemon's Home Assistant MQTT Discovery adapter plus the
 dedicated Milestone 20.12.3 Home Assistant control adapter. One SDS200 device
-contains thirty-seven fixed components, with twenty-two default read-only
-entities, eight disabled-by-default diagnostics, and seven scanner controls.
+contains thirty-eight fixed components, with twenty-two default read-only
+entities, nine disabled-by-default diagnostics, and seven scanner controls.
 
 | Component | Home Assistant platform |
 | --- | --- |
 | Daemon State | sensor |
+| Daemon Started At (Last Reported) | diagnostic timestamp sensor, disabled by default |
 | Scanner Connection | binary sensor |
 | PSI Activity | diagnostic binary sensor, disabled by default |
 | Screen Kind | sensor |
@@ -329,6 +330,11 @@ The retained state may reappear on reconnect until the next scanner report.
 including zero. It requires an online daemon, a connected scanner, and a level
 within range. Enable the diagnostic on the device's entity list. The setting
 updates from the scanner's report or a confirmed readback.
+
+Enable **Daemon Started At (Last Reported)** on the device's entity list to see
+when the last reported daemon run began, including while the scanner is
+disconnected. A retained timestamp may appear until the daemon sends its fresh
+snapshot after an MQTT reconnect.
 
 **Scanner Squelch (Last Reported)** shows the scanner's reported squelch
 level, including zero, when the daemon and scanner are online and the report

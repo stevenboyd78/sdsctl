@@ -219,8 +219,15 @@ def build_home_assistant_device_discovery(
         device["sw_version"] = firmware
 
     prefix = config.topic_prefix
+    daemon_topic = f"{prefix}/state/daemon"
     radio_topic = f"{prefix}/state/radio"
     scanner_info_topic = f"{prefix}/state/scanner/info"
+    daemon_started_at_template = (
+        "{% set started = as_datetime(value_json.started_at, none) "
+        "if value_json is mapping and value_json.state | default(none) == 'running' "
+        "and value_json.started_at is string else none %}"
+    )
+    daemon_started_at_reported = "started is not none and started.tzinfo is not none"
     psi_activity_reported = "value_json is mapping and value_json.psi_active is boolean"
     configured_outputs_topic = f"{prefix}/{HOME_ASSISTANT_CONFIGURED_AUDIO_OUTPUTS_TOPIC_SUFFIX}"
     configured_outputs_reported = (
@@ -277,9 +284,33 @@ def build_home_assistant_device_discovery(
             "platform": "sensor",
             "name": "Daemon State",
             "unique_id": f"{unique_prefix}_daemon_state",
-            "state_topic": f"{prefix}/state/daemon",
+            "state_topic": daemon_topic,
             "value_template": "{{ value_json.state }}",
             "entity_category": "diagnostic",
+        },
+        "daemon_started_at": {
+            "platform": "sensor",
+            "name": "Daemon Started At (Last Reported)",
+            "unique_id": f"{unique_prefix}_daemon_started_at",
+            "device_class": "timestamp",
+            "entity_category": "diagnostic",
+            "enabled_by_default": False,
+            "state_topic": daemon_topic,
+            "value_template": (
+                daemon_started_at_template
+                + f"{{{{ value_json.started_at if {daemon_started_at_reported} else none }}}}"
+            ),
+            "availability": [
+                {"topic": f"{prefix}/availability"},
+                {
+                    "topic": daemon_topic,
+                    "value_template": (
+                        daemon_started_at_template
+                        + f"{{{{ 'online' if {daemon_started_at_reported} else 'offline' }}}}"
+                    ),
+                },
+            ],
+            "availability_mode": "all",
         },
         "scanner_connected": {
             "platform": "binary_sensor",
