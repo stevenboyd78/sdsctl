@@ -1337,7 +1337,7 @@
       edit[settingOperation].disabled = draftBusy || !selected;
     }
     channelValue.inputMode = frequency ? "decimal" : "numeric";
-    channelValue.pattern = frequency ? "[0-9]{1,4}(\\.[0-9]{1,6})?"
+    channelValue.pattern = frequency ? "(?=[0-9.]*[1-9])[0-9]{1,4}(\\.[0-9]{1,6})?"
       : creating ? "[1-9][0-9]{0,4}" : "(0|[1-9][0-9]{0,9})";
     text(edit["channel-value-label"], frequency ? "Frequency (MHz)" : "Talkgroup ID");
     const formatHelp = frequency ? "Enter a frequency greater than zero in MHz, with up to six decimal places."
