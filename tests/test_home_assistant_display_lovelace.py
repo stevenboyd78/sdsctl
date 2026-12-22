@@ -96,7 +96,7 @@ global.window = {{}};
 def test_display_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_DISPLAY_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-display-card.js?v="
-        "acc311d82a6c57457252837f49a49edf9f66a8fb6103f44c512c713108683d07"
+        "883748f726a22f8895d330342b88b07edd6fbd34fcf9fd243174a99f7d8261fa"
     )
 
 

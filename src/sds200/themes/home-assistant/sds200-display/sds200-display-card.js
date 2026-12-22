@@ -823,6 +823,11 @@ class Sds200DisplayCard extends HTMLElement {
         container-type: inline-size;
       }
 
+      .viewport:focus-visible {
+        outline: 2px solid var(--primary-text-color, CanvasText);
+        outline-offset: -2px;
+      }
+
       .viewport[data-fit="viewport"] {
         width: min(100%, calc((100dvh - 4rem) * 4 / 3));
         max-width: calc((100dvh - 4rem) * 4 / 3);
@@ -1173,6 +1178,8 @@ class Sds200DisplayCard extends HTMLElement {
 
     this._card = documentObject.createElement("ha-card");
     this._card.className = "viewport";
+    this._card.tabIndex = -1;
+    this._card.setAttribute("role", "group");
     this._content = documentObject.createElement("div");
     this._card.append(this._content);
     this._buildScannerNames(documentObject);
@@ -1225,7 +1232,12 @@ class Sds200DisplayCard extends HTMLElement {
       this._build();
     }
     this._card.dataset.fit = this._config.fit;
+    this._card.setAttribute("aria-label", this._config.title);
     this._namesButton.hidden = !this._hasScannerNames();
+    if (this._namesButton.hidden && this._namesDialog.open) {
+      this._namesDialog.close();
+      this._card.focus({preventScroll: true});
+    }
     if (this.isConnected && this._namesObserver === null && typeof ResizeObserver === "function") {
       this._namesObserver = new ResizeObserver(([entry]) => {
         this._card.style.setProperty("--scanner-names-height", `${entry.target.getBoundingClientRect().height}px`);
