@@ -76,7 +76,10 @@ from .favorites_write_usb import (
     FavoritesUsbWriteExecutionError,
     FavoritesUsbWriteExecutionResult,
     FavoritesUsbWriteExecutionStatus,
+    FavoritesUsbWritePreflight,
+    FavoritesUsbWritePreflightError,
     execute_favorites_usb_write,
+    preflight_favorites_usb_write,
 )
 
 if TYPE_CHECKING:
@@ -187,13 +190,29 @@ class FavoritesUsbEditorStorage:
     def read_snapshot(self) -> FavoritesStorageSnapshot:
         return self._qualification().snapshot
 
-    def execute(self, plan: FavoritesWritePlan) -> FavoritesEditorWriteResult:
+    def preflight(self, plan: FavoritesWritePlan) -> FavoritesUsbWritePreflight:
+        """Capture the qualified target and complete tree without writing."""
+
+        return preflight_favorites_usb_write(
+            plan,
+            self.requested_path,
+            self.mountinfo_path,
+            sys_dev_block_directory=self.sys_dev_block_directory,
+        )
+
+    def execute(
+        self,
+        plan: FavoritesWritePlan,
+        *,
+        expected_preflight: FavoritesUsbWritePreflight | None = None,
+    ) -> FavoritesEditorWriteResult:
         return execute_favorites_usb_write(
             plan,
             self.requested_path,
             self.mountinfo_path,
             sys_dev_block_directory=self.sys_dev_block_directory,
             host_state_directory=self.host_state_directory,
+            expected_preflight=expected_preflight,
         )
 
 
@@ -409,6 +428,7 @@ class FavoritesEditorSession:
         self._intended_snapshot = baseline_snapshot
         self._history: tuple[FavoritesStorageSnapshot, ...] = ()
         self._requires_fresh_read = False
+        self._reviewed_usb_preflight: FavoritesUsbWritePreflight | None = None
         self._last_adopted_external_execution_result: (
             FavoritesEditorExternalDurableExecutionResult | None
         ) = None
@@ -959,17 +979,24 @@ class FavoritesEditorSession:
 
     discard = reset
 
-    def _confirmation_token(self) -> str:
+    def _confirmation_token(self, preflight: FavoritesUsbWritePreflight | None) -> str:
         digest = hashlib.sha256()
         digest.update(self._storage.kind.value.encode("ascii"))
         digest.update(str(self._storage.requested_path).encode("utf-8"))
         digest.update(_snapshot_digest(self._baseline_snapshot))
         digest.update(_snapshot_digest(self._intended_snapshot))
+        if preflight is not None:
+            target = preflight.qualification
+            for field in (
+                target.mount.mount_id,
+                target.block_device.sysfs_path,
+                target.block_device.usb_ancestor_path,
+                preflight.tree_evidence.sha256,
+            ):
+                digest.update(str(field).encode("utf-8") + b"\0")
         return digest.hexdigest()
 
-    def review(self) -> FavoritesEditorReview:
-        """Return the exact current plan and its separate confirmation token."""
-
+    def _review_plan(self) -> FavoritesWritePlan:
         if self._requires_fresh_read:
             raise FavoritesEditorError(
                 "Reopen Favorites for a fresh read before reviewing another write."
@@ -977,9 +1004,22 @@ class FavoritesEditorSession:
         plan = self.plan
         if plan.is_noop:
             raise FavoritesEditorError("Favorites editor has no changes to review.")
+        return plan
+
+    def review(self) -> FavoritesEditorReview:
+        """Return the exact plan and, for USB, retain its qualified target."""
+
+        plan = self._review_plan()
+        preflight = None
+        if isinstance(self._storage, FavoritesUsbEditorStorage) and not plan.is_blocked:
+            preflight = self._reviewed_usb_preflight
+            if preflight is None or preflight.plan != plan:
+                self._reviewed_usb_preflight = None
+                preflight = self._storage.preflight(plan)
+                self._reviewed_usb_preflight = preflight
         return FavoritesEditorReview(
             plan=plan,
-            confirmation_token=self._confirmation_token(),
+            confirmation_token=self._confirmation_token(preflight),
         )
 
     def execute(self, confirmation_token: str) -> FavoritesEditorExecution:
@@ -987,21 +1027,36 @@ class FavoritesEditorSession:
 
         if not isinstance(confirmation_token, str):
             raise TypeError("Favorites editor confirmation token must be a string.")
-        review = self.review()
-        if confirmation_token != review.confirmation_token:
+        plan = self._review_plan()
+        storage = self._storage
+        preflight = None
+        if isinstance(storage, FavoritesUsbEditorStorage) and not plan.is_blocked:
+            preflight = self._reviewed_usb_preflight
+            if preflight is None or preflight.plan != plan:
+                raise FavoritesEditorError(
+                    "Favorites editor confirmation is stale. Review the current USB target."
+                )
+        if confirmation_token != self._confirmation_token(preflight):
             raise FavoritesEditorError(
                 "Favorites editor confirmation is stale or does not match the exact plan."
             )
-        if review.plan.is_blocked:
-            blockers = ", ".join(blocker.value for blocker in review.plan.blockers)
+        if plan.is_blocked:
+            blockers = ", ".join(blocker.value for blocker in plan.blockers)
             raise FavoritesEditorError(f"Favorites write plan is blocked: {blockers}.")
 
         try:
-            result = self._storage.execute(review.plan)
+            if isinstance(storage, FavoritesUsbEditorStorage):
+                result = storage.execute(plan, expected_preflight=preflight)
+            else:
+                result = storage.execute(plan)
+        except FavoritesUsbWritePreflightError:
+            self._reviewed_usb_preflight = None
+            raise
         except FavoritesUsbWriteExecutionError as error:
             if error.verified_write_without_report:
                 self._requires_fresh_read = True
             raise
+        self._reviewed_usb_preflight = None
         if _is_verified_completed_usb_write(result):
             self._requires_fresh_read = True
         try:
@@ -1011,7 +1066,7 @@ class FavoritesEditorSession:
                 result,
                 detail=f"failed: {error}",
             ) from error
-        if reloaded != review.plan.intended_snapshot:
+        if reloaded != plan.intended_snapshot:
             raise FavoritesEditorReloadError(result)
         self._baseline_snapshot = reloaded
         self._intended_snapshot = reloaded
