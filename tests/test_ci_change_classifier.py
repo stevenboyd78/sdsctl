@@ -395,7 +395,14 @@ def test_ci_workflow_runs_the_classifier_before_any_selective_job() -> None:
     assert "tests/test_web_dashboard.py" in test_job
     assert "tests/test_browser_device_http.py" in test_job
     assert "needs.classify.outputs.scope == 'favorites-web'" in test_job
-    for selective_job, expected_full_guards in ((test_job, 6), (namespace_job, 8)):
+    assert (
+        "      - name: Precompile test scaffolding\n"
+        "        if: needs.classify.outputs.full_suite == 'true'\n"
+        "        run: python -I -m compileall -q -l --invalidation-mode checked-hash tests\n\n"
+        "      - name: Pytest\n"
+    ) in test_job
+    assert "Precompile test scaffolding" not in namespace_job + package + favorites_audit
+    for selective_job, expected_full_guards in ((test_job, 7), (namespace_job, 8)):
         assert "needs: classify" in selective_job
         pre_runner = selective_job.split("runs-on:", 1)[0]
         assert "if: needs.classify.outputs.full_suite" not in pre_runner
