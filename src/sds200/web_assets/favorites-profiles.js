@@ -205,7 +205,7 @@
   let historySelection = null;
   let selectionGeneration = 0;
   let pendingSelection = null;
-  let previewInProgress = false;
+  let previewTask = null;
   let hierarchyPreview = null;
   const editing = document.body?.dataset.profileEditing === "true";
   const edit = editing ? Object.fromEntries([
@@ -1002,7 +1002,6 @@
 
   async function openPendingPreviews() {
     // Each creation replaces the owner's previous preview on the server.
-    previewInProgress = true;
     try {
       while (pendingSelection !== null) {
         const {profile, generation, savedRevision} = pendingSelection;
@@ -1010,7 +1009,7 @@
         await openPreview(profile, generation, savedRevision);
       }
     } finally {
-      previewInProgress = false;
+      previewTask = null;
     }
   }
 
@@ -1022,7 +1021,7 @@
     selectionGeneration += 1;
     pendingSelection = {profile, generation: selectionGeneration, savedRevision};
     renderSelection(profile, savedRevision);
-    if (!previewInProgress) void openPendingPreviews();
+    previewTask ??= openPendingPreviews();
   }
 
   function renderProfiles({refreshPreview = false} = {}) {
@@ -1779,8 +1778,7 @@
     edit["ftp-compare-revision"].addEventListener("click", () => void compareFtpRevision());
     edit["export-revision"].addEventListener("click", () => void downloadRevision());
     const listen = (id, action, focusAfter) => {
-      const failureStatus = id === "save-draft" ? edit["save-status"] : null;
-      edit[id].addEventListener("click", () => void runDraft(action, focusAfter, failureStatus));
+      edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
     };
     listen("open-draft", async () => {
       const payload = await requestDraft("", {
@@ -1844,14 +1842,20 @@
       }
       review = result;
     }, () => review?.blocked ? edit["undo-draft"] : edit["save-draft"]);
-    listen("save-draft", async () => {
-      const saved = await requestDraft("/save", {
-        revision: draft.revision, confirmation_token: review.confirmation_token,
-      });
-      if (saved.profile_id !== activeProfile.profile_id || saved.revision !== activeProfile.revision + 1) {
-        throw new Error("The save response was invalid.");
-      }
-      await finishDraft(`Saved revision ${saved.revision}.`);
+    edit["save-draft"].addEventListener("click", () => {
+      const restoreFocus = document.activeElement === edit["save-draft"];
+      void runDraft(async () => {
+        const saved = await requestDraft("/save", {
+          revision: draft.revision, confirmation_token: review.confirmation_token,
+        });
+        if (saved.profile_id !== activeProfile.profile_id || saved.revision !== activeProfile.revision + 1) {
+          throw new Error("The save response was invalid.");
+        }
+        await finishDraft(`Saved revision ${saved.revision}.`);
+        // The refreshed hierarchy can move the confirmation while the preview opens.
+        await previewTask;
+      }, () => restoreFocus && document.hasFocus() && document.activeElement === document.body
+        ? edit["edit-status"] : null, edit["save-status"]);
     });
     listen("discard-draft", async () => {
       await requestDraft("/discard", {revision: draft.revision});
