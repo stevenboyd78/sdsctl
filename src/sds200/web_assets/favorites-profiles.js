@@ -1481,15 +1481,17 @@
       text(edit["import-status"], "Choose a catalog and its HPD files, up to 16 MiB, plus a name and scanner model.");
       return;
     }
+    const submittedWithFocus = edit["import-form"].contains(document.activeElement);
     importBusy = true;
     syncDraftControls();
     text(edit["import-status"], "Creating the saved profile…");
+    let response;
     try {
       const uploads = [];
       for (const file of files) {
         uploads.push({filename: file.name, content: await readImportFile(file)});
       }
-      const response = await fetch(IMPORT_ENDPOINT, {
+      response = await fetch(IMPORT_ENDPOINT, {
         method: "POST",
         cache: "no-store",
         credentials: "same-origin",
@@ -1515,6 +1517,10 @@
     } finally {
       importBusy = false;
       syncDraftControls();
+      if (response?.status === 422 && submittedWithFocus
+          && document.hasFocus() && document.activeElement === document.body) {
+        edit["import-status"].focus();
+      }
     }
   }
 
