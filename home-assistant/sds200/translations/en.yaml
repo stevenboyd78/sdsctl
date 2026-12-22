@@ -2,7 +2,9 @@ configuration:
   scanner_host:
     name: Scanner host
     description: >-
-      LAN hostname or IP address of the Uniden SDS200 scanner.
+      LAN hostname or IP address of the Uniden SDS200 scanner. Use an address
+      that Home Assistant can reach. If you enter a hostname, Home Assistant
+      must be able to resolve it. Select Open Web UI on the App page.
   mqtt_topic_prefix:
     name: MQTT topic prefix
     description: >-
@@ -18,13 +20,15 @@ configuration:
     description: >-
       Begin two-stage setup by enabling the authenticated sdsctl daemon-client
       protocol with its matching Network port. The listener remains withheld
-      until its private identity and at least one client are prepared.
+      until its private identity and at least one client are prepared. Leave
+      this off if you only use the dashboard through Home Assistant.
   native_dashboard_enabled:
     name: Advanced native HTTPS dashboard
     description: >-
       Begin two-stage setup by enabling a password-authenticated HTTPS dashboard
       outside Home Assistant Ingress with its matching Network port. The
       listener remains withheld until its identity and password are prepared.
+      Leave this off if you only open the dashboard through Home Assistant.
   advanced_access_server_name:
     name: Advanced access server name
     description: >-
