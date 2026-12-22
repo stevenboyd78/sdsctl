@@ -1006,14 +1006,14 @@ class FavoritesEditorSession:
             raise FavoritesEditorError("Favorites editor has no changes to review.")
         return plan
 
-    def review(self) -> FavoritesEditorReview:
-        """Return the exact plan and, for USB, retain its qualified target."""
+    def review(self, *, refresh_usb_target: bool = False) -> FavoritesEditorReview:
+        """Return the exact plan, optionally qualifying the USB target again."""
 
         plan = self._review_plan()
         preflight = None
         if isinstance(self._storage, FavoritesUsbEditorStorage) and not plan.is_blocked:
             preflight = self._reviewed_usb_preflight
-            if preflight is None or preflight.plan != plan:
+            if refresh_usb_target or preflight is None or preflight.plan != plan:
                 self._reviewed_usb_preflight = None
                 preflight = self._storage.preflight(plan)
                 self._reviewed_usb_preflight = preflight

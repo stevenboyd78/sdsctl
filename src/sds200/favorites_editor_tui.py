@@ -1072,7 +1072,7 @@ class FavoritesEditorApp(App[None]):
         if self._manual_action_blocked():
             return
         try:
-            review = self.session.review()
+            review = self.session.review(refresh_usb_target=True)
         except FavoritesUsbWritePreflightError as error:
             self.query_one("#confirmation", Input).value = ""
             self._set_status(Content(f"Review unavailable: {error}"))

@@ -307,9 +307,9 @@ def test_manual_usb_cli_renders_recovery_status(
     assert not host_state.exists()
 
 
-@pytest.mark.parametrize("observed_loss", [False, True], ids=["replacement", "disconnect"])
+@pytest.mark.parametrize("transition", ["replacement", "disconnect", "review-again"])
 def test_manual_usb_review_refuses_a_same_path_replacement(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, observed_loss: bool,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transition: str,
 ) -> None:
     baseline = _ReadOnlyTestStorage(tmp_path).read_snapshot()
     mountinfo, dev_block, mount, favorites = _usb_write_fixture(
@@ -352,7 +352,7 @@ def test_manual_usb_review_refuses_a_same_path_replacement(
 
             mount.rename(detached)
             mountinfo.write_text("", encoding="utf-8")
-            if observed_loss:
+            if transition == "disconnect":
                 confirm.value = old.confirmation_token
                 app.action_execute()
                 assert "target_unavailable" in str(status.render())
@@ -376,10 +376,15 @@ def test_manual_usb_review_refuses_a_same_path_replacement(
             assert replacement.block_device != original.block_device
             assert replacement.snapshot == original.snapshot
 
+            if transition == "review-again":
+                app.action_review()
+                assert "Exact plan reviewed" in str(status.render())
+                assert session.review().confirmation_token != old.confirmation_token
+
             confirm.value = old.confirmation_token
             app.action_execute()
             assert (
-                "confirmation is stale" if observed_loss else "target_stale"
+                "target_stale" if transition == "replacement" else "confirmation is stale"
             ) in str(status.render())
             assert not host.exists()
             assert hpd.read_bytes() == detached_hpd.read_bytes() == document.content
