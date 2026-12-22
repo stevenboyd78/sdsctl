@@ -407,13 +407,16 @@ distribution path on Home Assistant OS.
    loading is harmless, and that the App never edits Home Assistant resource
    records. Confirm exactly one running App is required and no private
    Ingress value, URL, credential, or scanner address enters card configuration.
-8. Confirm the discovered SDS200 device exposes thirty-seven components, with
-   twenty-two default read-only entities, eight disabled-by-default diagnostics,
+8. Confirm the discovered SDS200 device exposes thirty-eight components, with
+   twenty-two default read-only entities, nine disabled-by-default diagnostics,
    four Hold switches, and Previous Channel, Next Channel, and Reconnect Scanner
    buttons. Enable PSI Activity, Weather Mode (Last Reported), Close Call Screen
    (Last Reported), Channel Type (Last Reported), Scanner Mute (Last Reported),
    Scanner Volume (Last Reported), Scanner Squelch (Last Reported), and
-   Configured Audio Outputs on the test device. Check PSI Activity on after a
+   Configured Audio Outputs on the test device. Enable Daemon Started At
+   (Last Reported) and verify that the next snapshot after a daemon restart
+   shows the new start time. Confirm the same start time after an MQTT or
+   scanner reconnect without a daemon restart. Check PSI Activity on after a
    confirmed update, off after update loss with the scanner still connected,
    and unavailable on disconnect. Confirm Close
    Call reports the literal `cc_searching` or `close_call` screen ID and becomes
