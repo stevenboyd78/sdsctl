@@ -334,6 +334,7 @@ class Sds200Card extends HTMLElement {
     this._card = null;
     this._states = {};
     this._unsubscribe = null;
+    this._contextGeneration = 0;
 
     this._updateStates = this._updateStates.bind(this);
 
@@ -344,6 +345,26 @@ class Sds200Card extends HTMLElement {
     if (this._unsubscribe !== null) {
       return;
     }
+
+    const generation = (this._contextGeneration ?? 0) + 1;
+    this._contextGeneration = generation;
+    let currentUnsubscribe = null;
+    const released = new WeakSet();
+    const releaseOnce = (unsubscribe) => {
+      if (
+        typeof unsubscribe === "function" &&
+        !released.has(unsubscribe)
+      ) {
+        released.add(unsubscribe);
+        unsubscribe();
+      }
+    };
+    const release = () => {
+      const unsubscribe = currentUnsubscribe;
+      currentUnsubscribe = null;
+      releaseOnce(unsubscribe);
+    };
+    this._unsubscribe = release;
 
     const event = new CustomEvent(
       "context-request",
@@ -356,19 +377,33 @@ class Sds200Card extends HTMLElement {
 
     event.context = "states";
     event.subscribe = true;
-    event.callback = this._updateStates;
+    event.callback = (states, unsubscribe) => {
+      if (generation !== this._contextGeneration) {
+        releaseOnce(unsubscribe);
+        return;
+      }
+      if (
+        typeof unsubscribe === "function" &&
+        unsubscribe !== currentUnsubscribe
+      ) {
+        release();
+        currentUnsubscribe = unsubscribe;
+      }
+      this._updateStates(states, release);
+    };
 
     this.dispatchEvent(event);
     this._render();
   }
 
   disconnectedCallback() {
-    if (typeof this._unsubscribe === "function") {
-      this._unsubscribe();
-    }
-
+    this._contextGeneration = (this._contextGeneration ?? 0) + 1;
+    const unsubscribe = this._unsubscribe;
     this._unsubscribe = null;
     this._states = {};
+    if (typeof unsubscribe === "function") {
+      unsubscribe();
+    }
   }
 
   setConfig(config) {
@@ -556,7 +591,7 @@ class Sds200Card extends HTMLElement {
 
       .hierarchy {
         margin: 0.25rem 0 0;
-        color: var(--sds200-card-muted, var(--secondary-text-color, #687078));
+        color: var(--sds200-card-muted, var(--secondary-text-color, var(--primary-text-color, #687078)));
         font-size: 0.9rem;
         overflow-wrap: anywhere;
       }
@@ -603,7 +638,7 @@ class Sds200Card extends HTMLElement {
 
       .label {
         margin: 0;
-        color: var(--sds200-card-muted, var(--secondary-text-color, #687078));
+        color: var(--sds200-card-muted, var(--secondary-text-color, var(--primary-text-color, #687078)));
         font-size: 0.72rem;
         font-weight: 600;
         text-transform: uppercase;
@@ -619,7 +654,7 @@ class Sds200Card extends HTMLElement {
       .configuration {
         margin: 0;
         padding: 0.8rem 1rem 1rem;
-        color: var(--sds200-card-muted, var(--secondary-text-color, #687078));
+        color: var(--sds200-card-muted, var(--secondary-text-color, var(--primary-text-color, #687078)));
         font-size: 0.85rem;
       }
 

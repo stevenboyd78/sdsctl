@@ -514,11 +514,11 @@ with one shared Ingress session manager and must be updated together; see the
 Home Assistant serves them to the frontend as:
 
 ```text
-/local/sds200/sds200-card.js?v=d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28
-/local/sds200/sds200-display-card.js?v=aa6a7f62a6b9e1c502af3b5f32217a540a491cb4cb6ed39ae796db21d51aea84
+/local/sds200/sds200-card.js?v=068b52a44495e3425d8041a4611e1389780b4f8bbcd9ebcb934db0e0e21881e5
+/local/sds200/sds200-display-card.js?v=883748f726a22f8895d330342b88b07edd6fbd34fcf9fd243174a99f7d8261fa
 /local/sds200/sds200-waterfall-card.js?v=792b85368fb679febd5e8dab120043c97ee30946623688c3bfe3661bf5f5168c
 /local/sds200/sds200-mimic-card.js?v=770f48eb8f08bd7be38f86688f7d0c4da057b4e1e78ce02482386a5c4b8e320a
-/local/sds200/sds200-cards.js?v=6dba1558bce689b902552ad9ebac7be271a72348c1a948559960ec24062955e6
+/local/sds200/sds200-cards.js?v=592c283308542dd319afc4b7942e191838af6da180ed3d045c26df78895536ba
 ```
 
 The `v` value is the exact SHA-256 of the installed JavaScript module. Home

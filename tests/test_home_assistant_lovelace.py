@@ -79,8 +79,20 @@ global.window = {{}};
 def test_lovelace_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-card.js?v="
-        "d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28"
+        "068b52a44495e3425d8041a4611e1389780b4f8bbcd9ebcb934db0e0e21881e5"
     )
+
+
+def test_compact_card_muted_text_falls_back_to_native_primary_text() -> None:
+    text = card_text()
+    fallback = (
+        "var(--sds200-card-muted, var(--secondary-text-color, "
+        "var(--primary-text-color, #687078)))"
+    )
+
+    for selector in (".hierarchy", ".label", ".configuration"):
+        block = text.split(f"{selector} {{", maxsplit=1)[1].split("}", maxsplit=1)[0]
+        assert f"color: {fallback};" in block
 
 
 def test_lovelace_card_packaged_asset_is_importable() -> None:
@@ -314,9 +326,10 @@ def test_lovelace_card_uses_supported_state_context_subscription() -> None:
     assert '"context-request"' in text
     assert 'event.context = "states";' in text
     assert "event.subscribe = true;" in text
-    assert "event.callback = this._updateStates;" in text
+    assert "event.callback = (states, unsubscribe) => {" in text
     assert "disconnectedCallback()" in text
-    assert "this._unsubscribe();" in text
+    assert "const unsubscribe = this._unsubscribe;" in text
+    assert "unsubscribe();" in text
 
     assert "set hass(value)" not in text
     assert "this._hass.states" not in text
@@ -357,6 +370,98 @@ process.stdout.write(JSON.stringify({rendered, unsubscribed}));
     assert result == {
         "rendered": ["Previous channel", "Previous channel", "—", "New channel", "New channel"],
         "unsubscribed": 2,
+    }
+
+
+def test_compact_remount_rejects_retired_state_context_callbacks() -> None:
+    result = run_card_javascript(
+        """
+const requests = [];
+const released = {old: 0, rotated: 0, retired: 0, fresh: 0};
+const card = Object.assign(Object.create(Sds200Card.prototype), {
+  _config: requireCardConfig({entities: {channel: "sensor.scanner_channel"}}),
+  _states: {},
+  _unsubscribe: null,
+  _render() {},
+  dispatchEvent(event) { requests.push(event); },
+});
+card._updateStates = card._updateStates.bind(card);
+card.connectedCallback();
+const oldRelease = () => { released.old += 1; };
+requests[0].callback(
+  {"sensor.scanner_channel": {state: "Initial channel"}},
+  oldRelease,
+);
+requests[0].callback(
+  {"sensor.scanner_channel": {state: "Handleless update"}},
+);
+const afterHandlelessUpdate = {
+  value: card._stateText("channel"),
+  released: {...released},
+};
+const rotatedRelease = () => { released.rotated += 1; };
+requests[0].callback(
+  {"sensor.scanner_channel": {state: "Current rotated channel"}},
+  rotatedRelease,
+);
+const afterRotation = {
+  value: card._stateText("channel"),
+  released: {...released},
+};
+card.disconnectedCallback();
+card.disconnectedCallback();
+const afterDisconnect = card._stateText("channel");
+requests[0].callback(
+  {"sensor.scanner_channel": {state: "Late retired channel"}},
+  oldRelease,
+);
+requests[0].callback(
+  {"sensor.scanner_channel": {state: "Second retired channel"}},
+  () => { released.retired += 1; },
+);
+const afterRetired = {
+  value: card._stateText("channel"),
+  unsubscribe: card._unsubscribe,
+};
+card.connectedCallback();
+const waiting = card._stateText("channel");
+requests[1].callback(
+  {"sensor.scanner_channel": {state: "Fresh channel"}},
+  () => { released.fresh += 1; },
+);
+const fresh = card._stateText("channel");
+card.disconnectedCallback();
+process.stdout.write(JSON.stringify({
+  afterHandlelessUpdate,
+  afterRotation,
+  afterDisconnect,
+  afterRetired: {
+    value: afterRetired.value,
+    unsubscribe: afterRetired.unsubscribe,
+  },
+  waiting,
+  fresh,
+  requestCount: requests.length,
+  released,
+}));
+"""
+    )
+
+    assert result == {
+        "afterHandlelessUpdate": {
+            "value": "Handleless update",
+            "released": {"old": 0, "rotated": 0, "retired": 0, "fresh": 0},
+        },
+        "afterRotation": {
+            "value": "Current rotated channel",
+            "released": {"old": 1, "rotated": 0, "retired": 0, "fresh": 0},
+        },
+        "afterDisconnect": "—",
+        "afterRetired": {"value": "—", "unsubscribe": None},
+        "waiting": "—",
+        "fresh": "Fresh channel",
+        "requestCount": 2,
+        "released": {"old": 1, "rotated": 1, "retired": 1, "fresh": 1},
     }
 
 
