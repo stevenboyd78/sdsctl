@@ -336,6 +336,55 @@ def test_tui_shutdown_finalizes_active_audio_recording(tmp_path: Path) -> None:
     asyncio.run(exercise())
 
 
+def test_tui_refreshes_skip_teardown_before_unmount(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def exercise() -> None:
+        output = tmp_path / "late-refresh.wav"
+        transport = FakeAudioTransport()
+        recorder = PcmuWavRecorder(output)
+        session = AudioRecordingSession(AudioStream(transport), recorder)
+        app = _app(session)
+        close_screens = app._close_all
+        ran_late_refresh = False
+
+        def late_refresh() -> None:
+            nonlocal ran_late_refresh
+            ran_late_refresh = True
+            assert not app.screen_stack
+            assert not app._shutdown_started.is_set()
+            transport.feed(AudioChunk(b"\xff" * 4))
+            assert session.snapshot() != app._audio_snapshot
+            app._poll_audio_state()
+            app._refresh_log_panel(force=True)
+            app._refresh_daemon_link()
+            app._refresh_responsive_view()
+
+        async def close_screens_with_pending_refresh() -> None:
+            await close_screens()
+            # Deliver the pending tick at this teardown boundary without a sleep.
+            timer = app.set_interval(0.25, late_refresh, pause=True)
+            await timer._tick(next_timer=0.0, count=1)
+
+        monkeypatch.setattr(app, "_close_all", close_screens_with_pending_refresh)
+        async with app.run_test(size=(100, 46)) as pilot:
+            await pilot.press("r")
+            await _wait_for_status(session, AudioSessionStatus.RECORDING)
+            transport.feed(AudioChunk(b"\xff" * 4))
+            app._poll_audio_state()
+            assert "Packets / samples: 1 / 4" in _plain(app.query_one("#audio", Static))
+
+        assert ran_late_refresh
+        assert session.status is AudioSessionStatus.STOPPED
+        assert not recorder.open
+        assert not app.audio_thread_alive
+        assert not app._poll_timers
+        with wave.open(str(output), "rb") as recording:
+            assert recording.getnframes() == 8
+
+    asyncio.run(exercise())
+
+
 def test_tui_audio_poll_skips_rendering_after_shutdown(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
