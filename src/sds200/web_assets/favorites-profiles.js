@@ -1862,9 +1862,18 @@
       }, () => restoreFocus && document.hasFocus() && document.activeElement === document.body
         ? edit["edit-status"] : null, edit["save-status"]);
     });
-    listen("discard-draft", async () => {
-      await requestDraft("/discard", {revision: draft.revision});
-      await finishDraft("Draft discarded.");
+    edit["discard-draft"].addEventListener("click", () => {
+      const restoreFocus = document.activeElement === edit["discard-draft"];
+      void runDraft(async () => {
+        await requestDraft("/discard", {revision: draft.revision});
+        await finishDraft("Draft discarded.");
+        await previewTask;
+        if (restoreFocus && document.hasFocus() && document.activeElement === document.body) {
+          const notice = edit["edit-status"];
+          notice.focus({preventScroll: true});
+          notice.scrollIntoView({block: "center"});
+        }
+      });
     });
     edit["cancel-entry"].addEventListener("click", () => {
       const row = hierarchyPreview?.rows.find(({node}) => node === entryNode);
