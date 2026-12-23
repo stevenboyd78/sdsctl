@@ -1161,7 +1161,8 @@ class ScannerTuiApp(App[None]):
 
     def _refresh_responsive_view(self) -> None:
         if (
-            self._mimic_screen is not None
+            not self._can_refresh_view()
+            or self._mimic_screen is not None
             or self._details_screen is not None
             or self._waterfall_screen is not None
         ):
@@ -1738,7 +1739,7 @@ class ScannerTuiApp(App[None]):
         self._refresh_log_panel()
 
     def _refresh_log_panel(self, *, force: bool = False) -> None:
-        if self._shutdown_started.is_set():
+        if not self._can_refresh_view():
             return
         snapshot = self._log_buffer.snapshot()
         if not force and snapshot.version == self._log_version:
@@ -2022,7 +2023,7 @@ class ScannerTuiApp(App[None]):
 
     def _refresh_daemon_link(self) -> None:
         if (
-            self._shutdown_started.is_set()
+            not self._can_refresh_view()
             or self._mimic_screen is not None
             or self._details_screen is not None
             or self._waterfall_screen is not None
@@ -2036,9 +2037,13 @@ class ScannerTuiApp(App[None]):
         )
         self._refresh_connection_panel(presentation, theme_roles_for(presentation))
 
+    def _can_refresh_view(self) -> bool:
+        # Textual stops the app before closing its screens and delivering Unmount.
+        return self.is_running and not self._shutdown_started.is_set()
+
     def _refresh_view(self) -> None:
         if (
-            self._shutdown_started.is_set()
+            not self._can_refresh_view()
             or self._mimic_screen is not None
             or self._waterfall_screen is not None
         ):
