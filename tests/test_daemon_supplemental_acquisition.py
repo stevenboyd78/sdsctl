@@ -138,19 +138,30 @@ def test_fixed_window_cannot_be_extended_by_demand(rig):
 
 def test_quota_never_permits_seventh_attempt(rig):
     assert rig.owner.arm()
-    for i, now in enumerate((10, 10.5, 12, 12.5, 14, 14.5), start=1):
+    for i, now in enumerate((10, 10.5, 12, 12.5, 14), start=1):
         rig.clock.now = now
         assert renew(rig) is not None
         wait_for(lambda i=i: len(rig.peer.reads) == i)
         wait_for(lambda: rig.owner._cache._pending is None)
+        assert rig.owner.status().read_attempts == i
+
+    # The sixth read can exhaust the quota before renew() returns.
+    rig.clock.now = 14.5
+    renew(rig)
+    wait_for(lambda: len(rig.peer.reads) == 6)
+    wait_for(lambda: rig.owner._cache._pending is None)
     assert rig.peer.reads == ["FQK", "DTM"] * 3
     captured = rig.owner.frames.supplemental_frame_set()
-    assert rig.owner.status().reason == "quota_exhausted"
+    assert captured is not None
+    status = rig.owner.status()
+    assert status.read_attempts == 6
+    assert status.reason == "quota_exhausted"
     rig.clock.now = 20
     assert rig.owner.renew(captured) is None
     assert not rig.owner.arm()
     Event().wait(0.03)
     assert len(rig.peer.reads) == 6
+    assert rig.owner.status().read_attempts == 6
 
 
 @pytest.mark.parametrize("change", ["model", "firmware", "trace", "runtime"])
