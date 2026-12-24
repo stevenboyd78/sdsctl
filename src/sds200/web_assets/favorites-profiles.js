@@ -613,9 +613,8 @@
       if (!donorsBySystem.has(systemId)) donorsBySystem.set(systemId, []);
       donorsBySystem.get(systemId).push(node);
     }
-    const departmentOccurrences = draft === null
-      ? new Map() : sameNameSiblingOccurrences(nodes, DEPARTMENT_KINDS);
-    const systemOccurrences = draft === null ? new Map() : sameNameSiblingOccurrences(nodes, SYSTEM_KINDS);
+    const departmentOccurrences = sameNameSiblingOccurrences(nodes, DEPARTMENT_KINDS);
+    const systemOccurrences = sameNameSiblingOccurrences(nodes, SYSTEM_KINDS);
     const collapsed = new Set();
     const content = document.createDocumentFragment();
     const rows = nodes.map((node) => {
