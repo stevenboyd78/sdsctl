@@ -786,6 +786,8 @@
   }
 
   function renderSelection(profile, historyRevision) {
+    const historical = historyRevision !== null;
+    const revision = historyRevision ?? profile.revision;
     configureRevisionHistory(profile, historyRevision);
     activeProfile = null;
     if (!downloadBusy && edit !== null) text(edit["export-status"], "");
@@ -793,14 +795,14 @@
     root.dataset.workspaceState = "preview-loading";
     status(selectionState, "foundation", "Opening preview");
     text(selectedName, profile.name);
-    text(selectedRevision, `Revision ${historyRevision ?? profile.revision}`);
+    text(selectedRevision, `Revision ${revision}`);
     text(metrics.compatibility, profile.compatibility.toUpperCase());
-    text(metrics.documents, String(profile.document_count));
-    text(metrics.revision, `${profile.revision} of ${profile.revision_count}`);
-    text(metrics.storage, formatBytes(profile.snapshot_bytes));
-    text(selectionMessage, historyRevision === null
-      ? "Opening the current saved revision."
-      : `Opening saved revision ${historyRevision}.`);
+    text(metrics.documents, historical ? "—" : String(profile.document_count));
+    text(metrics.revision, `${revision} of ${profile.revision_count}`);
+    text(metrics.storage, historical ? "—" : formatBytes(profile.snapshot_bytes));
+    text(selectionMessage, historical
+      ? `Opening saved revision ${revision}.`
+      : "Opening the current saved revision.");
     resetHierarchy("Loading path-free hierarchy…");
   }
 

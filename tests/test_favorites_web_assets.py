@@ -497,12 +497,22 @@ async function verify() {{
       || requests.filter((request) => request.url.endsWith("/profiles")).length !== listRequests) {{
     throw new Error("clearing the filter did not recover from the current summaries");
   }}
+  const assertUnloadedHistoryMetrics = (revision) => {{
+    if (nodes["favorites-metric-revision"].textContent !== revision
+        || nodes["favorites-metric-documents"].textContent !== "—"
+        || nodes["favorites-metric-storage"].textContent !== "—") {{
+      throw new Error("unloaded historical revision showed another revision's metrics");
+    }}
+  }};
   historyRevision.value = "3";
   historyForm.listeners.submit({{preventDefault() {{}}}});
+  assertUnloadedHistoryMetrics("3 of 5");
   await nextTurn();
   if (document.documentElement.dataset.revisionView !== "history"
-      || nodes["favorites-metric-revision"].textContent !== "3 of 5") {{
-    throw new Error("could not open historical revision 3");
+      || nodes["favorites-metric-revision"].textContent !== "3 of 5"
+      || nodes["favorites-metric-documents"].textContent !== "4"
+      || nodes["favorites-metric-storage"].textContent !== "6.0 KiB") {{
+    throw new Error("could not open the exact historical revision 3");
   }}
   summaries = [profile("profile_identifier_000001", "Portable", "sds100", 6)];
   refresh.listeners.click();
@@ -547,6 +557,14 @@ async function verify() {{
     }}
   }}
   previewError = 503;
+  historyRevision.value = "3";
+  openHistory();
+  await nextTurn();
+  if (document.documentElement.dataset.workspaceState !== "preview-unavailable"
+      || document.documentElement.dataset.revisionView !== "history") {{
+    throw new Error("ordinary historical failure changed the selected revision");
+  }}
+  assertUnloadedHistoryMetrics("3 of 6");
   choose("0");
   await nextTurn();
   if (document.documentElement.dataset.workspaceState !== "preview-unavailable"
