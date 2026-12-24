@@ -58,14 +58,37 @@ def publish_release(directory, outcome):
 def trial(tmp_path):
     directory = tmp_path / "guard"
     directory.mkdir(mode=0o700)
-    code = (
-        "import signal,sys,threading;from pathlib import Path;"
-        "from guard_supplemental_acceptance import supervise;"
-        "cancel=threading.Event();"
-        "signal.signal(signal.SIGTERM,lambda *_args:cancel.set());"
-        f"raise SystemExit(supervise([sys.executable,'-c',{CHILD!r},sys.argv[1]],"
-        "Path(sys.argv[1]),deadline_seconds=684,cancel=cancel))"
-    )
+    code = f"""
+import signal
+import sys
+from pathlib import Path
+from threading import Event
+from guard_supplemental_acceptance import supervise
+
+delay = Event()
+requested = False
+
+def stop(*_args):
+    # As in the shipped guardian, the signal handler only changes a flag.
+    global requested
+    requested = True
+
+class Cancellation:
+    def is_set(self):
+        return requested
+
+    def wait(self, seconds):
+        delay.wait(seconds)
+        return requested
+
+signal.signal(signal.SIGTERM, stop)
+raise SystemExit(supervise(
+    [sys.executable, '-c', {CHILD!r}, sys.argv[1]],
+    Path(sys.argv[1]),
+    deadline_seconds=684,
+    cancel=Cancellation(),
+))
+"""
     environment = {
         **os.environ,
         "PYTHONPATH": os.pathsep.join((str(SCRIPTS), str(SCRIPTS.parent / "src"))),
