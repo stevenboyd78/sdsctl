@@ -882,7 +882,10 @@
     }
   }
 
-  function requireProfileSignIn() {
+  function requireProfileSignIn({restoreHistoryFocus = false} = {}) {
+    const focused = document.activeElement;
+    const restoreFocus = restoreHistoryFocus && focused && focused !== document.body
+      && revisionHistory?.contains(focused);
     profiles = Object.freeze([]);
     visibleProfiles = [];
     if (compatibilityFilter instanceof HTMLSelectElement) compatibilityFilter.disabled = true;
@@ -890,6 +893,7 @@
     text(selectedRevision, "Revision —");
     Object.values(metrics).forEach((element) => text(element, "—"));
     renderFailure(true);
+    if (restoreFocus && document.hasFocus()) signIn?.focus();
   }
 
   function renderPreviewFailure(profile, revision) {
@@ -939,7 +943,7 @@
       });
       if (generation !== selectionGeneration) return;
       if (response.status === 401) {
-        requireProfileSignIn();
+        requireProfileSignIn({restoreHistoryFocus: true});
         return;
       }
       if (response.status !== 201) throw new Error("preview request failed");
@@ -973,7 +977,7 @@
       );
       if (generation !== selectionGeneration) return;
       if (nodesResponse.status === 401) {
-        requireProfileSignIn();
+        requireProfileSignIn({restoreHistoryFocus: true});
         return;
       }
       if (!nodesResponse.ok) throw new Error("preview navigation failed");
@@ -1954,11 +1958,14 @@
     const restoreFocus = document.activeElement === historyCurrent;
     historySelection = null;
     await loadProfiles();
-    if (restoreFocus && document.activeElement === document.body) {
-      const target = revisionHistory && !revisionHistory.hidden
-        ? revisionHistory.querySelector("summary") : refresh;
-      target?.focus();
+    if (!restoreFocus || !document.hasFocus() || document.activeElement !== document.body) return;
+    if (root.dataset.workspaceState === "profiles-login-required") {
+      signIn?.focus();
+      return;
     }
+    const target = revisionHistory && !revisionHistory.hidden
+      ? revisionHistory.querySelector("summary") : refresh;
+    target?.focus();
   });
   hierarchySearch?.addEventListener("input", filterHierarchy);
   refresh?.addEventListener("click", () => {
