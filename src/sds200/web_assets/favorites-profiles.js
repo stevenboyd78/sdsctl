@@ -1794,10 +1794,11 @@
       focusTarget?.focus();
     });
     listen("undo-draft", async () => {
-      showDraft(await requestDraft("/undo", {revision: draft.revision}));
+      showDraft(await requestDraft("/undo", {revision: draft.revision}), {keepSearch: true});
       text(edit["edit-status"], "Change undone.");
-      hierarchy.querySelector(".edit-entry")?.focus();
-    });
+    }, () => document.hasFocus() && document.activeElement === document.body
+      ? (hierarchySearch.value.trim() ? hierarchySearch : hierarchy.querySelector(".edit-entry"))
+      : null);
     listen("reload-draft", async () => showDraft(await requestDraft("")),
       () => document.activeElement === document.body
         ? (draft.dirty ? edit["review-draft"] : hierarchySearch) : null);
