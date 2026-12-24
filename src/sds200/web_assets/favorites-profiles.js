@@ -1799,7 +1799,7 @@
     }, () => document.hasFocus() && document.activeElement === document.body
       ? (hierarchySearch.value.trim() ? hierarchySearch : hierarchy.querySelector(".edit-entry"))
       : null);
-    listen("reload-draft", async () => showDraft(await requestDraft("")),
+    listen("reload-draft", async () => showDraft(await requestDraft(""), {keepSearch: true}),
       () => document.activeElement === document.body
         ? (draft.dirty ? edit["review-draft"] : hierarchySearch) : null);
     listen("review-draft", async () => {
