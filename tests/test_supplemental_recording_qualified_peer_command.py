@@ -541,6 +541,26 @@ def child(root):
                     return accepted_writer(*args, **kwargs)
 
                 patches.setattr(p, "_accepted_writer", compressed_handoff)
+            if config.get("compress_preparation_scheduler_time", False):
+                prepare = p.prepare_writer
+                # The device-independent fixture exercises the original chain, not
+                # wall time spent between permission consumption and publication.
+                # Use one time view for the two overlapping budgets and every input
+                # reread bound by them. Peer transport, clock witnesses and the
+                # native watch keep their original clocks.
+                with_preparation_time = (
+                    p,
+                    p.preflight,
+                    p.inputs_module,
+                    p.inputs_module.declarations,
+                    p.startups.publication,
+                )
+
+                def compressed_preparation(*args, **kwargs):
+                    with compressed_scheduler_time(patches, time_modules=with_preparation_time):
+                        return prepare(*args, **kwargs)
+
+                patches.setattr(p, "prepare_writer", compressed_preparation)
             if config.get("compress_publication_scheduler_time", False):
                 publication = p.startups.publication
                 publish = publication.Publisher.publish
@@ -1445,6 +1465,9 @@ def joined(helper, monkeypatch, tmp_path, configured, request):
                 fixed_release=fixed_release,
                 exit_after_result=options.get("exit_after_result", False),
                 compress_handoff_scheduler_time=compressed_handoff_time,
+                compress_preparation_scheduler_time=options.get(
+                    "compress_preparation_scheduler_time", False
+                ),
                 compress_publication_scheduler_time=options.get(
                     "compress_publication_scheduler_time", False
                 ),
@@ -2319,7 +2342,11 @@ def arm_original_watch(s, native_watch=None):
     "joined",
     [
         pytest.param(
-            dict(mode=mode, compress_final_acceptance_scheduler_time=True),
+            dict(
+                mode=mode,
+                compress_preparation_scheduler_time=mode == "pair",
+                compress_final_acceptance_scheduler_time=True,
+            ),
             id=mode,
         )
         for mode in (
