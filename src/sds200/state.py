@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields, replace
 from enum import StrEnum
+from math import isfinite
 from threading import RLock
 from typing import Literal
 
@@ -113,6 +114,7 @@ class StateChange:
 def snapshot_from_scanner_info(info: ScannerInfo) -> RadioStateSnapshot:
     """Convert parsed GSI or PSI XML into the shared immutable state snapshot."""
 
+    rssi = info.rssi
     return RadioStateSnapshot(
         mode=info.mode,
         screen=info.screen,
@@ -145,7 +147,7 @@ def snapshot_from_scanner_info(info: ScannerInfo) -> RadioStateSnapshot:
         volume=info.volume,
         squelch=info.squelch,
         signal=info.signal,
-        rssi=info.rssi,
+        rssi=rssi if rssi is None or isfinite(rssi) else None,
         battery=info.battery,
         p25_status=info.p25_status,
         mute=info.mute,

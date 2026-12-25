@@ -1,6 +1,7 @@
 import json
 import re
 from dataclasses import asdict
+from math import isfinite
 from pathlib import Path
 
 import pytest
@@ -480,12 +481,14 @@ def test_rssi_remains_json_safe_and_lossless_across_mode_update(
     assert info.raw_xml == malformed_xml
     assert info.node("Property") is not None
     assert info.node("Property").attributes["Rssi"] == malformed
+    assert info.rssi is not None and not isfinite(info.rssi)
     change = state.update(info)
     assert change is not None and change.fields == {"rssi"}
     assert (
         json.loads(json.dumps(asdict(state.snapshot), allow_nan=False))["rssi"] is None
     )
     assert state.snapshot.signal == signal
+    assert state.update(info) is None
 
     state.update(parser.parse("GSI", mode_xml))
     assert state.snapshot.rssi == valid_rssi
