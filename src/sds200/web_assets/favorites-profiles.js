@@ -1803,7 +1803,7 @@
     listen("reload-draft", async () => showDraft(await requestDraft(""), {keepSearch: true}),
       () => document.activeElement === document.body
         ? (draft.dirty ? edit["review-draft"] : hierarchySearch) : null);
-    listen("review-draft", async () => {
+    async function reviewDraft() {
       const result = (await requestDraft("/review", {revision: draft.revision})).review;
       if (result.workspace_id !== draft.workspace_id || result.revision !== draft.revision
           || !Array.isArray(result.edits)
@@ -1847,7 +1847,13 @@
         throw new Error("The review response was invalid.");
       }
       review = result;
-    }, () => review?.blocked ? edit["undo-draft"] : edit["save-draft"]);
+    }
+    edit["review-draft"].addEventListener("click", () => {
+      const restoreFocus = document.activeElement === edit["review-draft"];
+      void runDraft(reviewDraft, () => restoreFocus && document.hasFocus()
+        && (document.activeElement === document.body || document.activeElement === edit["review-draft"])
+        ? (review?.blocked ? edit["undo-draft"] : edit["save-draft"]) : null);
+    });
     edit["save-draft"].addEventListener("click", () => {
       const restoreFocus = document.activeElement === edit["save-draft"];
       void runDraft(async () => {
