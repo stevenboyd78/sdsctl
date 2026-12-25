@@ -615,6 +615,8 @@
     }
     const departmentOccurrences = sameNameSiblingOccurrences(nodes, DEPARTMENT_KINDS);
     const systemOccurrences = sameNameSiblingOccurrences(nodes, SYSTEM_KINDS);
+    const browseChannelOccurrences = draft === null
+      ? sameNameSiblingOccurrences(nodes, CHANNEL_KINDS) : new Map();
     const collapsed = new Set();
     const content = document.createDocumentFragment();
     const rows = nodes.map((node) => {
@@ -624,7 +626,8 @@
       item.dataset.depth = String(depth);
       const nameLabel = occurrenceLabel(
         node.name ?? node.kind.replaceAll("_", " "),
-        departmentOccurrences.get(node.node_id) ?? systemOccurrences.get(node.node_id),
+        departmentOccurrences.get(node.node_id) ?? systemOccurrences.get(node.node_id)
+          ?? browseChannelOccurrences.get(node.node_id),
       );
       const label = listFile && (node.kind === "favorites_list" || node.can_create_channel)
         ? `${nameLabel} (${listFile})` : channelLabel(nameLabel, node.kind, node.channel_qualifier);
