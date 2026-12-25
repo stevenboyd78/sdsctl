@@ -432,11 +432,13 @@ class RemoteMetadataPublisher:
                         metadata,
                     )
                     with self._condition:
-                        if self._stopping:
-                            publication.interrupt()
-                            return
-                        self._active_publication = publication
-                        self._active_secret_values = secret_values
+                        stopping = self._stopping
+                        if not stopping:
+                            self._active_publication = publication
+                            self._active_secret_values = secret_values
+                    if stopping:
+                        publication.interrupt()
+                        return
                     publication.publish()
                 except Exception as error:
                     publication_error = error
@@ -533,24 +535,26 @@ class RemoteMetadataPublisher:
                     "failed",
                     observed_at=observed_at,
                 )
-                self._condition.notify_all()
-                logger.error(
-                    "remote metadata destination exhausted retries "
-                    "name=%s endpoint=%s attempt=%d error=%s",
-                    self.config.name,
-                    self.config.endpoint,
-                    retry_attempt,
-                    safe_error,
+                delay = None
+            else:
+                delay = policy.delay_for(retry_attempt)
+                self._next_retry_delay = delay
+                self._set_state_locked(
+                    "backoff",
+                    observed_at=observed_at,
                 )
-                return True
-
-            delay = policy.delay_for(retry_attempt)
-            self._next_retry_delay = delay
-            self._set_state_locked(
-                "backoff",
-                observed_at=observed_at,
-            )
             self._condition.notify_all()
+
+        if delay is None:
+            logger.error(
+                "remote metadata destination exhausted retries "
+                "name=%s endpoint=%s attempt=%d error=%s",
+                self.config.name,
+                self.config.endpoint,
+                retry_attempt,
+                safe_error,
+            )
+            return True
 
         logger.warning(
             "remote metadata retry scheduled "

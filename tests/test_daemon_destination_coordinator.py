@@ -427,6 +427,126 @@ def test_coordinator_fans_out_state_and_connection_metadata() -> None:
     assert sink not in runtime.attached
 
 
+@pytest.mark.parametrize("rollback", [False, True])
+def test_metadata_callbacks_replay_current_state_after_destination_transition(
+    rollback: bool,
+) -> None:
+    order: list[str] = []
+    runtime = FakeRuntime(order)
+    factory = FakeFactory()
+    activating, release_start, retiring, release_stop = (Event() for _ in range(4))
+
+    class HeldSink(FakeSink):
+        def start(self) -> None:
+            activating.set()
+            assert release_start.wait(5)
+            super().start()
+
+    class HeldPublisher(FakeMetadataPublisher):
+        def stop(self) -> None:
+            retiring.set()
+            assert release_stop.wait(5)
+            super().stop()
+
+    old = playback("output")
+    new = DaemonPlaybackDestination(name="output", buffer_ms=500)
+    retained = playback("retained")
+    old_publisher = HeldPublisher("previous", order)
+    new_publisher = FakeMetadataPublisher("candidate", order)
+    retained_publisher = FakeMetadataPublisher("retained", order)
+    factory.entries["output"] = resources(old, FakeSink("previous", order), old_publisher)
+    factory.entries["retained"] = resources(
+        retained, FakeSink("retained", order), retained_publisher,
+    )
+    coordinator = DaemonDestinationCoordinator(runtime, factory=factory)
+    coordinator.replace(configuration(old, retained))
+    factory.entries["output"] = resources(
+        new, HeldSink("candidate", order, fail_start=rollback), new_publisher,
+    )
+    old_initial = list(old_publisher.submissions)
+    retained_initial = list(retained_publisher.submissions)
+
+    first = RadioStateSnapshot(channel="first while activating")
+    latest = RadioStateSnapshot(channel="latest before cutover")
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            transition = executor.submit(coordinator.replace, configuration(new, retained))
+            try:
+                assert activating.wait(2)
+                executor.submit(runtime.scanner.emit_state, first).result(timeout=1)
+                assert old_publisher.submissions == old_initial
+                assert new_publisher.submissions == []
+                if not rollback:
+                    release_start.set()
+                    assert retiring.wait(2)
+                    assert new_publisher.submissions == [(first, True)]
+                executor.submit(runtime.scanner.emit_state, latest).result(timeout=1)
+                executor.submit(runtime.scanner.emit_connection, False).result(timeout=1)
+                assert not transition.done()
+            finally:
+                release_start.set()
+                release_stop.set()
+
+            if rollback:
+                with pytest.raises(RuntimeError, match="secret sink startup"):
+                    transition.result(timeout=2)
+            else:
+                assert transition.result(timeout=2).clean
+
+        if rollback:
+            assert old_publisher.submissions == [*old_initial, (latest, False)]
+            assert new_publisher.submissions == []
+            assert coordinator.configuration == configuration(old, retained)
+        else:
+            assert old_publisher.submissions == old_initial
+            assert new_publisher.submissions == [(first, True), (latest, False)]
+            # A stale event that reached the callback late still reads current state.
+            coordinator._radio_state(first)
+            assert new_publisher.submissions[-1] == (latest, False)
+            assert coordinator.configuration == configuration(new, retained)
+        assert retained_publisher.submissions[:len(retained_initial)] == retained_initial
+        assert retained_publisher.submissions[len(retained_initial):] == (
+            [(latest, False)] if rollback else [(latest, False), (latest, False)]
+        )
+    finally:
+        coordinator.close()
+
+
+def test_closed_coordinator_ignores_inflight_callbacks_before_publisher_retirement() -> None:
+    runtime = FakeRuntime([])
+    factory = FakeFactory()
+    retiring, release = Event(), Event()
+
+    class HeldPublisher(FakeMetadataPublisher):
+        def stop(self) -> None:
+            retiring.set()
+            assert release.wait(5)
+            super().stop()
+
+    output = playback("output")
+    publisher = HeldPublisher("output", [])
+    factory.entries["output"] = resources(output, FakeSink("output", []), publisher)
+    coordinator = DaemonDestinationCoordinator(runtime, factory=factory)
+    coordinator.replace(configuration(output))
+    pending_callback = runtime.scanner._state_callbacks[0]
+    initial = list(publisher.submissions)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            closing = executor.submit(coordinator.close)
+            try:
+                assert retiring.wait(2)
+                callback = executor.submit(pending_callback, RadioStateSnapshot(channel="late"))
+                callback.result(timeout=1)
+                assert publisher.submissions == initial
+                assert not closing.done()
+            finally:
+                release.set()
+            closing.result(timeout=2)
+    finally:
+        coordinator.close()
+    assert not publisher.running
+
+
 def test_build_failure_has_no_runtime_side_effects() -> None:
     order: list[str] = []
     runtime = FakeRuntime(order)
