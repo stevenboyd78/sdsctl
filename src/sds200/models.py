@@ -574,7 +574,9 @@ class ScannerInfo:
 
     @property
     def rssi(self) -> float | None:
-        return self._floating(self._property("Rssi"))
+        """Return a finite scanner-reported RSSI, when present."""
+        value = self._floating(self._property("Rssi"))
+        return value if value is not None and isfinite(value) else None
 
     @property
     def battery(self) -> float | None:
