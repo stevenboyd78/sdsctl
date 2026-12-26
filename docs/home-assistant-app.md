@@ -516,9 +516,9 @@ Home Assistant serves them to the frontend as:
 ```text
 /local/sds200/sds200-card.js?v=068b52a44495e3425d8041a4611e1389780b4f8bbcd9ebcb934db0e0e21881e5
 /local/sds200/sds200-display-card.js?v=09ab5805fc0fa2d32c7757709ae212d0f73e8df3f0df9fba402966ab0857d166
-/local/sds200/sds200-waterfall-card.js?v=792b85368fb679febd5e8dab120043c97ee30946623688c3bfe3661bf5f5168c
+/local/sds200/sds200-waterfall-card.js?v=4313fb8c19bf3cff416921cb94b60d683b5ff2e3f753454c2166360dc736b953
 /local/sds200/sds200-mimic-card.js?v=770f48eb8f08bd7be38f86688f7d0c4da057b4e1e78ce02482386a5c4b8e320a
-/local/sds200/sds200-cards.js?v=15575ddd947a4c5fcbddb87c0229ba218b7768640e4be636402cf34ebd27cbb9
+/local/sds200/sds200-cards.js?v=9da812ebf73b5a2e7fc4feae3721f805f76f90c15158045be84244a0113fa9e1
 ```
 
 The `v` value is the exact SHA-256 of the installed JavaScript module. Home
@@ -790,10 +790,14 @@ input lines, reconnect delay, Canvas dimensions, device-pixel scaling, queued
 repaint work, and frame count are bounded. The stream is relative and
 uncalibrated; it is not a calibrated signal level or measurement instrument.
 The daemon refreshes typed Waterfall status at a separate bounded cadence, and
-every live frame can carry its current session snapshot. If the physical
-scanner's span changes, the card replaces its lower, center, upper, and marker
-labels with that scanner-reported range. A failed refresh preserves the last
-valid scale and does not interrupt frame delivery.
+every live frame can carry its current session snapshot.
+The frequency scale and pointer describe the displayed samples. A paused frame
+keeps its original scale. When the first frame with a changed span is
+displayed, the card starts new history for that span. Frames with unrecognized
+frequency bounds have no frequency labels. Before any frame is displayed, the
+scale can show the latest scanner-reported range.
+A failed status refresh preserves the daemon's last known range and frame
+delivery continues.
 
 When `show_pointer` is enabled, pointer or touch movement over either Canvas and
 the arrow, Home, and End keys move one shared vertical guide; Escape clears it.

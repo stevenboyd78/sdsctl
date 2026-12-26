@@ -290,6 +290,17 @@ function validWaterfallFrequencies(status) {
   });
 }
 
+function sameWaterfallSpan(previousStatus, currentStatus) {
+  const previous = validWaterfallFrequencies(previousStatus);
+  const current = validWaterfallFrequencies(currentStatus);
+  if (previous === null || current === null) {
+    return previous === current;
+  }
+  return previous.numbers.slice(0, 3).every(
+    (value, index) => value === current.numbers[index],
+  );
+}
+
 function waterfallHistoryPolicy(mode, value) {
   if (mode === "frames") {
     const frames = Number(value);
@@ -641,6 +652,7 @@ class Sds200WaterfallCard extends HTMLElement {
     this._paused = false;
     this._history = [];
     this._latestFrame = null;
+    this._frameWaterfallStatus = null;
     this._pointerRatio = null;
     this._lastSequence = null;
     this._lastFrameAt = null;
@@ -885,10 +897,10 @@ class Sds200WaterfallCard extends HTMLElement {
         line-height: 1.25;
       }
       .status[data-state="live"] {
-        color: var(--sds200-waterfall-success, var(--success-color, #2e7d32));
+        color: var(--sds200-waterfall-success, inherit);
       }
       .status[data-state="error"] {
-        color: var(--sds200-waterfall-error, var(--error-color, #b71c1c));
+        color: var(--sds200-waterfall-error, inherit);
       }
       .actions {
         flex: 0 0 auto;
@@ -1089,6 +1101,9 @@ class Sds200WaterfallCard extends HTMLElement {
     this._clearButton.addEventListener("click", () => {
       this._history = [];
       this._latestFrame = null;
+      this._frameWaterfallStatus = null;
+      this._renderScale();
+      this._renderPointer();
       this._schedulePaint();
     });
     this._actions.append(this._pauseButton, this._clearButton);
@@ -1251,6 +1266,12 @@ class Sds200WaterfallCard extends HTMLElement {
     this._schedulePaint();
   }
 
+  _visibleWaterfallStatus() {
+    return this._latestFrame === null
+      ? waterfallRecordObject(this._checkpoint).waterfall_status
+      : this._frameWaterfallStatus;
+  }
+
   _renderPointer() {
     if (this._pointerReadout === undefined) {
       return;
@@ -1261,7 +1282,7 @@ class Sds200WaterfallCard extends HTMLElement {
       return;
     }
     const pointer = waterfallPointerFrequency(
-      waterfallRecordObject(this._checkpoint).waterfall_status,
+      this._visibleWaterfallStatus(),
       this._pointerRatio,
     );
     this._pointerReadout.textContent = pointer === null
@@ -1324,6 +1345,7 @@ class Sds200WaterfallCard extends HTMLElement {
     this._lastFrameAt = null;
     this._frameTimes = [];
     this._latestFrame = null;
+    this._frameWaterfallStatus = null;
     this._checkpoint = {};
     this._queueLoss = 0;
     this._overflows = 0;
@@ -1332,6 +1354,7 @@ class Sds200WaterfallCard extends HTMLElement {
     if (clearHistory) {
       this._history = [];
     }
+    this._renderScale();
     this._renderPointer();
     this._renderTelemetry();
     this._schedulePaint();
@@ -1593,8 +1616,11 @@ class Sds200WaterfallCard extends HTMLElement {
     );
     this._checkpoint = snapshot;
     this._renderTelemetry();
-    this._renderScale();
-    this._renderPointer();
+    if (this._latestFrame === null) {
+      this._renderScale();
+      this._renderPointer();
+      this._schedulePaint();
+    }
   }
 
   _applyRecord(value) {
@@ -1640,13 +1666,23 @@ class Sds200WaterfallCard extends HTMLElement {
       (time) => now - time <= 5000,
     );
     if (!this._paused) {
+      const status = waterfallRecordObject(this._checkpoint).waterfall_status;
+      if (
+        this._latestFrame !== null &&
+        !sameWaterfallSpan(this._frameWaterfallStatus, status)
+      ) {
+        this._history = [];
+      }
       this._latestFrame = frame;
+      this._frameWaterfallStatus = status;
       this._history.push({values: frame, receivedAt: now});
       this._history = pruneWaterfallHistory(
         this._history,
         this._historyPolicy,
         now,
       );
+      this._renderScale();
+      this._renderPointer();
       this._schedulePaint();
     }
     this._renderTelemetry();
@@ -1688,7 +1724,7 @@ class Sds200WaterfallCard extends HTMLElement {
 
   _renderScale() {
     const frequencies = validWaterfallFrequencies(
-      waterfallRecordObject(this._checkpoint).waterfall_status,
+      this._visibleWaterfallStatus(),
     );
     const values = frequencies === null
       ? ["Unavailable", "Unavailable", "Unavailable"]
@@ -1932,7 +1968,7 @@ class Sds200WaterfallCard extends HTMLElement {
     }
 
     const frequencies = validWaterfallFrequencies(
-      waterfallRecordObject(this._checkpoint).waterfall_status,
+      this._visibleWaterfallStatus(),
     );
     if (frequencies !== null) {
       for (const [canvas, size] of [
@@ -1952,7 +1988,7 @@ class Sds200WaterfallCard extends HTMLElement {
     }
     const pointer = this._config.show_pointer
       ? waterfallPointerFrequency(
-        waterfallRecordObject(this._checkpoint).waterfall_status,
+        this._visibleWaterfallStatus(),
         this._pointerRatio,
       )
       : null;
