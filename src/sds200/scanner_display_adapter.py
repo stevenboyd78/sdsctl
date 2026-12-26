@@ -386,7 +386,8 @@ def _project(info: ScannerInfo, sequence: int, received_at: float) -> _Observati
         recording=_bounded_text(snapshot.recording),
         volume=_bounded_level(snapshot.volume),
         squelch=_bounded_level(snapshot.squelch),
-        rssi=_bounded_rssi(snapshot.rssi),
+        # Keep reported invalid RSSI distinct from missing in this display cache.
+        rssi=_bounded_rssi(selected.rssi),
     )
     return _Observation(
         sequence,
