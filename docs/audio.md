@@ -368,13 +368,17 @@ The same inventory is available from the command line.
 ```bash
 sdsctl recordings list ~/scanner-recordings
 sdsctl recordings list ~/scanner-recordings --match dispatch --json
+sdsctl recordings list ~/scanner-recordings --scanner-match "Central Dispatch"
 ```
 
 `--match` finds a case-insensitive substring in each inventory-relative path,
-including its directory names. JSON retains the exact paths, the total count
-before filtering, and any scan issues. A search with no matches succeeds with
-an empty list. Listing and filtering leave WAV files and metadata sidecars in
-place and use no scanner connection.
+including its directory names. `--scanner-match` looks for a case-insensitive
+substring in System, Department, Channel or Site labels captured at the start
+or end of a recording. It searches valid sidecars paired with a recording.
+When you specify both filters, an entry must match both. JSON retains the exact
+paths, the total count before filtering and any scan issues. A search with no
+matches succeeds with an empty list. Listing and filtering leave WAV files and
+metadata sidecars in place and use no scanner connection.
 
 ## Recording retention planning
 
