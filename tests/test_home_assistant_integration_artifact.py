@@ -127,6 +127,71 @@ def test_client_accepts_only_one_app_alias_and_exact_protocol_shape() -> None:
             client._parse_capability(payload)
 
 
+def test_bridge_key_matches_the_app_alphabet_and_length() -> None:
+    _reset_package()
+    _install_aiohttp_stub()
+    client = _load("client")
+
+    for length in (43, 512):
+        valid = ("Ab0-_" * length)[:length]
+        assert client.normalize_bridge_key(valid) == valid
+
+    valid = "a" * 43
+    for invalid in (
+        None,
+        valid[:-1],
+        "a" * 513,
+        valid + "\n",
+        valid + "=",
+        *(f"{valid}{character}{valid}" for character in " :/\t\r\n\0é"),
+    ):
+        with pytest.raises(ValueError, match="Bridge key has an invalid shape"):
+            client.normalize_bridge_key(invalid)
+
+
+@pytest.mark.parametrize("recorded_key", [{}, {"bridge_key": "a" * 43 + "="}])
+def test_setup_requests_reauthentication_before_opening_a_client(
+    monkeypatch: pytest.MonkeyPatch,
+    recorded_key: dict[str, str],
+) -> None:
+    _reset_package()
+    _install_aiohttp_stub()
+
+    class ConfigEntryAuthFailed(Exception):
+        pass
+
+    def unexpected_session(hass: object) -> None:
+        pytest.fail("Invalid bridge configuration requested an HTTP session")
+
+    stubs = {
+        "homeassistant.config_entries": {"ConfigEntry": object},
+        "homeassistant.core": {"HomeAssistant": object},
+        "homeassistant.exceptions": {
+            "ConfigEntryAuthFailed": ConfigEntryAuthFailed,
+            "ConfigEntryNotReady": type("ConfigEntryNotReady", (Exception,), {}),
+        },
+        "homeassistant.helpers.aiohttp_client": {
+            "async_get_clientsession": unexpected_session,
+        },
+        f"{PACKAGE}.http": {
+            "SdsctlLiveAudioView": object,
+            "SdsctlMediaSourceArtworkView": object,
+        },
+    }
+    for name, members in stubs.items():
+        stub = ModuleType(name)
+        stub.__dict__.update(members)
+        monkeypatch.setitem(sys.modules, name, stub)
+
+    integration = _load("__init__")
+    entry = SimpleNamespace(
+        data={"app_host": "local-sds200", "app_port": 8100, **recorded_key}
+    )
+
+    with pytest.raises(ConfigEntryAuthFailed, match="bridge key"):
+        asyncio.run(integration.async_setup_entry(SimpleNamespace(), entry))
+
+
 def _install_media_source_stubs() -> None:
     homeassistant = ModuleType("homeassistant")
     components = ModuleType("homeassistant.components")

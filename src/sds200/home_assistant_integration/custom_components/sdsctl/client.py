@@ -25,6 +25,7 @@ _APP_HOST_PATTERN = re.compile(
 )
 _MAX_CONTROL_RESPONSE_BYTES = 16_384
 _TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43,128}$", re.ASCII)
+_BRIDGE_KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]{43,512}", re.ASCII)
 
 
 class SdsctlClientError(RuntimeError):
@@ -79,9 +80,9 @@ def normalize_app_port(value: object) -> int:
 
 
 def normalize_bridge_key(value: object) -> str:
-    if not isinstance(value, str) or not 43 <= len(value) <= 512:
-        raise ValueError("Bridge key has an invalid shape.")
-    if value.strip() != value or "\x00" in value or not value.isascii():
+    """Accept the bare URL-safe bridge key supported by the App."""
+
+    if not isinstance(value, str) or not _BRIDGE_KEY_PATTERN.fullmatch(value):
         raise ValueError("Bridge key has an invalid shape.")
     return value
 
