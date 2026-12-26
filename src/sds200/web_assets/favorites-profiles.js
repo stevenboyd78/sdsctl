@@ -798,6 +798,7 @@
     if (!downloadBusy && edit !== null) text(edit["export-status"], "");
     syncDraftControls();
     root.dataset.workspaceState = "preview-loading";
+    text(sourceState, "");
     status(selectionState, "foundation", "Opening preview");
     text(selectedName, profile.name);
     text(selectedRevision, `Revision ${revision}`);
@@ -1975,7 +1976,12 @@
     const revision = Number(historyRevision.value);
     if (profile && positiveInteger(revision) && revision < profile.revision) {
       text(edit?.["edit-status"] ?? null, "");
+      const focused = document.activeElement;
       selectProfile(profile, revision);
+      if (focused && (focused === historyRevision || focused === event.submitter)
+          && document.activeElement === focused) {
+        focused.scrollIntoView({block: "nearest"});
+      }
     }
   });
   historyCurrent?.addEventListener("click", async () => {
