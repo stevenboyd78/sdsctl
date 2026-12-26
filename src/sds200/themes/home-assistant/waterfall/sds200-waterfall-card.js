@@ -900,7 +900,7 @@ class Sds200WaterfallCard extends HTMLElement {
         color: var(--sds200-waterfall-success, inherit);
       }
       .status[data-state="error"] {
-        color: var(--sds200-waterfall-error, var(--error-color, #b71c1c));
+        color: var(--sds200-waterfall-error, inherit);
       }
       .actions {
         flex: 0 0 auto;
