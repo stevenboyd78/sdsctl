@@ -1533,13 +1533,16 @@
       const located = await showImportedProfile(profile, edit["import-form"], edit["import-status"]);
       focusStatus = !located;
     } catch {
+      focusStatus = true;
       text(edit["import-status"], "Could not confirm the import. Refresh profiles before retrying.");
     } finally {
       importBusy = false;
       syncDraftControls();
       if (focusStatus && submittedWithFocus
           && document.hasFocus() && document.activeElement === document.body) {
-        edit["import-status"].focus();
+        const notice = edit["import-status"];
+        notice.focus({preventScroll: true});
+        notice.scrollIntoView({block: "center"});
       }
     }
   }
