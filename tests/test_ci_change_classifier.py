@@ -92,6 +92,7 @@ def test_only_documentation_paths_select_the_bounded_scope() -> None:
 
     assert not decision.full_suite
     assert decision.scope == "documentation"
+    assert not decision.shared_browser_audits
     assert decision.changed_paths == ("CHANGELOG.md", "README.md", "docs/web-dashboard.md")
 
 
@@ -108,6 +109,7 @@ def test_only_favorites_paths_select_the_component_scope() -> None:
 
     assert not decision.full_suite
     assert decision.scope == "favorites-web"
+    assert decision.shared_browser_audits
     assert decision.changed_paths == (
         "docs/favorites-web-workspace.md",
         "src/sds200/favorites_editor.py",
@@ -115,6 +117,43 @@ def test_only_favorites_paths_select_the_component_scope() -> None:
         "src/sds200/web_assets/favorites-workspace.html",
         "tests/test_favorites_editor.py",
     )
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "favorites-appearance.js",
+        "favorites-profiles.js",
+        "favorites-workspace.css",
+        "favorites-workspace.html",
+    ],
+)
+def test_editor_assets_keep_favorites_ci_without_shared_browser_audits(name: str) -> None:
+    decision = classify_paths([f"src/sds200/web_assets/{name}", "CHANGELOG.md"])
+
+    assert decision.scope == "favorites-web"
+    assert not decision.full_suite
+    assert not decision.shared_browser_audits
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/sds200/favorites_storage_local.py",
+        "src/sds200/favorites_storage_usb.py",
+        "src/sds200/scanner_display_profile_favorites.py",
+        "src/sds200/web_assets/favorites-future.js",
+        "tests/test_favorites_web_assets.py",
+        "tests/fixtures/favorites/example.txt",
+        "docs/favorites-web-workspace.md",
+    ],
+)
+def test_mixed_editor_and_other_favorites_paths_keep_shared_browser_audits(path: str) -> None:
+    decision = classify_paths(["src/sds200/web_assets/favorites-profiles.js", path])
+
+    assert decision.scope == "favorites-web"
+    assert not decision.full_suite
+    assert decision.shared_browser_audits
 
 
 def test_favorites_preview_and_release_note_select_the_component_scope() -> None:
@@ -129,6 +168,7 @@ def test_favorites_preview_and_release_note_select_the_component_scope() -> None
 
     assert not decision.full_suite
     assert decision.scope == "favorites-web"
+    assert decision.shared_browser_audits
     assert decision.changed_paths == tuple(sorted(paths))
 
 
@@ -152,6 +192,7 @@ def test_changelog_does_not_reduce_ci_for_shared_or_unknown_changes(
 
     assert decision.full_suite
     assert decision.scope == "full"
+    assert decision.shared_browser_audits
 
 
 @pytest.mark.parametrize(
@@ -170,6 +211,7 @@ def test_empty_unknown_and_mixed_changes_fail_closed(paths: list[str]) -> None:
 
     assert decision.full_suite
     assert decision.scope == "full"
+    assert decision.shared_browser_audits
 
 
 def test_untrusted_path_text_is_not_copied_into_workflow_output_reason() -> None:
@@ -215,6 +257,7 @@ def test_unresolvable_revisions_require_full_ci(tmp_path: Path) -> None:
 
     assert decision.full_suite
     assert decision.scope == "full"
+    assert decision.shared_browser_audits
     assert decision.reason == "changed paths could not be determined safely"
     assert decision.changed_paths == ()
 
@@ -282,6 +325,7 @@ def test_git_diff_keeps_favorites_to_shared_rename_in_full_scope(
 
     assert decision.full_suite
     assert decision.scope == "full"
+    assert decision.shared_browser_audits
     assert decision.changed_paths == (
         "src/sds200/favorites_editor.py",
         "src/sds200/web_dashboard.py",
@@ -314,6 +358,7 @@ def test_favorites_and_changelog_pull_request_is_targeted_but_push_is_always_ful
     assert not pull_request.full_suite
     assert pull_request.scope == "favorites-web"
     assert push.full_suite
+    assert push.shared_browser_audits
     assert push.scope == "full"
     assert push.changed_paths == ("CHANGELOG.md", "src/sds200/favorites_editor.py")
 
@@ -343,6 +388,7 @@ def test_documentation_push_is_always_full(tmp_path: Path) -> None:
     assert not pull_request.full_suite
     assert pull_request.scope == "documentation"
     assert push.full_suite
+    assert push.shared_browser_audits
     assert push.scope == "full"
     assert push.changed_paths == ("docs/favorites-web.md",)
 
@@ -367,10 +413,13 @@ def test_cli_writes_stable_github_outputs(
     assert output.read_text(encoding="utf-8").splitlines() == [
         "full_suite=true",
         "scope=full",
+        "shared_browser_audits=true",
         "changed_count=0",
         "reason=a non-diff event requires full CI",
     ]
-    assert "Full suite: yes" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "Full suite: yes" in printed
+    assert "Shared browser audits: yes" in printed
 
 
 def test_ci_workflow_runs_the_classifier_before_any_selective_job() -> None:
@@ -386,7 +435,15 @@ def test_ci_workflow_runs_the_classifier_before_any_selective_job() -> None:
     assert "github.event.pull_request.base.sha || github.event.before" in classify
     assert "github.event.pull_request.head.sha || github.sha" in classify
     assert "Require recognized validation scope" in classify
-    assert "true:full|false:documentation|false:favorites-web" in classify
+    assert "shared_browser_audits: ${{ steps.scope.outputs.shared_browser_audits }}" in classify
+    assert 'case "$FULL_SUITE:$SCOPE:$SHARED_BROWSER_AUDITS" in' in classify
+    for route in (
+        "true:full:true",
+        "false:documentation:false",
+        "false:favorites-web:true",
+        "false:favorites-web:false",
+    ):
+        assert route in classify
     assert "paths-ignore:" not in workflow
     assert "Pytest Favorites subsystem" in test_job
     assert "tests/test_favorites_*.py" in test_job
