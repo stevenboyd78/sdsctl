@@ -1790,14 +1790,17 @@
     const listen = (id, action, focusAfter) => {
       edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
     };
-    listen("open-draft", async () => {
-      const payload = await requestDraft("", {
-        profile_id: activeProfile.profile_id, profile_revision: activeProfile.revision,
-      });
-      const keepSearch = Boolean(hierarchySearch.value.trim());
-      showDraft(payload, {keepSearch});
-      const focusTarget = keepSearch ? hierarchySearch : hierarchy.querySelector(".edit-entry");
-      focusTarget?.focus();
+    edit["open-draft"].addEventListener("click", () => {
+      const restoreFocus = document.activeElement === edit["open-draft"];
+      void runDraft(async () => {
+        const payload = await requestDraft("", {
+          profile_id: activeProfile.profile_id, profile_revision: activeProfile.revision,
+        });
+        showDraft(payload, {keepSearch: Boolean(hierarchySearch.value.trim())});
+      }, () => restoreFocus && document.hasFocus()
+        && (document.activeElement === document.body || document.activeElement === edit["open-draft"])
+        ? (hierarchySearch.value.trim() ? hierarchySearch : hierarchy.querySelector(".edit-entry"))
+        : null);
     });
     listen("undo-draft", async () => {
       showDraft(await requestDraft("/undo", {revision: draft.revision}), {keepSearch: true});
