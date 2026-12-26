@@ -1975,7 +1975,8 @@
       void runDraft(async () => {
         showDraft(await requestDraft(`/${operation}`, body));
         text(edit["edit-status"], "Change is ready to review.");
-      }, () => edit["review-draft"].disabled ? edit["undo-draft"] : edit["review-draft"]);
+      }, () => edit["review-draft"].disabled ? edit["undo-draft"] : edit["review-draft"],
+      creating ? edit["edit-status"] : undefined);
     });
     syncDraftControls();
   }
