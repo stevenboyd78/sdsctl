@@ -768,6 +768,7 @@ body.dataset.profileEditing = "true";
 global.document = {
   activeElement: body,
   body,
+  hasFocus: () => true,
   documentElement: {dataset: {}},
   querySelector: (selector) => nodes[selector.slice(1)] ?? null,
   getElementById: (id) => nodes[id] ?? null,
@@ -891,7 +892,9 @@ async function verify() {
   const edit = Object.fromEntries(editNames.map((name) => [name, nodes[`favorites-${name}`]]));
   if (edit["open-draft"].disabled) throw new Error("profile was not editable");
   if (scenario === "export") {
+    edit["export-revision"].focus();
     edit["export-revision"].listeners.click();
+    document.activeElement = body; // The browser blurs the disabled button while the request runs.
     await settle();
     const exports = requests.filter(({url}) => url === EXPORT);
     if (exports.length !== 1) throw new Error(`export request count ${exports.length}`);
@@ -915,6 +918,8 @@ async function verify() {
         || !nodes["favorites-sign-in"].hidden || edit["export-revision"].disabled
         || edit["export-status"].textContent !== `Export failed ${failureStatus}.`) {
       throw new Error("ordinary export failure changed profile recovery");
+    } else if (document.activeElement !== edit["export-revision"]) {
+      throw new Error("ordinary export failure lost keyboard focus");
     }
     return;
   }

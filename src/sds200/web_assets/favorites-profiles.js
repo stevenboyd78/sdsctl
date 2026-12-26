@@ -1405,7 +1405,10 @@
 
   async function downloadRevision() {
     if (activeProfile === null || downloadBusy || draft !== null || draftBusy) return;
-    const {profile_id, revision, compatibility, name} = activeProfile;
+    const profile = activeProfile;
+    const downloadButton = edit["export-revision"];
+    const restoreFocus = document.activeElement === downloadButton;
+    const {profile_id, revision, compatibility, name} = profile;
     const archiveFilename = `favorites-${compatibility}-r${revision}.zip`;
     downloadBusy = true;
     syncDraftControls();
@@ -1453,6 +1456,10 @@
     } finally {
       downloadBusy = false;
       syncDraftControls();
+      if (restoreFocus && activeProfile === profile && !downloadButton.disabled
+          && document.hasFocus() && document.activeElement === document.body) {
+        downloadButton.focus({preventScroll: true});
+      }
     }
   }
 
