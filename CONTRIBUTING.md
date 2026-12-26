@@ -68,11 +68,14 @@ The ordinary CI workflow classifies each pull request before selecting tests.
 
 The Documentation and package job checks links, fonts, the screenshot gallery,
 screenshot repeatability and built distributions for every scope. It runs the
-Real-Chrome Dashboard and Mimic audits for Favorites-only and Full validation.
-Those scopes also run the separate Real-Chrome Favorites acceptance job with
-temporary HTTPS fixtures and a loopback-only network namespace. The classifier
-checks both sides of a rename. An unresolved comparison selects full CI, and
-a classifier job failure blocks CI.
+Real-Chrome Dashboard and Mimic audits for Full validation and for Favorites
+changes outside the four dedicated editor assets (appearance script, profiles
+script, workspace stylesheet, and workspace HTML). A change confined to these
+assets may also include a root changelog entry and still skip the two shared
+audits. All Favorites and Full validation runs retain the separate Real-Chrome
+Favorites acceptance job with temporary HTTPS fixtures and a loopback-only
+network namespace. The classifier checks both sides of a rename. An unresolved
+comparison selects full CI, and a classifier job failure blocks CI.
 
 The selective policy applies only to the ordinary CI workflow. Release and image
 validation/publication workflows retain their existing independent gates. Test
