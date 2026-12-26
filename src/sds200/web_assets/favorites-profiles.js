@@ -686,7 +686,9 @@
           options.append(new Option("Choose a source channel", ""));
           for (const source of copySources) {
             const department = byId.get(source.parent_node_id)?.name || "Unnamed department";
-            const sourceName = source.name || "Unnamed channel";
+            const qualifier = source.channel_qualifier;
+            const sourceName = channelLabel(source.name || "Unnamed channel", source.kind,
+              qualifier?.[0] === "tuning" ? undefined : qualifier);
             const value = source.kind === "conventional_channel"
               ? `${source.channel_value} MHz` : source.channel_value;
             options.append(new Option(`${sourceName} · ${value} · ${department}`, source.node_id));
