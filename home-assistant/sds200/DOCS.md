@@ -441,9 +441,9 @@ Home Assistant serves them to the frontend as:
 ```text
 /local/sds200/sds200-card.js?v=068b52a44495e3425d8041a4611e1389780b4f8bbcd9ebcb934db0e0e21881e5
 /local/sds200/sds200-display-card.js?v=09ab5805fc0fa2d32c7757709ae212d0f73e8df3f0df9fba402966ab0857d166
-/local/sds200/sds200-waterfall-card.js?v=792b85368fb679febd5e8dab120043c97ee30946623688c3bfe3661bf5f5168c
+/local/sds200/sds200-waterfall-card.js?v=3cc7b84e0d6247c81e9beab1db3cd8c29fdbb43c447677450e719e1aeb74808a
 /local/sds200/sds200-mimic-card.js?v=770f48eb8f08bd7be38f86688f7d0c4da057b4e1e78ce02482386a5c4b8e320a
-/local/sds200/sds200-cards.js?v=15575ddd947a4c5fcbddb87c0229ba218b7768640e4be636402cf34ebd27cbb9
+/local/sds200/sds200-cards.js?v=266f2f02bde271b8ad199a841363812c40e888103f35267c8cb40746c29ce2b9
 ```
 
 The four byte-identical modules are independently packaged under
@@ -466,12 +466,12 @@ records; the App never edits those records. HACS is not required. **SDS200 Scann
 read-only compact card. **SDS200 Display** adds Simple, Detail, Search/Close
 Call, Weather, and Tone-Out layouts with Color, Black on White, and White on
 Black palettes. **SDS200 Waterfall** adds a bounded responsive Canvas view of
-the authenticated App's relative, uncalibrated waterfall stream. Its live scale
-follows valid scanner-reported span changes; the graphical editor normalizes
+the authenticated App's relative, uncalibrated waterfall stream. Its scale follows
+the span of the displayed samples; the graphical editor normalizes
 60, 120, and 240-frame history choices, offers an explicit 15-, 30-, or
 60-second alternative, and accepts Home Assistant-owned section layout metadata
 without treating it as card configuration. An optional display-only frequency
-pointer interpolates the valid live span without sending scanner commands. All
+pointer interpolates the valid displayed span without sending scanner commands. All
 four graphical editors also offer the same 21 System web palettes as
 independent, presentation-only per-card choices. **Mimic-SDS** renders the
 accepted display profile and live PSI frame as a read-only reconstruction; it
@@ -650,6 +650,11 @@ shared scanner-side waterfall session. Hiding, removing, or disconnecting a card
 aborts its stream; releasing the final live card stops waterfall demand. Pause
 freezes only visual history, remains connected, and accumulates no hidden frame
 backlog. Clear, stream-generation changes, and teardown remove retained history.
+The frequency scale and pointer describe the displayed samples. A paused frame
+keeps its original scale. When the first frame with a changed span is
+displayed, the card starts new history for that span. Frames with unrecognized
+frequency bounds have no frequency labels. Before any frame is displayed, the
+scale can show the latest scanner-reported range.
 The optional pointer can be moved with pointer, touch, arrow keys, Home, and End;
 Escape clears it. It reports interpolated MHz only while the scanner supplies a
 valid lower and upper bound, never sends tuning or hold commands, and is not a
