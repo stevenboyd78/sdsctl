@@ -1972,11 +1972,14 @@
       } else if (operation !== "delete") {
         body.name = edit["entry-name"].value;
       }
+      const focused = document.activeElement;
       void runDraft(async () => {
         showDraft(await requestDraft(`/${operation}`, body));
         text(edit["edit-status"], "Change is ready to review.");
-      }, () => edit["review-draft"].disabled ? edit["undo-draft"] : edit["review-draft"],
-      creating ? edit["edit-status"] : undefined);
+      }, () => document.hasFocus()
+        && (document.activeElement === document.body || document.activeElement === focused)
+        ? (edit["review-draft"].disabled ? edit["undo-draft"] : edit["review-draft"])
+        : null, creating ? edit["edit-status"] : undefined);
     });
     syncDraftControls();
   }
