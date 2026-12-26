@@ -1479,8 +1479,9 @@
     const imported = `Imported ${profile.name} as revision 1.`;
     text(notice, `${imported} Refreshing profiles…`);
     const refreshed = await loadProfiles();
-    text(notice, refreshed && profiles.some(({profile_id}) => profile_id === profile.profile_id)
-      ? imported : `${imported} Refresh profiles to locate it.`);
+    const located = refreshed && profiles.some(({profile_id}) => profile_id === profile.profile_id);
+    text(notice, located ? imported : `${imported} Refresh profiles to locate it.`);
+    return located;
   }
 
   async function importProfile(event) {
@@ -1502,13 +1503,13 @@
     importBusy = true;
     syncDraftControls();
     text(edit["import-status"], "Creating the saved profile…");
-    let response;
+    let focusStatus = false;
     try {
       const uploads = [];
       for (const file of files) {
         uploads.push({filename: file.name, content: await readImportFile(file)});
       }
-      response = await fetch(IMPORT_ENDPOINT, {
+      const response = await fetch(IMPORT_ENDPOINT, {
         method: "POST",
         cache: "no-store",
         credentials: "same-origin",
@@ -1521,6 +1522,7 @@
         body: JSON.stringify({name, compatibility, files: uploads}),
       });
       if (!response.ok) {
+        focusStatus = response.status === 422;
         text(edit["import-status"], (await response.json()).detail || "The Favorites copy was rejected.");
         return;
       }
@@ -1528,15 +1530,19 @@
       if (profile.compatibility !== compatibility || profile.revision !== 1) {
         throw new Error("Unexpected imported profile");
       }
-      await showImportedProfile(profile, edit["import-form"], edit["import-status"]);
+      const located = await showImportedProfile(profile, edit["import-form"], edit["import-status"]);
+      focusStatus = !located;
     } catch {
+      focusStatus = true;
       text(edit["import-status"], "Could not confirm the import. Refresh profiles before retrying.");
     } finally {
       importBusy = false;
       syncDraftControls();
-      if (response?.status === 422 && submittedWithFocus
+      if (focusStatus && submittedWithFocus
           && document.hasFocus() && document.activeElement === document.body) {
-        edit["import-status"].focus();
+        const notice = edit["import-status"];
+        notice.focus({preventScroll: true});
+        notice.scrollIntoView({block: "center"});
       }
     }
   }
