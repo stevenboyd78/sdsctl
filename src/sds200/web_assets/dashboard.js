@@ -4502,6 +4502,7 @@ function renderHomeAssistantIntegrationRecommendation() {
   const artifact = record(homeAssistantIntegrationStatus.artifact);
   const publication = record(homeAssistantIntegrationStatus.publication);
   const artifactDigest = artifact.digest;
+  const available = typeof artifactDigest === "string";
   const currentDigest = publication.current_digest;
   const rollbackDigest = publication.rollback_digest;
   const recommended = element("home-assistant-integration-recommended");
@@ -4514,10 +4515,10 @@ function renderHomeAssistantIntegrationRecommendation() {
   let stateText = "Installed files match the packaged integration.";
   let stateKind = "ready";
 
-  if (typeof artifactDigest !== "string") {
+  if (!available) {
     buttonLabel = "Status unavailable";
     title = "Setup status is unavailable";
-    copy = "Refresh the page. No integration action is available until the packaged identity is known.";
+    copy = "Use Refresh status to retry. Integration file actions become available after a successful refresh.";
     stateText = "Packaged integration identity is unavailable.";
     stateKind = "error";
   } else if (typeof currentDigest !== "string") {
@@ -4552,7 +4553,9 @@ function renderHomeAssistantIntegrationRecommendation() {
   setText("home-assistant-next-step-copy", copy);
   setText(
     "home-assistant-integration-version-summary",
-    `Packaged ${displayValue(artifact.version)} · Installed ${displayValue(publication.current_version, "not installed")}`,
+    available
+      ? `Packaged ${displayValue(artifact.version)} · Installed ${displayValue(publication.current_version, "not installed")}`
+      : "Current versions unavailable",
   );
   recommended.textContent = buttonLabel;
   recommended.disabled = homeAssistantIntegrationBusy || action === null;
@@ -4640,16 +4643,17 @@ function setHomeAssistantIntegrationBusy(busy) {
   homeAssistantIntegrationBusy = busy;
   const artifact = record(homeAssistantIntegrationStatus.artifact);
   const publication = record(homeAssistantIntegrationStatus.publication);
+  const unavailable = busy || typeof artifact.digest !== "string";
   const current = typeof publication.current_digest === "string";
   const rollback = typeof publication.rollback_digest === "string";
 
   element("home-assistant-integration-refresh").disabled = busy;
-  element("home-assistant-integration-install").disabled = busy || current;
+  element("home-assistant-integration-install").disabled = unavailable || current;
   element("home-assistant-integration-update").disabled =
-    busy || !current || rollback;
-  element("home-assistant-integration-rollback").disabled = busy || !rollback;
+    unavailable || !current || rollback;
+  element("home-assistant-integration-rollback").disabled = unavailable || !rollback;
   element("home-assistant-integration-remove").disabled =
-    busy || !current || rollback;
+    unavailable || !current || rollback;
   element("home-assistant-integration-discard-rollback").disabled =
     busy || !rollback;
   element("home-assistant-integration-reveal-key").disabled = busy;
@@ -4669,6 +4673,7 @@ function renderHomeAssistantIntegrationStatus(payload) {
   homeAssistantIntegrationStatus = record(payload);
   const artifact = record(homeAssistantIntegrationStatus.artifact);
   const publication = record(homeAssistantIntegrationStatus.publication);
+  const missing = typeof artifact.digest === "string" ? "Absent" : "Unavailable";
   setText(
     "home-assistant-integration-artifact-version",
     artifact.version,
@@ -4680,22 +4685,22 @@ function renderHomeAssistantIntegrationStatus(payload) {
   setText(
     "home-assistant-integration-current-version",
     publication.current_version,
-    "Absent",
+    missing,
   );
   setText(
     "home-assistant-integration-current-digest",
     publication.current_digest,
-    "Absent",
+    missing,
   );
   setText(
     "home-assistant-integration-rollback-version",
     publication.rollback_version,
-    "Absent",
+    missing,
   );
   setText(
     "home-assistant-integration-rollback-digest",
     publication.rollback_digest,
-    "Absent",
+    missing,
   );
   setText(
     "home-assistant-integration-bridge-digest",
@@ -4784,6 +4789,7 @@ async function refreshHomeAssistantIntegrationStatus() {
       "Lifecycle status is current. Core was not restarted or reloaded.",
     );
   } catch (error) {
+    renderHomeAssistantIntegrationStatus({});
     setHomeAssistantIntegrationMessage(
       error instanceof Error ? error.message : "Lifecycle status failed.",
       "error",
