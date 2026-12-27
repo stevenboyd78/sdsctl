@@ -613,9 +613,10 @@
       if (!donorsBySystem.has(systemId)) donorsBySystem.set(systemId, []);
       donorsBySystem.get(systemId).push(node);
     }
-    const departmentOccurrences = draft === null
-      ? new Map() : sameNameSiblingOccurrences(nodes, DEPARTMENT_KINDS);
-    const systemOccurrences = draft === null ? new Map() : sameNameSiblingOccurrences(nodes, SYSTEM_KINDS);
+    const departmentOccurrences = sameNameSiblingOccurrences(nodes, DEPARTMENT_KINDS);
+    const systemOccurrences = sameNameSiblingOccurrences(nodes, SYSTEM_KINDS);
+    const browseChannelOccurrences = draft === null
+      ? sameNameSiblingOccurrences(nodes, CHANNEL_KINDS) : new Map();
     const collapsed = new Set();
     const content = document.createDocumentFragment();
     const rows = nodes.map((node) => {
@@ -625,7 +626,8 @@
       item.dataset.depth = String(depth);
       const nameLabel = occurrenceLabel(
         node.name ?? node.kind.replaceAll("_", " "),
-        departmentOccurrences.get(node.node_id) ?? systemOccurrences.get(node.node_id),
+        departmentOccurrences.get(node.node_id) ?? systemOccurrences.get(node.node_id)
+          ?? browseChannelOccurrences.get(node.node_id),
       );
       const label = listFile && (node.kind === "favorites_list" || node.can_create_channel)
         ? `${nameLabel} (${listFile})` : channelLabel(nameLabel, node.kind, node.channel_qualifier);
@@ -684,7 +686,9 @@
           options.append(new Option("Choose a source channel", ""));
           for (const source of copySources) {
             const department = byId.get(source.parent_node_id)?.name || "Unnamed department";
-            const sourceName = source.name || "Unnamed channel";
+            const qualifier = source.channel_qualifier;
+            const sourceName = channelLabel(source.name || "Unnamed channel", source.kind,
+              qualifier?.[0] === "tuning" ? undefined : qualifier);
             const value = source.kind === "conventional_channel"
               ? `${source.channel_value} MHz` : source.channel_value;
             options.append(new Option(`${sourceName} · ${value} · ${department}`, source.node_id));
@@ -787,21 +791,24 @@
   }
 
   function renderSelection(profile, historyRevision) {
+    const historical = historyRevision !== null;
+    const revision = historyRevision ?? profile.revision;
     configureRevisionHistory(profile, historyRevision);
     activeProfile = null;
     if (!downloadBusy && edit !== null) text(edit["export-status"], "");
     syncDraftControls();
     root.dataset.workspaceState = "preview-loading";
+    text(sourceState, "");
     status(selectionState, "foundation", "Opening preview");
     text(selectedName, profile.name);
-    text(selectedRevision, `Revision ${historyRevision ?? profile.revision}`);
+    text(selectedRevision, `Revision ${revision}`);
     text(metrics.compatibility, profile.compatibility.toUpperCase());
-    text(metrics.documents, String(profile.document_count));
-    text(metrics.revision, `${profile.revision} of ${profile.revision_count}`);
-    text(metrics.storage, formatBytes(profile.snapshot_bytes));
-    text(selectionMessage, historyRevision === null
-      ? "Opening the current saved revision."
-      : `Opening saved revision ${historyRevision}.`);
+    text(metrics.documents, historical ? "—" : String(profile.document_count));
+    text(metrics.revision, `${revision} of ${profile.revision_count}`);
+    text(metrics.storage, historical ? "—" : formatBytes(profile.snapshot_bytes));
+    text(selectionMessage, historical
+      ? `Opening saved revision ${revision}.`
+      : "Opening the current saved revision.");
     resetHierarchy("Loading path-free hierarchy…");
   }
 
@@ -1398,7 +1405,10 @@
 
   async function downloadRevision() {
     if (activeProfile === null || downloadBusy || draft !== null || draftBusy) return;
-    const {profile_id, revision, compatibility, name} = activeProfile;
+    const profile = activeProfile;
+    const downloadButton = edit["export-revision"];
+    const restoreFocus = document.activeElement === downloadButton;
+    const {profile_id, revision, compatibility, name} = profile;
     const archiveFilename = `favorites-${compatibility}-r${revision}.zip`;
     downloadBusy = true;
     syncDraftControls();
@@ -1446,6 +1456,10 @@
     } finally {
       downloadBusy = false;
       syncDraftControls();
+      if (restoreFocus && activeProfile === profile && !downloadButton.disabled
+          && document.hasFocus() && document.activeElement === document.body) {
+        downloadButton.focus({preventScroll: true});
+      }
     }
   }
 
@@ -1465,8 +1479,9 @@
     const imported = `Imported ${profile.name} as revision 1.`;
     text(notice, `${imported} Refreshing profiles…`);
     const refreshed = await loadProfiles();
-    text(notice, refreshed && profiles.some(({profile_id}) => profile_id === profile.profile_id)
-      ? imported : `${imported} Refresh profiles to locate it.`);
+    const located = refreshed && profiles.some(({profile_id}) => profile_id === profile.profile_id);
+    text(notice, located ? imported : `${imported} Refresh profiles to locate it.`);
+    return located;
   }
 
   async function importProfile(event) {
@@ -1488,13 +1503,13 @@
     importBusy = true;
     syncDraftControls();
     text(edit["import-status"], "Creating the saved profile…");
-    let response;
+    let focusStatus = false;
     try {
       const uploads = [];
       for (const file of files) {
         uploads.push({filename: file.name, content: await readImportFile(file)});
       }
-      response = await fetch(IMPORT_ENDPOINT, {
+      const response = await fetch(IMPORT_ENDPOINT, {
         method: "POST",
         cache: "no-store",
         credentials: "same-origin",
@@ -1507,6 +1522,7 @@
         body: JSON.stringify({name, compatibility, files: uploads}),
       });
       if (!response.ok) {
+        focusStatus = response.status === 422;
         text(edit["import-status"], (await response.json()).detail || "The Favorites copy was rejected.");
         return;
       }
@@ -1514,15 +1530,19 @@
       if (profile.compatibility !== compatibility || profile.revision !== 1) {
         throw new Error("Unexpected imported profile");
       }
-      await showImportedProfile(profile, edit["import-form"], edit["import-status"]);
+      const located = await showImportedProfile(profile, edit["import-form"], edit["import-status"]);
+      focusStatus = !located;
     } catch {
+      focusStatus = true;
       text(edit["import-status"], "Could not confirm the import. Refresh profiles before retrying.");
     } finally {
       importBusy = false;
       syncDraftControls();
-      if (response?.status === 422 && submittedWithFocus
+      if (focusStatus && submittedWithFocus
           && document.hasFocus() && document.activeElement === document.body) {
-        edit["import-status"].focus();
+        const notice = edit["import-status"];
+        notice.focus({preventScroll: true});
+        notice.scrollIntoView({block: "center"});
       }
     }
   }
@@ -1624,6 +1644,8 @@
     };
     ftpComparison = comparison;
     const {profile, source, controller} = comparison;
+    const button = edit["ftp-compare-revision"];
+    const restoreFocus = document.activeElement === button;
     const message = edit["ftp-compare-status"];
     syncDraftControls();
     text(message, `Reading Favorites from ${source}…`);
@@ -1676,7 +1698,13 @@
       if (ftpComparison === comparison) text(message, "Could not complete the comparison. Try again.");
     } finally {
       comparison.pending = false;
-      if (ftpComparison === comparison) syncDraftControls();
+      if (ftpComparison === comparison) {
+        syncDraftControls();
+        if (restoreFocus && !button.disabled
+            && document.hasFocus() && document.activeElement === document.body) {
+          button.focus({preventScroll: true});
+        }
+      }
     }
   }
 
@@ -1784,14 +1812,17 @@
     const listen = (id, action, focusAfter) => {
       edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
     };
-    listen("open-draft", async () => {
-      const payload = await requestDraft("", {
-        profile_id: activeProfile.profile_id, profile_revision: activeProfile.revision,
-      });
-      const keepSearch = Boolean(hierarchySearch.value.trim());
-      showDraft(payload, {keepSearch});
-      const focusTarget = keepSearch ? hierarchySearch : hierarchy.querySelector(".edit-entry");
-      focusTarget?.focus();
+    edit["open-draft"].addEventListener("click", () => {
+      const restoreFocus = document.activeElement === edit["open-draft"];
+      void runDraft(async () => {
+        const payload = await requestDraft("", {
+          profile_id: activeProfile.profile_id, profile_revision: activeProfile.revision,
+        });
+        showDraft(payload, {keepSearch: Boolean(hierarchySearch.value.trim())});
+      }, () => restoreFocus && document.hasFocus()
+        && (document.activeElement === document.body || document.activeElement === edit["open-draft"])
+        ? (hierarchySearch.value.trim() ? hierarchySearch : hierarchy.querySelector(".edit-entry"))
+        : null);
     });
     listen("undo-draft", async () => {
       showDraft(await requestDraft("/undo", {revision: draft.revision}), {keepSearch: true});
@@ -1799,10 +1830,10 @@
     }, () => document.hasFocus() && document.activeElement === document.body
       ? (hierarchySearch.value.trim() ? hierarchySearch : hierarchy.querySelector(".edit-entry"))
       : null);
-    listen("reload-draft", async () => showDraft(await requestDraft("")),
+    listen("reload-draft", async () => showDraft(await requestDraft(""), {keepSearch: true}),
       () => document.activeElement === document.body
         ? (draft.dirty ? edit["review-draft"] : hierarchySearch) : null);
-    listen("review-draft", async () => {
+    async function reviewDraft() {
       const result = (await requestDraft("/review", {revision: draft.revision})).review;
       if (result.workspace_id !== draft.workspace_id || result.revision !== draft.revision
           || !Array.isArray(result.edits)
@@ -1846,7 +1877,13 @@
         throw new Error("The review response was invalid.");
       }
       review = result;
-    }, () => review?.blocked ? edit["undo-draft"] : edit["save-draft"]);
+    }
+    edit["review-draft"].addEventListener("click", () => {
+      const restoreFocus = document.activeElement === edit["review-draft"];
+      void runDraft(reviewDraft, () => restoreFocus && document.hasFocus()
+        && (document.activeElement === document.body || document.activeElement === edit["review-draft"])
+        ? (review?.blocked ? edit["undo-draft"] : edit["save-draft"]) : null);
+    });
     edit["save-draft"].addEventListener("click", () => {
       const restoreFocus = document.activeElement === edit["save-draft"];
       void runDraft(async () => {
@@ -1862,9 +1899,18 @@
       }, () => restoreFocus && document.hasFocus() && document.activeElement === document.body
         ? edit["edit-status"] : null, edit["save-status"]);
     });
-    listen("discard-draft", async () => {
-      await requestDraft("/discard", {revision: draft.revision});
-      await finishDraft("Draft discarded.");
+    edit["discard-draft"].addEventListener("click", () => {
+      const restoreFocus = document.activeElement === edit["discard-draft"];
+      void runDraft(async () => {
+        await requestDraft("/discard", {revision: draft.revision});
+        await finishDraft("Draft discarded.");
+        await previewTask;
+        if (restoreFocus && document.hasFocus() && document.activeElement === document.body) {
+          const notice = edit["edit-status"];
+          notice.focus({preventScroll: true});
+          notice.scrollIntoView({block: "center"});
+        }
+      });
     });
     edit["cancel-entry"].addEventListener("click", () => {
       const row = hierarchyPreview?.rows.find(({node}) => node === entryNode);
@@ -1926,10 +1972,16 @@
       } else if (operation !== "delete") {
         body.name = edit["entry-name"].value;
       }
+      const searchAtSubmit = hierarchySearch.value;
+      const focused = document.activeElement;
       void runDraft(async () => {
-        showDraft(await requestDraft(`/${operation}`, body));
+        const payload = await requestDraft(`/${operation}`, body);
+        showDraft(payload, {keepSearch: creating && hierarchySearch.value !== searchAtSubmit});
         text(edit["edit-status"], "Change is ready to review.");
-      }, () => edit["review-draft"].disabled ? edit["undo-draft"] : edit["review-draft"]);
+      }, () => document.hasFocus()
+        && (document.activeElement === document.body || document.activeElement === focused)
+        ? (edit["review-draft"].disabled ? edit["undo-draft"] : edit["review-draft"])
+        : null, creating ? edit["edit-status"] : undefined);
     });
     syncDraftControls();
   }
@@ -1951,7 +2003,12 @@
     const revision = Number(historyRevision.value);
     if (profile && positiveInteger(revision) && revision < profile.revision) {
       text(edit?.["edit-status"] ?? null, "");
+      const focused = document.activeElement;
       selectProfile(profile, revision);
+      if (focused && (focused === historyRevision || focused === event.submitter)
+          && document.activeElement === focused) {
+        focused.scrollIntoView({block: "nearest"});
+      }
     }
   });
   historyCurrent?.addEventListener("click", async () => {

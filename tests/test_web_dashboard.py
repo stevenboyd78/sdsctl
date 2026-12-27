@@ -11,6 +11,8 @@ from typing import Self
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import ClientDisconnect
+from starlette.types import Message, Scope
 from textual.theme import BUILTIN_THEMES
 
 import sds200.web_dashboard as web_dashboard
@@ -2795,3 +2797,58 @@ def test_universal_dashboard_menu_contract() -> None:
     assert 'html[data-access-mode][data-session-state="login-required"] .dashboard' in viewport
     assert "html[data-access-mode] .dashboard {" not in viewport
     assert "@media (forced-colors: active)" in viewport
+
+
+@pytest.mark.parametrize("disconnect", ["start", "body", "event"])
+def test_recording_file_download_closes_when_dashboard_client_disconnects(
+    disconnect: str,
+) -> None:
+    client = FakeDaemonRecordingFileClient(payload=b"RIFF" + b"\0" * (80 * 1024))
+    app = create_web_dashboard_app(
+        FakeDaemonApiClient,
+        FakeDaemonEventClient,
+        None,
+        lambda: client,
+    )
+
+    async def exercise() -> None:
+        started = asyncio.Event()
+
+        async def send(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                assert message["status"] == 200
+                started.set()
+                if disconnect == "start":
+                    raise BrokenPipeError("fixture closed before reading the response")
+                if disconnect == "event":
+                    await asyncio.Future()
+            if message["type"] == "http.response.body" and disconnect == "body":
+                assert message["body"]
+                raise BrokenPipeError("fixture closed during the recording body")
+
+        async def receive() -> Message:
+            await started.wait()
+            return {"type": "http.disconnect"}
+
+        path = "/api/v1/recordings/file/2026/08/test.wav"
+        scope: Scope = {
+            "type": "http", "method": "GET", "scheme": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3" if disconnect == "event" else "2.4"},
+            "http_version": "1.1", "path": path, "raw_path": path.encode(),
+            "headers": [(b"host", b"localhost")], "query_string": b"", "root_path": "",
+            "server": ("127.0.0.1", 8170), "client": ("127.0.0.1", 40000),
+        }
+        try:
+            if disconnect == "event":
+                await asyncio.wait_for(app(scope, receive, send), timeout=2)
+            else:
+                with pytest.raises(ClientDisconnect):
+                    await asyncio.wait_for(app(scope, receive, send), timeout=2)
+            assert len(client.downloads) == 1
+            assert client.downloads[0].closed
+        finally:
+            for download in client.downloads:
+                if not download.closed:
+                    download.close()
+
+    asyncio.run(exercise())

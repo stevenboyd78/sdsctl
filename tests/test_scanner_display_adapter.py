@@ -816,6 +816,15 @@ def test_numeric_cache_is_bounded_and_does_not_keep_nonfinite_values():
     assert sum(value.status is ValueStatus.INVALID_SOURCE for value in frame.values) == 2
 
 
+@pytest.mark.parametrize(
+    ("rssi_attribute", "expected"),
+    [("", None), (' Rssi="-71.5"', -71.5), (' Rssi="+inf"', 1e10)],
+)
+def test_numeric_cache_distinguishes_missing_valid_and_invalid_rssi(rssi_attribute, expected):
+    adapter, _ = live_adapter(info(content=f"<Property{rssi_attribute}/>"))
+    assert adapter._observation.snapshot.rssi == expected
+
+
 def test_endpoint_binding_requires_uuid_not_host_or_path():
     with pytest.raises(ScannerDisplayAdapterError, match="UUID"):
         ScannerDisplayAdapter("private-host.invalid", stale_after=5)

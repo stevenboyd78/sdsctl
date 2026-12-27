@@ -74,13 +74,17 @@ deployment contract.
 ### 3. Build a clean candidate alongside the accepted release
 
 Create a new, previously absent versioned application directory. Build a new
-virtual environment and install only the exact reviewed release and required
-extras. Never run `pip install --upgrade` inside the accepted environment.
+virtual environment in that final directory and install only the exact
+reviewed release and required extras. Python package launchers refer to the
+interpreter at the path where they were installed. Build at the final path so
+the launcher retains its interpreter when the stable selector changes.
 
-Use the candidate binary directly to verify its version, imports, dependencies,
-manifest parsing, effective command, terminal/browser prerequisites and
-read-only service preflight. The stable selector must still reference the
-accepted old release throughout candidate preparation.
+Run the candidate directory's `bin/python -m pip check` and
+`bin/sdsctl --version` directly. Verify imports, manifest parsing, the
+effective command, terminal or browser prerequisites, and read-only service
+preflight using that candidate. Keep the stable selector on the accepted
+release throughout preparation. Use the explicit candidate path for package
+installation so the accepted environment remains available for rollback.
 
 When migrating a legacy TUI service to a portable manifest, compare the
 previously effective launch with the candidate executable's
@@ -114,6 +118,11 @@ Preserve any changed file separately and reconcile the path, presence,
 ownership, mode and content with the inventory before continuing.
 
 ### 5. Atomically select the candidate
+
+This step assumes the stable path is already a symlink. If an earlier
+installation used that path as a real virtual-environment directory, leave it
+in place. Plan the selector migration separately with a reversible service
+configuration and a verified rollback path to that working environment.
 
 Create a new symlink beside the stable selector, verify that it resolves to the
 exact candidate and that its `bin/sdsctl` is executable, then atomically rename

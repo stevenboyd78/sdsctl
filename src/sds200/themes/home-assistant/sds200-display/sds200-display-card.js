@@ -537,9 +537,15 @@ class Sds200DisplayCard extends HTMLElement {
       : value;
   }
 
-  _binaryActive(field) {
+  _binaryState(field) {
     const value = this._stateText(field, "").toLowerCase();
-    return value === "on" || value === "true" || value === "running";
+    if (["on", "true", "running"].includes(value)) {
+      return true;
+    }
+    if (["off", "false", "stopped"].includes(value)) {
+      return false;
+    }
+    return null;
   }
 
   _resolvedLayout() {
@@ -564,7 +570,7 @@ class Sds200DisplayCard extends HTMLElement {
 
     const value =
       options.value ?? this._stateText(field, options.fallback ?? "—");
-    cell.setAttribute("aria-label", `${label}: ${value}`);
+    cell.setAttribute("aria-label", `${label}: ${options.accessibleValue ?? value}`);
 
     cell.append(
       textElement(documentObject, "span", "cell-label", label),
@@ -606,24 +612,33 @@ class Sds200DisplayCard extends HTMLElement {
   _renderTop(documentObject) {
     const top = documentObject.createElement("header");
     top.className = "top-grid";
-    const connected = this._binaryActive("scanner_connected");
 
-    for (const [label, field, value, active] of [
-      ["Link", "scanner_connected", connected ? "ONLINE" : "OFFLINE", connected],
-      ["Signal", "signal", null, null],
-      ["RSSI", "rssi", null, null],
-      ["Mod", "modulation", null, null],
-      ["Audio", "audio_running", this._binaryActive("audio_running") ? "ON" : "OFF", this._binaryActive("audio_running")],
-      ["Rec", "recording_active", this._binaryActive("recording_active") ? "ON" : "OFF", this._binaryActive("recording_active")],
-      ["Capture", "recording_status", null, null],
-      ["Daemon", "daemon_state", null, null],
+    for (const [label, field, onLabel, offLabel] of [
+      ["Link", "scanner_connected", "ONLINE", "OFFLINE"],
+      ["Signal", "signal"],
+      ["RSSI", "rssi"],
+      ["Mod", "modulation"],
+      ["Audio", "audio_running", "ON", "OFF"],
+      ["Rec", "recording_active", "ON", "OFF"],
+      ["Capture", "recording_status"],
+      ["Daemon", "daemon_state"],
     ]) {
+      const active = onLabel === undefined ? undefined : this._binaryState(field);
+      let value;
+      if (active === null) {
+        value = "N/A";
+      } else if (active !== undefined) {
+        value = active ? onLabel : offLabel;
+      }
       const cell = this._cell(documentObject, label, field, {
         className: "top-cell",
-        value: value ?? undefined,
+        value,
+        accessibleValue: active === null ? "Unavailable" : undefined,
       });
-      if (active !== null) {
+      if (typeof active === "boolean") {
         cell.dataset.active = String(active);
+      } else if (active === null) {
+        cell.setAttribute("title", "Unavailable");
       }
       top.append(cell);
     }

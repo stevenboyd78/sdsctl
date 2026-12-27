@@ -22,6 +22,7 @@ jobs:
     outputs:
       full_suite: ${{ steps.scope.outputs.full_suite }}
       scope: ${{ steps.scope.outputs.scope }}
+      shared_browser_audits: ${{ steps.scope.outputs.shared_browser_audits }}
       changed_count: ${{ steps.scope.outputs.changed_count }}
 
     steps:
@@ -47,10 +48,11 @@ jobs:
         env:
           FULL_SUITE: ${{ steps.scope.outputs.full_suite }}
           SCOPE: ${{ steps.scope.outputs.scope }}
+          SHARED_BROWSER_AUDITS: ${{ steps.scope.outputs.shared_browser_audits }}
         run: |
-          case "$FULL_SUITE:$SCOPE" in
-            true:full|false:documentation|false:favorites-web) ;;
-            *) echo "Unrecognized CI scope: $FULL_SUITE:$SCOPE" >&2; exit 1 ;;
+          case "$FULL_SUITE:$SCOPE:$SHARED_BROWSER_AUDITS" in
+            true:full:true|false:documentation:false|false:favorites-web:true|false:favorites-web:false) ;;
+            *) echo "Unrecognized CI scope: $FULL_SUITE:$SCOPE:$SHARED_BROWSER_AUDITS" >&2; exit 1 ;;
           esac
 
   test:
@@ -216,11 +218,11 @@ jobs:
           python scripts/generate_web_dashboard_screenshots.py --verify-gallery
 
       - name: Real-Chrome dashboard acceptance
-        if: github.event_name != 'pull_request' || needs.classify.outputs.scope != 'documentation'
+        if: needs.classify.outputs.shared_browser_audits == 'true'
         run: node scripts/audit_web_dashboard_browser.mjs --startup-timeout-ms 90000 --timeout-ms 30000
 
       - name: Real-Chrome Mimic card acceptance
-        if: github.event_name != 'pull_request' || needs.classify.outputs.scope != 'documentation'
+        if: needs.classify.outputs.shared_browser_audits == 'true'
         run: node scripts/audit_home_assistant_mimic.mjs --timeout-ms 30000
 
       - name: Same-Chrome screenshot repeatability
