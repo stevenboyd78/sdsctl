@@ -318,6 +318,14 @@
     }
   }
 
+  /* A full operator tab list must scroll with the page when its rows exceed the viewport. */
+  @media (max-width: 420px) and (max-height: 17.5rem) {
+    :root[data-theme="lcars"][data-lcars-v2-layout="v2"]:not([data-kiosk-compact="true"])
+      .workspace-tabs-with-home-assistant {
+      position: static !important;
+    }
+  }
+
   @media (forced-colors: active) {
     :root[data-theme="lcars"][data-lcars-v2-layout="v2"]:not([data-kiosk-compact="true"]) .workspace-tabs [aria-selected="true"] {
       outline: 2px solid Highlight !important;
