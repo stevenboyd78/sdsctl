@@ -1078,9 +1078,21 @@ def psi_discovery_publications(broker: FakeBrokerConnection) -> list[Published]:
 
 
 @pytest.mark.parametrize("retain", [True, False])
-def test_mqtt_scanner_info_tracks_psi_without_forwarding_duplicate_frames(retain: bool) -> None:
+def test_mqtt_scanner_info_tracks_psi_without_forwarding_duplicate_frames(
+    retain: bool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     clock = [0.0]
     runtime, scanner, transport = make_psi_worker_runtime(lambda: clock[0])
+
+    def recover_with_synchronous_psi() -> None:
+        transport.supplies_psi = True
+        # FakeTransport receives the full reply inside write_command. Keep its
+        # simulated command time fixed here and use real deadlines for no reply.
+        with monkeypatch.context() as command_clock:
+            command_clock.setattr("sds200.radio.monotonic", lambda: clock[0])
+            runtime.poll()
+        assert scanner.psi_active
+
     runtime.start()
     stream = DaemonEventStream(runtime)
     broker = FakeBrokerConnection()
@@ -1114,9 +1126,8 @@ def test_mqtt_scanner_info_tracks_psi_without_forwarding_duplicate_frames(retain
             "psi_interval_ms", "psi_active",
         }
 
-        transport.supplies_psi = True
         clock[0] = 11.0
-        runtime.poll()
+        recover_with_synchronous_psi()
         wait_until(lambda: psi_values(broker) == [False, True])
         for _ in range(4):
             transport.confirm_psi()
@@ -1138,14 +1149,15 @@ def test_mqtt_scanner_info_tracks_psi_without_forwarding_duplicate_frames(retain
         old_cursor = stream.sequence
         clock[0] = 100.0
         transport.supplies_psi = False
+        before_timeout = len(transport.writes)
         runtime.poll()
         assert scanner.connected and not scanner.psi_active
+        assert transport.writes[before_timeout:] == ["PSI,0", "PSI,500", "PSI,0"]
         assert stream.sequence == old_cursor
         wait_until(lambda: psi_values(broker) == [False, True, True, False])
 
         clock[0] = 170.0
-        transport.supplies_psi = True
-        runtime.poll()
+        recover_with_synchronous_psi()
         wait_until(lambda: psi_values(broker) == [False, True, True, False, True])
         transport.set_connected(False)
         wait_until(lambda: psi_values(broker) == [False, True, True, False, True, False])

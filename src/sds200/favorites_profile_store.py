@@ -20,7 +20,7 @@ import threading
 import time
 import unicodedata
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -322,6 +322,7 @@ class FavoritesProfileStore:
         _private_directory(directory)
         database = directory / FAVORITES_PROFILE_STORE_FILENAME
         _private_database(database)
+        connection = None
         try:
             connection = sqlite3.connect(
                 database,
@@ -334,6 +335,9 @@ class FavoritesProfileStore:
             connection.execute("PRAGMA journal_mode = DELETE")
             connection.execute("PRAGMA synchronous = FULL")
         except sqlite3.Error as error:
+            if connection is not None:
+                with suppress(sqlite3.Error):
+                    connection.close()
             raise FavoritesProfileStoreUnavailableError(
                 "Favorites profile database could not be opened."
             ) from error

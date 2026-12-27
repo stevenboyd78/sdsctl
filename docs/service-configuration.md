@@ -257,6 +257,20 @@ Migrate one host at a time:
 7. Enable boot startup only after the bounded start passes. Retain the old unit
    and command as rollback evidence until the host has passed a reboot test.
 
+During steps 2 and 4, compare the service's effective environment as well as
+its command. Include the unit and drop-ins, ordered `EnvironmentFile=` entries
+and any `UnsetEnvironment=` rules. Record only the non-secret values relevant
+to the migration. A retained application override such as `SDSCTL_LOG_LEVEL`
+takes precedence over both the system and service-account application TOML
+files. Inspect those layers separately from the portable service manifest.
+
+For the native display, an explicit manifest `logging.level` becomes
+`--log-level` for `service-config run`. The delegated native preflight uses
+its application logging configuration. Verify the launch's log level separately
+from preflight. A blank `SDSCTL_LOG_LEVEL=` fails
+application configuration validation. Review any stale or blank override in the
+proposed service environment before switching the installed service.
+
 Do not migrate both display hosts at once. A candidate file is not authority to
 rotate credentials, alter Home Assistant, wake a scanner, or start audio.
 

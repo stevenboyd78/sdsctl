@@ -11,6 +11,7 @@ from threading import Thread
 import pytest
 
 from . import test_supplemental_recording_service_recording as recording_tests
+from ._supplemental_fixture_clock import compressed_scheduler_time
 
 m, native_tests = recording_tests.m, recording_tests.native_tests
 (
@@ -55,6 +56,7 @@ def active(recording, monkeypatch):
     s = recording
     s.continuities, s.qualifiers, s.active_hosts, s.active_samples = [], [], [], []
     s.active_fault = None
+    s.exercised_faults = []
     s.flags = (True, True)
     s.checkpoint_calls = []
     original_started = m.begin.relayed.Relay.started
@@ -66,6 +68,7 @@ def active(recording, monkeypatch):
 
     def fault(stage):
         if s.active_fault == stage:
+            s.exercised_faults.append(stage)
             s.run.failed = True  # Real lower-level active failures can poison Launch.
             raise OSError("PRIVATE active boundary failure")
 
@@ -114,6 +117,7 @@ def active(recording, monkeypatch):
             now = s.service._now()
             boot = s.plan.boot
             if s.active_fault == "object":
+                s.exercised_faults.append(s.active_fault)
                 return object()
             if s.active_fault == "stale":
                 now -= 3
@@ -139,7 +143,10 @@ def active(recording, monkeypatch):
                 s.append("finish")  # A no-op tick is intentionally not persisted.
             if s.active_fault == "ledger":
                 s.ledger.state = replace(s.ledger.state)
-            return m.launch.bootstrap.recovery.Sample(boot, now, observation)
+            sample = m.launch.bootstrap.recovery.Sample(boot, now, observation)
+            if s.active_fault in {"stale", "future", "boot", "stage", "journal", "ledger"}:
+                s.exercised_faults.append(s.active_fault)
+            return sample
 
         def close(self):
             if not self.closed:
@@ -248,6 +255,20 @@ def test_explicit_active_reads_keep_original_resources_and_fresh_one_use_samples
 def test_failed_active_read_preserves_original_clock_expiry_not_an_idle_fallback(active, stage):
     s = active
     s.active_fault = stage
+    consume_request = s.inbox.consume
+    witness = s.service.clock_witness
+
+    def consume_setup_request():
+        # Admit the first synthetic request without spending its fixture deadline
+        # on scheduler pauses. The active read and original expiry run outside.
+        s.patch.setattr(s.inbox, "consume", consume_request)
+        witness.read()
+        with compressed_scheduler_time(
+            s.patch, clock_module=m.plans.clock, witness=witness, ordered_clock=True,
+        ):
+            return consume_request()
+
+    s.patch.setattr(s.inbox, "consume", consume_setup_request)
 
     def action():
         assert s.service.observe_recording() is None
@@ -255,6 +276,8 @@ def test_failed_active_read_preserves_original_clock_expiry_not_an_idle_fallback
 
     assert run(s, action).phase == "review"
     assert not s.service.failed and not s.finish_calls and not s.finalized_recoveries
+    assert s.exercised_faults == [stage]
+    assert s.journal.machine.state.reason == "recovery_observation_deadline"
     assert len(s.begin_calls) == 1 and len(s.engine.sent) == 2
     assert all(sample.closed for sample in s.active_samples)
     assert all(continued.closed for continued in s.continuities)

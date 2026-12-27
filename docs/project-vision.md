@@ -429,7 +429,26 @@ deliberately trusts only the Supervisor proxy peer.
 
 ### Future GUI and themes
 
-A future desktop GUI may reuse the same services and API.
+A future Windows or macOS desktop client can reuse the services of a
+scanner-owning daemon on a supported host.
+
+| Existing interface | What a desktop client could reuse |
+| --- | --- |
+| [Authenticated web dashboard](web-dashboard.md#authenticated-lan-mode) | A browser-based client can reuse the existing server, session flow, versioned HTTP status and snapshots, and live events over verified HTTPS. |
+| [Remote daemon client](daemon-remote.md) | A native client can use an explicit remote profile and an `observe` identity to receive sanitized snapshots, ordered events, diagnostics, and demand-driven Waterfall data. |
+| [Local Unix-domain daemon API](daemon-api.md) | Existing clients on the daemon host use the local socket for the same scanner and runtime state. Desktop platform qualification starts with a remote client while the daemon remains on its supported host. |
+
+Start with a read-only scanner view that shows the daemon connection and
+scanner connection separately. During a disconnect, mark the last snapshot
+as stale. On reconnect, replace it with a fresh authoritative snapshot
+before applying events. Give the first slice only the permissions needed for
+this view. Start a Waterfall subscription when its panel opens and release
+each subscription when its panel or the client closes.
+
+Before claiming platform support, exercise server identity verification,
+manual sign-in for the browser path, connection and reconnection, keyboard
+navigation, and clean exit on both operating systems. Record the client,
+server, and platform versions with each result.
 
 The web dashboard now provides System, LCARS, Matrix-inspired, First
 Responder, Amateur Radio, and original Pip-Boy-inspired environments over one

@@ -573,6 +573,7 @@ const rotationThemeList = add("theme-rotation-theme-list");
 const rotationStatus = add("theme-rotation-status");
 const waterfallAutoSwitch = add("waterfall-auto-switch");
 let selectedTheme = "system";
+let manualTheme = selectedTheme;
 let selectedSystemPalette = "auto";
 const eventSources = [];
 let nextTimeoutId = 1;
@@ -618,11 +619,18 @@ const window = {
     current() {
       return selectedTheme;
     },
+    manual() {
+      return manualTheme;
+    },
+    pendingManual() {
+      return null;
+    },
     currentSystemPalette() {
       return selectedSystemPalette;
     },
     select(value) {
       selectedTheme = value;
+      manualTheme = value;
       themeSelect.value = value;
       return value;
     },

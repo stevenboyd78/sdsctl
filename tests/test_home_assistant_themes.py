@@ -74,9 +74,9 @@ def test_built_in_home_assistant_theme_registry_is_ordered_and_immutable() -> No
     )
     assert tuple(theme.resource_url for theme in registry.themes) == (
         "/local/sds200/sds200-card.js?v="
-        "d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28",
+        "46b3fbe7b0bd869ed3b959227659027cce40a8daab8e6cd8c9ad9150f58a3ddf",
         "/local/sds200/sds200-display-card.js?v="
-        "aa6a7f62a6b9e1c502af3b5f32217a540a491cb4cb6ed39ae796db21d51aea84",
+        "09ab5805fc0fa2d32c7757709ae212d0f73e8df3f0df9fba402966ab0857d166",
         "/local/sds200/sds200-waterfall-card.js?v="
         + hashlib.sha256(
             read_built_in_home_assistant_theme_module(registry.require("waterfall"))
@@ -102,8 +102,8 @@ def test_mqtt_modules_match_reviewed_asset_bytes() -> None:
     }
 
     assert hashes == {
-        "compact": "d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28",
-        "sds200-display": "aa6a7f62a6b9e1c502af3b5f32217a540a491cb4cb6ed39ae796db21d51aea84",
+        "compact": "46b3fbe7b0bd869ed3b959227659027cce40a8daab8e6cd8c9ad9150f58a3ddf",
+        "sds200-display": "09ab5805fc0fa2d32c7757709ae212d0f73e8df3f0df9fba402966ab0857d166",
     }
 
 

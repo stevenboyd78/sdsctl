@@ -329,6 +329,7 @@ body[data-profile-editing="true"] .editor-empty { min-height: 0; padding: var(--
 
 :is(.edit-tools, .export-tools) { margin-top: var(--space-3); }
 .edit-tools form { margin-top: var(--space-3); }
+#favorites-edit-entry { overflow-wrap: anywhere; }
 :is(.edit-tools, .export-tools) p:empty,
 #favorites-save-status:empty { display: none; }
 :is(#favorites-edit-status, #favorites-save-status) { scroll-margin-block-start: var(--space-2); }

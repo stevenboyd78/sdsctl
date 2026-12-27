@@ -79,8 +79,20 @@ global.window = {{}};
 def test_lovelace_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-card.js?v="
-        "d91dbcf4824e42789126ee8fd2e8fc1e3c25fc4a275f82529a9dc897e2a3ab28"
+        "46b3fbe7b0bd869ed3b959227659027cce40a8daab8e6cd8c9ad9150f58a3ddf"
     )
+
+
+def test_compact_card_muted_text_falls_back_to_native_primary_text() -> None:
+    text = card_text()
+    fallback = (
+        "var(--sds200-card-muted, var(--secondary-text-color, "
+        "var(--primary-text-color, #687078)))"
+    )
+
+    for selector in (".hierarchy", ".label", ".configuration"):
+        block = text.split(f"{selector} {{", maxsplit=1)[1].split("}", maxsplit=1)[0]
+        assert f"color: {fallback};" in block
 
 
 def test_lovelace_card_packaged_asset_is_importable() -> None:
@@ -176,8 +188,30 @@ function node(tag) {
     },
     dataset: {},
     children: [],
-    append(...children) { this.children.push(...children); },
-    replaceChildren(...children) { this.children = children; },
+    append(...children) {
+      this.children.push(...children);
+      for (const child of children) child.parentNode = this;
+    },
+    get firstElementChild() { return this.children[0] ?? null; },
+    get nextElementSibling() {
+      const siblings = this.parentNode.children;
+      return siblings[siblings.indexOf(this) + 1] ?? null;
+    },
+    remove() {
+      const siblings = this.parentNode.children;
+      siblings.splice(siblings.indexOf(this), 1);
+      this.parentNode = null;
+    },
+    replaceChildren(...children) {
+      for (const child of this.children) child.parentNode = null;
+      this.children = [];
+      this.append(...children);
+    },
+    isEqualNode(other) {
+      return this.tag === other.tag && this.className === other.className &&
+        this.textContent === other.textContent && this.children.length === other.children.length &&
+        this.children.every((child, index) => child.isEqualNode(other.children[index]));
+    },
     setAttribute() {},
   };
 }
@@ -191,7 +225,10 @@ const card = Object.assign(Object.create(Sds200Card.prototype), {
 const config = {
   type: "custom:sds200-card",
   uix: {class: "scanner"},
-  entities: {channel: "sensor.fixture_scanner_channel"},
+  entities: {
+    channel: "sensor.fixture_scanner_channel",
+    signal: "sensor.fixture_scanner_signal",
+  },
   palette: "nord",
 };
 card.setConfig(config);
@@ -202,7 +239,18 @@ shell.append(extension);
 
 card._updateStates({"sensor.fixture_scanner_channel": {state: "Dispatch"}}, () => {});
 const shellUnchanged = card.shadowRoot.children[1] === shell;
-const shownChannel = shell.children[0].children[0].children[1].textContent;
+const content = shell.firstElementChild;
+const header = content.firstElementChild;
+const shownChannel = header.children[1].textContent;
+card._updateStates({
+  "sensor.fixture_scanner_channel": {state: "Dispatch"},
+  "sensor.fixture_scanner_signal": {state: "4"},
+}, () => {});
+const unchangedHeaderRetained = content.firstElementChild === header;
+const shownSignal = content.children[2].children[0].children[1].textContent;
+card._updateStates({"sensor.fixture_scanner_channel": {state: "Mutual Aid"}}, () => {});
+const changedHeaderReplaced = content.firstElementChild !== header &&
+  content.firstElementChild.children[1].textContent === "Mutual Aid";
 
 card.setConfig({...config, palette: "theme"});
 process.stdout.write(JSON.stringify({
@@ -213,6 +261,9 @@ process.stdout.write(JSON.stringify({
   extensionRetained: shell.children.includes(extension),
   extensionConfig: card.config.uix,
   shownChannel,
+  unchangedHeaderRetained,
+  shownSignal,
+  changedHeaderReplaced,
 }));
 """
     )
@@ -225,6 +276,9 @@ process.stdout.write(JSON.stringify({
         "extensionRetained": True,
         "extensionConfig": {"class": "scanner"},
         "shownChannel": "Dispatch",
+        "unchangedHeaderRetained": True,
+        "shownSignal": "4",
+        "changedHeaderReplaced": True,
     }
 
 
@@ -314,9 +368,10 @@ def test_lovelace_card_uses_supported_state_context_subscription() -> None:
     assert '"context-request"' in text
     assert 'event.context = "states";' in text
     assert "event.subscribe = true;" in text
-    assert "event.callback = this._updateStates;" in text
+    assert "event.callback = (states, unsubscribe) => {" in text
     assert "disconnectedCallback()" in text
-    assert "this._unsubscribe();" in text
+    assert "const unsubscribe = this._unsubscribe;" in text
+    assert "unsubscribe();" in text
 
     assert "set hass(value)" not in text
     assert "this._hass.states" not in text
@@ -358,6 +413,142 @@ process.stdout.write(JSON.stringify({rendered, unsubscribed}));
         "rendered": ["Previous channel", "Previous channel", "—", "New channel", "New channel"],
         "unsubscribed": 2,
     }
+
+
+def test_compact_remount_rejects_retired_state_context_callbacks() -> None:
+    result = run_card_javascript(
+        """
+const requests = [];
+const released = {old: 0, rotated: 0, retired: 0, fresh: 0};
+const card = Object.assign(Object.create(Sds200Card.prototype), {
+  _config: requireCardConfig({entities: {channel: "sensor.scanner_channel"}}),
+  _states: {},
+  _unsubscribe: null,
+  _render() {},
+  dispatchEvent(event) { requests.push(event); },
+});
+card._updateStates = card._updateStates.bind(card);
+card.connectedCallback();
+const oldRelease = () => { released.old += 1; };
+requests[0].callback(
+  {"sensor.scanner_channel": {state: "Initial channel"}},
+  oldRelease,
+);
+requests[0].callback(
+  {"sensor.scanner_channel": {state: "Handleless update"}},
+);
+const afterHandlelessUpdate = {
+  value: card._stateText("channel"),
+  released: {...released},
+};
+const rotatedRelease = () => { released.rotated += 1; };
+requests[0].callback(
+  {"sensor.scanner_channel": {state: "Current rotated channel"}},
+  rotatedRelease,
+);
+const afterRotation = {
+  value: card._stateText("channel"),
+  released: {...released},
+};
+card.disconnectedCallback();
+card.disconnectedCallback();
+const afterDisconnect = card._stateText("channel");
+requests[0].callback(
+  {"sensor.scanner_channel": {state: "Late retired channel"}},
+  oldRelease,
+);
+requests[0].callback(
+  {"sensor.scanner_channel": {state: "Second retired channel"}},
+  () => { released.retired += 1; },
+);
+const afterRetired = {
+  value: card._stateText("channel"),
+  unsubscribe: card._unsubscribe,
+};
+card.connectedCallback();
+const waiting = card._stateText("channel");
+requests[1].callback(
+  {"sensor.scanner_channel": {state: "Fresh channel"}},
+  () => { released.fresh += 1; },
+);
+const fresh = card._stateText("channel");
+card.disconnectedCallback();
+process.stdout.write(JSON.stringify({
+  afterHandlelessUpdate,
+  afterRotation,
+  afterDisconnect,
+  afterRetired: {
+    value: afterRetired.value,
+    unsubscribe: afterRetired.unsubscribe,
+  },
+  waiting,
+  fresh,
+  requestCount: requests.length,
+  released,
+}));
+"""
+    )
+
+    assert result == {
+        "afterHandlelessUpdate": {
+            "value": "Handleless update",
+            "released": {"old": 0, "rotated": 0, "retired": 0, "fresh": 0},
+        },
+        "afterRotation": {
+            "value": "Current rotated channel",
+            "released": {"old": 1, "rotated": 0, "retired": 0, "fresh": 0},
+        },
+        "afterDisconnect": "—",
+        "afterRetired": {"value": "—", "unsubscribe": None},
+        "waiting": "—",
+        "fresh": "Fresh channel",
+        "requestCount": 2,
+        "released": {"old": 1, "rotated": 1, "retired": 1, "fresh": 1},
+    }
+
+
+def test_compact_keeps_rendered_text_on_unrelated_context_updates() -> None:
+    result = run_card_javascript(
+        """
+const rendered = [];
+let released = null;
+const card = Object.assign(Object.create(Sds200Card.prototype), {
+  _config: requireCardConfig({entities: {site: "sensor.scanner_site"}}),
+  _states: {},
+  _unsubscribe: null,
+  _render() {
+    rendered.push(this._stateText("site"));
+  },
+});
+card._updateStates({"sensor.scanner_site": {state: "Regional Site"}}, () => {
+  released = "initial";
+});
+card._updateStates({
+  "sensor.scanner_site": {state: "Regional Site", attributes: {synthetic: true}},
+  "sensor.outside_temperature": {state: "17"},
+}, () => { released = "unchanged"; });
+const unrelated = card._states["sensor.outside_temperature"].state;
+const interim = rendered.slice();
+card._updateStates({}, null);
+card._updateStates({"sensor.scanner_site": {state: "unknown"}}, null);
+card._updateStates({"sensor.scanner_site": {state: "unavailable"}}, null);
+const recorded = card._states["sensor.scanner_site"].state;
+card._updateStates({"sensor.scanner_site": {state: "Alternate Site"}}, () => {
+  released = "current";
+});
+card.disconnectedCallback();
+process.stdout.write(JSON.stringify({interim, rendered, unrelated, recorded, released}));
+"""
+    )
+
+    assert result == {
+        "interim": ["Regional Site"],
+        "rendered": ["Regional Site", "—", "Alternate Site"],
+        "unrelated": "17",
+        "recorded": "unavailable",
+        "released": "current",
+    }
+
 
 
 def test_lovelace_card_has_sections_grid_sizing() -> None:
