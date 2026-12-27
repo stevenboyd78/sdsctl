@@ -2673,6 +2673,27 @@ def _recording_request_error_response(
     return 503, WEB_DASHBOARD_RECORDING_FAILED_DETAIL
 
 
+class _RecordingFileStreamingResponse(StreamingResponse):
+    """Own a download even if the recording body is never iterated."""
+
+    def __init__(self, download: DaemonRecordingFileDownload) -> None:
+        super().__init__(
+            content=_iter_recording_file(download),
+            media_type="audio/wav",
+            headers={
+                **_RECORDING_FILE_RESPONSE_HEADERS,
+                "Content-Length": str(download.content_length),
+            },
+        )
+        self._download = download
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await asyncio.shield(asyncio.to_thread(self._download.close))
+
+
 def _recording_file_response(
     recording_file_client_factory: (
         DaemonRecordingFileClientFactory | None
@@ -2706,14 +2727,7 @@ def _recording_file_response(
             detail=WEB_DASHBOARD_RECORDING_UNAVAILABLE_DETAIL,
         ) from None
 
-    return StreamingResponse(
-        content=_iter_recording_file(download),
-        media_type="audio/wav",
-        headers={
-            **_RECORDING_FILE_RESPONSE_HEADERS,
-            "Content-Length": str(download.content_length),
-        },
-    )
+    return _RecordingFileStreamingResponse(download)
 
 
 def _recording_file_error_response(
@@ -2850,8 +2864,6 @@ async def _iter_recording_file(
             "web dashboard recording-file stream ended error_type=%s",
             error.__class__.__name__,
         )
-    finally:
-        download.close()
 
 
 async def _iter_daemon_events(

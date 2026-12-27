@@ -96,7 +96,7 @@ global.window = {{}};
 def test_display_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_DISPLAY_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-display-card.js?v="
-        "883748f726a22f8895d330342b88b07edd6fbd34fcf9fd243174a99f7d8261fa"
+        "09ab5805fc0fa2d32c7757709ae212d0f73e8df3f0df9fba402966ab0857d166"
     )
 
 
@@ -194,6 +194,53 @@ def test_display_card_has_all_layout_palette_and_fit_presets() -> None:
     assert 'value: "viewport"' in text
     assert "SDS200_DISPLAY_SCAN_LAYOUTS" in text
     assert 'name: "scan_layout"' in text
+
+
+def test_display_top_status_distinguishes_off_from_unavailable() -> None:
+    result = run_display_card_javascript(
+        """
+const documentObject = {createElement: () => ({
+  dataset: {}, attributes: {}, children: [],
+  setAttribute(name, value) { this.attributes[name] = value; },
+  append(...children) { this.children.push(...children); },
+})};
+const card = Object.create(Sds200DisplayCard.prototype);
+const fields = ["scanner_connected", "audio_running", "recording_active"];
+const entities = Object.fromEntries(fields.map(field => [field, "binary_sensor.fixture_" + field]));
+card._config = requireDisplayCardConfig({entities});
+
+function render(states) {
+  card._states = Object.fromEntries(fields.flatMap((field, index) =>
+    states[index] === null ? [] : [[entities[field], {state: states[index]}]],
+  ));
+  return card._renderTop(documentObject).children
+    .filter(cell => fields.includes(cell.dataset.field))
+    .map(cell => [
+      cell.children[1].textContent,
+      cell.attributes["aria-label"],
+      cell.dataset.active ?? null,
+    ]);
+}
+
+process.stdout.write(JSON.stringify([
+  render(["on", "off", "unavailable"]),
+  render(["off", "on", "on"]),
+  render(["unknown", null, "off"]),
+  render(["true", "running", "stopped"]),
+]));
+"""
+    )
+
+    assert result == [
+        [["ONLINE", "Link: ONLINE", "true"], ["OFF", "Audio: OFF", "false"],
+         ["N/A", "Rec: Unavailable", None]],
+        [["OFFLINE", "Link: OFFLINE", "false"], ["ON", "Audio: ON", "true"],
+         ["ON", "Rec: ON", "true"]],
+        [["N/A", "Link: Unavailable", None], ["N/A", "Audio: Unavailable", None],
+         ["OFF", "Rec: OFF", "false"]],
+        [["ONLINE", "Link: ONLINE", "true"], ["ON", "Audio: ON", "true"],
+         ["OFF", "Rec: OFF", "false"]],
+    ]
 
 
 def test_display_card_reuses_every_system_web_palette() -> None:

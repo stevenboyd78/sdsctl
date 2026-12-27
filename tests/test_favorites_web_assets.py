@@ -497,12 +497,22 @@ async function verify() {{
       || requests.filter((request) => request.url.endsWith("/profiles")).length !== listRequests) {{
     throw new Error("clearing the filter did not recover from the current summaries");
   }}
+  const assertUnloadedHistoryMetrics = (revision) => {{
+    if (nodes["favorites-metric-revision"].textContent !== revision
+        || nodes["favorites-metric-documents"].textContent !== "—"
+        || nodes["favorites-metric-storage"].textContent !== "—") {{
+      throw new Error("unloaded historical revision showed another revision's metrics");
+    }}
+  }};
   historyRevision.value = "3";
   historyForm.listeners.submit({{preventDefault() {{}}}});
+  assertUnloadedHistoryMetrics("3 of 5");
   await nextTurn();
   if (document.documentElement.dataset.revisionView !== "history"
-      || nodes["favorites-metric-revision"].textContent !== "3 of 5") {{
-    throw new Error("could not open historical revision 3");
+      || nodes["favorites-metric-revision"].textContent !== "3 of 5"
+      || nodes["favorites-metric-documents"].textContent !== "4"
+      || nodes["favorites-metric-storage"].textContent !== "6.0 KiB") {{
+    throw new Error("could not open the exact historical revision 3");
   }}
   summaries = [profile("profile_identifier_000001", "Portable", "sds100", 6)];
   refresh.listeners.click();
@@ -547,6 +557,14 @@ async function verify() {{
     }}
   }}
   previewError = 503;
+  historyRevision.value = "3";
+  openHistory();
+  await nextTurn();
+  if (document.documentElement.dataset.workspaceState !== "preview-unavailable"
+      || document.documentElement.dataset.revisionView !== "history") {{
+    throw new Error("ordinary historical failure changed the selected revision");
+  }}
+  assertUnloadedHistoryMetrics("3 of 6");
   choose("0");
   await nextTurn();
   if (document.documentElement.dataset.workspaceState !== "preview-unavailable"
@@ -568,36 +586,13 @@ verify().catch((error) => {{
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
-@pytest.mark.parametrize(
-    ("scenario", "failure_status"),
-    [
-        pytest.param("save", 401, id="active-save-session-expired"),
-        pytest.param("save", 404, id="active-save-draft-missing"),
-        pytest.param("open", 401, id="open-session-expired"),
-        pytest.param("open", 403, id="open-forbidden"),
-        pytest.param("open", 404, id="open-profile-missing"),
-        pytest.param("open", 503, id="open-service-unavailable"),
-        pytest.param("export", 401, id="export-session-expired"),
-        pytest.param("export", 503, id="export-service-unavailable"),
-    ],
-)
-def test_draft_request_failure_does_not_retry_or_retain_confirmation(
-    scenario: str,
-    failure_status: int,
-) -> None:
-    source = _text("favorites-profiles.js")
-    harness = r"""
+_DRAFT_WORKSPACE_HARNESS = r"""
 const source = __SOURCE__;
-const scenario = __SCENARIO__;
-const failureStatus = __FAILURE_STATUS__;
 const DRAFT = "api/v1/favorites/profile-drafts";
-const EXPORT = "api/v1/favorites/profile-exports";
 const PROFILE = "api/v1/favorites/profiles";
 const PREVIEW = "api/v1/favorites/profile-previews";
 const FTP = "api/v1/favorites/ftp-import-sources";
 const WORKSPACE = "workspace_draft_identifier_000001";
-const TOKEN = "confirmation_token_identifier_0000000000000001";
 
 class FakeElement {
   constructor(tagName = "div") {
@@ -750,6 +745,7 @@ body.dataset.profileEditing = "true";
 global.document = {
   activeElement: body,
   body,
+  hasFocus: () => true,
   documentElement: {dataset: {}},
   querySelector: (selector) => nodes[selector.slice(1)] ?? null,
   getElementById: (id) => nodes[id] ?? null,
@@ -799,8 +795,44 @@ const previewNode = {
   operations: {rename: false, duplicate: false, delete: false},
 };
 const requests = [];
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+const settle = async () => { for (let index = 0; index < 8; index += 1) await nextTurn(); };
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize(
+    ("scenario", "failure_status"),
+    [
+        pytest.param("save", 401, id="active-save-session-expired"),
+        pytest.param("save", 404, id="active-save-draft-missing"),
+        pytest.param("open", 401, id="open-session-expired"),
+        pytest.param("open", 403, id="open-forbidden"),
+        pytest.param("open", 404, id="open-profile-missing"),
+        pytest.param("open", 503, id="open-service-unavailable"),
+        pytest.param("export", 401, id="export-session-expired"),
+        pytest.param("export", 503, id="export-service-unavailable"),
+        pytest.param("compare", 200, id="compare-restores-focus"),
+        pytest.param("compare", 503, id="compare-error-restores-focus"),
+        pytest.param("compare-moved", 200, id="compare-preserves-moved-focus"),
+    ],
+)
+def test_favorites_profile_actions_preserve_recovery_and_focus(
+    scenario: str,
+    failure_status: int,
+) -> None:
+    source = _text("favorites-profiles.js")
+    harness = _DRAFT_WORKSPACE_HARNESS + r"""
+const scenario = __SCENARIO__;
+const failureStatus = __FAILURE_STATUS__;
+const EXPORT = "api/v1/favorites/profile-exports";
+const COMPARE = "api/v1/favorites/ftp-profile-comparisons";
+const sourceLabel = "desk-sds200";
+const comparing = scenario.startsWith("compare");
+const TOKEN = "confirmation_token_identifier_0000000000000001";
 let draftFailureSeen = false;
 let openFailureSeen = false;
+let resolveComparison;
 global.fetch = async (url, options = {}) => {
   requests.push({url, options});
   if (url === PROFILE) {
@@ -811,7 +843,12 @@ global.fetch = async (url, options = {}) => {
       protocol: "sdsctl.favorites-profiles", version: 1, profiles: [profile],
     })};
   }
-  if (url === FTP) return {ok: false, status: 404};
+  if (url === FTP) {
+    return comparing ? {ok: true, status: 200, json: async () => ({
+      sources: [{label: sourceLabel, compatibility: "sds200"}],
+    })} : {ok: false, status: 404};
+  }
+  if (url === COMPARE) return new Promise((resolve) => { resolveComparison = resolve; });
   if (url === EXPORT) return {ok: false, status: failureStatus, json: async () => ({
     detail: failureStatus === 401 ? "Authentication is required."
       : `Export failed ${failureStatus}.`,
@@ -862,18 +899,66 @@ global.fetch = async (url, options = {}) => {
 };
 
 eval(source);
-const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
-const settle = async () => { for (let index = 0; index < 8; index += 1) await nextTurn(); };
+
+async function verifyComparison() {
+  const button = nodes["favorites-ftp-compare-revision"];
+  const message = nodes["favorites-ftp-compare-status"];
+  document.hasFocus = () => true;
+  if (button.disabled || nodes["favorites-ftp-compare-tools"].hidden) {
+    throw new Error("comparison was unavailable");
+  }
+  button.focus();
+  button.listeners.click();
+  if (!button.disabled || !resolveComparison) throw new Error("comparison was not pending");
+  body.focus(); // The browser blurs the disabled button while the request runs.
+  const movedTo = nodes["favorites-hierarchy-search"];
+  if (scenario === "compare-moved") movedTo.focus();
+
+  const ok = failureStatus === 200;
+  resolveComparison({
+    ok,
+    status: failureStatus,
+    json: async () => ({
+      source_label: sourceLabel, profile_id: profile.profile_id, profile_revision: 1,
+      exact_match: true, catalog_changed: false, added_files: 0, changed_files: 0,
+      scanner_only_files: 0,
+    }),
+  });
+  await settle();
+  const results = requests.filter(({url}) => url === COMPARE);
+  if (results.length !== 1) throw new Error(`comparison request count ${results.length}`);
+  const request = JSON.parse(results[0].options.body);
+  if (request.profile_id !== profile.profile_id || request.profile_revision !== 1
+      || request.source_label !== sourceLabel) {
+    throw new Error("comparison lost the selected saved revision");
+  }
+
+  const expectedMessage = ok ? "Revision 1 exactly matches desk-sds200."
+    : "The Favorites reader is temporarily unavailable.";
+  if (button.disabled || message.textContent !== expectedMessage) {
+    throw new Error("comparison did not report the result or re-enable the action");
+  }
+  const expectedFocus = scenario === "compare-moved" ? movedTo : button;
+  if (document.activeElement !== expectedFocus) {
+    throw new Error("comparison did not preserve expected keyboard focus");
+  }
+}
 
 async function verify() {
   await settle();
+  if (comparing) {
+    await verifyComparison();
+    return;
+  }
   if (document.documentElement.dataset.workspaceState !== "preview-ready") {
     throw new Error("initial profile preview did not load");
   }
   const edit = Object.fromEntries(editNames.map((name) => [name, nodes[`favorites-${name}`]]));
   if (edit["open-draft"].disabled) throw new Error("profile was not editable");
   if (scenario === "export") {
+    edit["export-revision"].focus();
     edit["export-revision"].listeners.click();
+    document.activeElement = body; // The browser blurs the disabled button while the request runs.
     await settle();
     const exports = requests.filter(({url}) => url === EXPORT);
     if (exports.length !== 1) throw new Error(`export request count ${exports.length}`);
@@ -897,6 +982,8 @@ async function verify() {
         || !nodes["favorites-sign-in"].hidden || edit["export-revision"].disabled
         || edit["export-status"].textContent !== `Export failed ${failureStatus}.`) {
       throw new Error("ordinary export failure changed profile recovery");
+    } else if (document.activeElement !== edit["export-revision"]) {
+      throw new Error("ordinary export failure lost keyboard focus");
     }
     return;
   }
@@ -996,6 +1083,155 @@ verify().catch((error) => {
         harness.replace("__SOURCE__", repr(source))
         .replace("__SCENARIO__", repr(scenario))
         .replace("__FAILURE_STATUS__", str(failure_status))
+    )
+    result = subprocess.run(
+        ["node", "--input-type=commonjs", "--eval", harness],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize(
+    "change_search",
+    [
+        pytest.param(True, id="new-query"),
+        pytest.param(False, id="unchanged-query"),
+    ],
+)
+def test_create_channel_only_preserves_a_search_changed_while_pending(
+    change_search: bool,
+) -> None:
+    harness = _DRAFT_WORKSPACE_HARNESS + r"""
+const changeSearch = __CHANGE_SEARCH__;
+const system = {
+  ...previewNode,
+  node_id: "node_identifier_000000000002",
+  parent_node_id: previewNode.node_id,
+  kind: "conventional_system",
+  name: "Local System",
+  child_count: 2,
+};
+const dispatch = {
+  ...previewNode,
+  node_id: "node_identifier_000000000003",
+  parent_node_id: system.node_id,
+  kind: "conventional_department",
+  name: "Dispatch Department",
+  can_create_channel: true,
+  operations: {...previewNode.operations, rename: true},
+};
+const weather = {...dispatch, node_id: "node_identifier_000000000004", name: "Weather Department"};
+const channel = {
+  ...previewNode,
+  node_id: "node_identifier_000000000005",
+  parent_node_id: dispatch.node_id,
+  kind: "conventional_channel",
+  name: "New Dispatch",
+};
+const draftPayload = (dirty) => ({
+  draft: summary(false, dirty ? 1 : 0, dirty),
+  nodes: [{...previewNode, list_file: "f_000001.hpd", child_count: 1}, system,
+    {...dispatch, child_count: dirty ? 1 : 0}, weather, ...(dirty ? [channel] : [])],
+  channel_service_types: {"1": "Law Dispatch"},
+});
+const create = `${DRAFT}/${WORKSPACE}/create-channel`;
+const success = (payload) => ({ok: true, status: 200, json: async () => payload});
+let completeCreate;
+global.fetch = async (url, options = {}) => {
+  requests.push({url, options});
+  if (url === PROFILE) {
+    return success({protocol: "sdsctl.favorites-profiles", version: 1, profiles: [profile]});
+  }
+  if (url === FTP) return {ok: false, status: 404};
+  if (url === PREVIEW) {
+    return {...success({protocol: "sdsctl.favorites-profile-preview", version: 1,
+      preview: summary(true, 0, false)}), status: 201};
+  }
+  if (url.endsWith("/revisions/0/nodes")) return success({
+    protocol: "sdsctl.favorites-profile-preview", version: 1,
+    workspace_id: summary(true, 0, false).workspace_id, revision: 0, nodes: [previewNode],
+  });
+  if (url === DRAFT) return success(draftPayload(false));
+  if (url === create) {
+    return new Promise((resolve) => {
+      completeCreate = () => resolve(success(draftPayload(true)));
+    });
+  }
+  throw new Error(`unexpected endpoint ${url}`);
+};
+
+eval(source);
+const hierarchy = nodes["favorites-hierarchy"];
+const search = nodes["favorites-hierarchy-search"];
+const matches = nodes["favorites-hierarchy-results"];
+const edit = Object.fromEntries(editNames.map((name) => [name, nodes[`favorites-${name}`]]));
+const rowFor = (name) => hierarchy.children.find((row) =>
+  row.querySelector(".edit-entry")?.attributes["aria-label"]?.startsWith(`Edit ${name}`));
+const setSearch = (value) => {
+  search.value = value;
+  search.listeners.input();
+};
+
+async function verify() {
+  await settle();
+  edit["open-draft"].listeners.click();
+  await settle();
+  rowFor(dispatch.name).querySelector(".edit-entry").listeners.click();
+  if (edit["entry-operation"].value !== "create-channel") {
+    throw new Error("Create was not available");
+  }
+  edit["entry-name"].value = channel.name;
+  edit["channel-value"].value = "155.125001";
+  edit["new-channel-service-type"].value = "1";
+  edit["new-channel-service-type"].listeners.change();
+  setSearch("Dispatch");
+  if (edit["entry-apply"].disabled || !rowFor(weather.name).hidden) throw new Error("Create setup");
+  edit["entry-form"].listeners.submit({preventDefault() {}});
+  await settle();
+  if (!completeCreate || search.disabled || !edit["entry-apply"].disabled
+      || !edit["review-draft"].disabled) {
+    throw new Error("Expected editable search during pending Create");
+  }
+  if (changeSearch) setSearch("Weather");
+  if (rowFor(dispatch.name).hidden !== changeSearch || rowFor(weather.name).hidden === changeSearch
+      || matches.textContent !== "1 match") {
+    throw new Error("Search did not filter while Create was pending");
+  }
+  completeCreate();
+  await settle();
+  const expectedSearch = changeSearch ? "Weather" : "";
+  if (search.value !== expectedSearch) {
+    throw new Error(changeSearch
+      ? "Create completion cleared a newer hierarchy search"
+      : "Create completion retained an unchanged hierarchy search");
+  }
+  if (rowFor(dispatch.name).hidden !== changeSearch || rowFor(weather.name).hidden
+      || matches.textContent !== (changeSearch ? "1 match" : "")) {
+    throw new Error("Create completion did not render the expected hierarchy filter");
+  }
+  if (edit["review-draft"].disabled || !edit["entry-form"].hidden) {
+    throw new Error("Create did not finish");
+  }
+  const writes = requests.filter(({options}) => options.method === "POST").map(({url}) => url);
+  if (JSON.stringify(writes) !== JSON.stringify([PREVIEW, DRAFT, create])) {
+    throw new Error("Create unexpectedly sent another request");
+  }
+  const sent = JSON.parse(requests.find(({url}) => url === create).options.body);
+  if (sent.revision !== 0 || sent.node_id !== dispatch.node_id || sent.value !== "155.125001"
+      || sent.name !== channel.name || sent.service_type !== "1") {
+    throw new Error("Search changed the pending Create destination or payload");
+  }
+}
+verify().catch((error) => {
+  console.error(error.stack || error.message);
+  process.exitCode = 1;
+});
+"""
+    harness = harness.replace("__SOURCE__", repr(_text("favorites-profiles.js"))).replace(
+        "__CHANGE_SEARCH__", "true" if change_search else "false"
     )
     result = subprocess.run(
         ["node", "--input-type=commonjs", "--eval", harness],
