@@ -825,7 +825,7 @@ class Sds200Card extends HTMLElement {
       );
     }
 
-    const content = [header, statuses, details];
+    const content = [statuses, details];
     if (
       Object.keys(
         this._config.entities,
@@ -841,7 +841,16 @@ class Sds200Card extends HTMLElement {
       );
     }
 
-    this._content.replaceChildren(...content);
+    const currentHeader = this._content.firstElementChild;
+    if (currentHeader?.isEqualNode(header)) {
+      // Keep browser selection in an unchanged scanner heading.
+      while (currentHeader.nextElementSibling) {
+        currentHeader.nextElementSibling.remove();
+      }
+      this._content.append(...content);
+    } else {
+      this._content.replaceChildren(header, ...content);
+    }
   }
 }
 
