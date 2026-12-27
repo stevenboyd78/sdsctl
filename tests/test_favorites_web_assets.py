@@ -586,42 +586,13 @@ verify().catch((error) => {{
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
-@pytest.mark.parametrize(
-    ("scenario", "failure_status"),
-    [
-        pytest.param("save", 401, id="active-save-session-expired"),
-        pytest.param("save", 404, id="active-save-draft-missing"),
-        pytest.param("open", 401, id="open-session-expired"),
-        pytest.param("open", 403, id="open-forbidden"),
-        pytest.param("open", 404, id="open-profile-missing"),
-        pytest.param("open", 503, id="open-service-unavailable"),
-        pytest.param("export", 401, id="export-session-expired"),
-        pytest.param("export", 503, id="export-service-unavailable"),
-        pytest.param("compare", 200, id="compare-restores-focus"),
-        pytest.param("compare", 503, id="compare-error-restores-focus"),
-        pytest.param("compare-moved", 200, id="compare-preserves-moved-focus"),
-    ],
-)
-def test_favorites_profile_actions_preserve_recovery_and_focus(
-    scenario: str,
-    failure_status: int,
-) -> None:
-    source = _text("favorites-profiles.js")
-    harness = r"""
+_DRAFT_WORKSPACE_HARNESS = r"""
 const source = __SOURCE__;
-const scenario = __SCENARIO__;
-const failureStatus = __FAILURE_STATUS__;
 const DRAFT = "api/v1/favorites/profile-drafts";
-const EXPORT = "api/v1/favorites/profile-exports";
 const PROFILE = "api/v1/favorites/profiles";
 const PREVIEW = "api/v1/favorites/profile-previews";
 const FTP = "api/v1/favorites/ftp-import-sources";
-const COMPARE = "api/v1/favorites/ftp-profile-comparisons";
-const sourceLabel = "desk-sds200";
-const comparing = scenario.startsWith("compare");
 const WORKSPACE = "workspace_draft_identifier_000001";
-const TOKEN = "confirmation_token_identifier_0000000000000001";
 
 class FakeElement {
   constructor(tagName = "div") {
@@ -824,6 +795,41 @@ const previewNode = {
   operations: {rename: false, duplicate: false, delete: false},
 };
 const requests = [];
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+const settle = async () => { for (let index = 0; index < 8; index += 1) await nextTurn(); };
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize(
+    ("scenario", "failure_status"),
+    [
+        pytest.param("save", 401, id="active-save-session-expired"),
+        pytest.param("save", 404, id="active-save-draft-missing"),
+        pytest.param("open", 401, id="open-session-expired"),
+        pytest.param("open", 403, id="open-forbidden"),
+        pytest.param("open", 404, id="open-profile-missing"),
+        pytest.param("open", 503, id="open-service-unavailable"),
+        pytest.param("export", 401, id="export-session-expired"),
+        pytest.param("export", 503, id="export-service-unavailable"),
+        pytest.param("compare", 200, id="compare-restores-focus"),
+        pytest.param("compare", 503, id="compare-error-restores-focus"),
+        pytest.param("compare-moved", 200, id="compare-preserves-moved-focus"),
+    ],
+)
+def test_favorites_profile_actions_preserve_recovery_and_focus(
+    scenario: str,
+    failure_status: int,
+) -> None:
+    source = _text("favorites-profiles.js")
+    harness = _DRAFT_WORKSPACE_HARNESS + r"""
+const scenario = __SCENARIO__;
+const failureStatus = __FAILURE_STATUS__;
+const EXPORT = "api/v1/favorites/profile-exports";
+const COMPARE = "api/v1/favorites/ftp-profile-comparisons";
+const sourceLabel = "desk-sds200";
+const comparing = scenario.startsWith("compare");
+const TOKEN = "confirmation_token_identifier_0000000000000001";
 let draftFailureSeen = false;
 let openFailureSeen = false;
 let resolveComparison;
@@ -893,8 +899,6 @@ global.fetch = async (url, options = {}) => {
 };
 
 eval(source);
-const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
-const settle = async () => { for (let index = 0; index < 8; index += 1) await nextTurn(); };
 
 async function verifyComparison() {
   const button = nodes["favorites-ftp-compare-revision"];
@@ -1079,6 +1083,155 @@ verify().catch((error) => {
         harness.replace("__SOURCE__", repr(source))
         .replace("__SCENARIO__", repr(scenario))
         .replace("__FAILURE_STATUS__", str(failure_status))
+    )
+    result = subprocess.run(
+        ["node", "--input-type=commonjs", "--eval", harness],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize(
+    "change_search",
+    [
+        pytest.param(True, id="new-query"),
+        pytest.param(False, id="unchanged-query"),
+    ],
+)
+def test_create_channel_only_preserves_a_search_changed_while_pending(
+    change_search: bool,
+) -> None:
+    harness = _DRAFT_WORKSPACE_HARNESS + r"""
+const changeSearch = __CHANGE_SEARCH__;
+const system = {
+  ...previewNode,
+  node_id: "node_identifier_000000000002",
+  parent_node_id: previewNode.node_id,
+  kind: "conventional_system",
+  name: "Local System",
+  child_count: 2,
+};
+const dispatch = {
+  ...previewNode,
+  node_id: "node_identifier_000000000003",
+  parent_node_id: system.node_id,
+  kind: "conventional_department",
+  name: "Dispatch Department",
+  can_create_channel: true,
+  operations: {...previewNode.operations, rename: true},
+};
+const weather = {...dispatch, node_id: "node_identifier_000000000004", name: "Weather Department"};
+const channel = {
+  ...previewNode,
+  node_id: "node_identifier_000000000005",
+  parent_node_id: dispatch.node_id,
+  kind: "conventional_channel",
+  name: "New Dispatch",
+};
+const draftPayload = (dirty) => ({
+  draft: summary(false, dirty ? 1 : 0, dirty),
+  nodes: [{...previewNode, list_file: "f_000001.hpd", child_count: 1}, system,
+    {...dispatch, child_count: dirty ? 1 : 0}, weather, ...(dirty ? [channel] : [])],
+  channel_service_types: {"1": "Law Dispatch"},
+});
+const create = `${DRAFT}/${WORKSPACE}/create-channel`;
+const success = (payload) => ({ok: true, status: 200, json: async () => payload});
+let completeCreate;
+global.fetch = async (url, options = {}) => {
+  requests.push({url, options});
+  if (url === PROFILE) {
+    return success({protocol: "sdsctl.favorites-profiles", version: 1, profiles: [profile]});
+  }
+  if (url === FTP) return {ok: false, status: 404};
+  if (url === PREVIEW) {
+    return {...success({protocol: "sdsctl.favorites-profile-preview", version: 1,
+      preview: summary(true, 0, false)}), status: 201};
+  }
+  if (url.endsWith("/revisions/0/nodes")) return success({
+    protocol: "sdsctl.favorites-profile-preview", version: 1,
+    workspace_id: summary(true, 0, false).workspace_id, revision: 0, nodes: [previewNode],
+  });
+  if (url === DRAFT) return success(draftPayload(false));
+  if (url === create) {
+    return new Promise((resolve) => {
+      completeCreate = () => resolve(success(draftPayload(true)));
+    });
+  }
+  throw new Error(`unexpected endpoint ${url}`);
+};
+
+eval(source);
+const hierarchy = nodes["favorites-hierarchy"];
+const search = nodes["favorites-hierarchy-search"];
+const matches = nodes["favorites-hierarchy-results"];
+const edit = Object.fromEntries(editNames.map((name) => [name, nodes[`favorites-${name}`]]));
+const rowFor = (name) => hierarchy.children.find((row) =>
+  row.querySelector(".edit-entry")?.attributes["aria-label"]?.startsWith(`Edit ${name}`));
+const setSearch = (value) => {
+  search.value = value;
+  search.listeners.input();
+};
+
+async function verify() {
+  await settle();
+  edit["open-draft"].listeners.click();
+  await settle();
+  rowFor(dispatch.name).querySelector(".edit-entry").listeners.click();
+  if (edit["entry-operation"].value !== "create-channel") {
+    throw new Error("Create was not available");
+  }
+  edit["entry-name"].value = channel.name;
+  edit["channel-value"].value = "155.125001";
+  edit["new-channel-service-type"].value = "1";
+  edit["new-channel-service-type"].listeners.change();
+  setSearch("Dispatch");
+  if (edit["entry-apply"].disabled || !rowFor(weather.name).hidden) throw new Error("Create setup");
+  edit["entry-form"].listeners.submit({preventDefault() {}});
+  await settle();
+  if (!completeCreate || search.disabled || !edit["entry-apply"].disabled
+      || !edit["review-draft"].disabled) {
+    throw new Error("Expected editable search during pending Create");
+  }
+  if (changeSearch) setSearch("Weather");
+  if (rowFor(dispatch.name).hidden !== changeSearch || rowFor(weather.name).hidden === changeSearch
+      || matches.textContent !== "1 match") {
+    throw new Error("Search did not filter while Create was pending");
+  }
+  completeCreate();
+  await settle();
+  const expectedSearch = changeSearch ? "Weather" : "";
+  if (search.value !== expectedSearch) {
+    throw new Error(changeSearch
+      ? "Create completion cleared a newer hierarchy search"
+      : "Create completion retained an unchanged hierarchy search");
+  }
+  if (rowFor(dispatch.name).hidden !== changeSearch || rowFor(weather.name).hidden
+      || matches.textContent !== (changeSearch ? "1 match" : "")) {
+    throw new Error("Create completion did not render the expected hierarchy filter");
+  }
+  if (edit["review-draft"].disabled || !edit["entry-form"].hidden) {
+    throw new Error("Create did not finish");
+  }
+  const writes = requests.filter(({options}) => options.method === "POST").map(({url}) => url);
+  if (JSON.stringify(writes) !== JSON.stringify([PREVIEW, DRAFT, create])) {
+    throw new Error("Create unexpectedly sent another request");
+  }
+  const sent = JSON.parse(requests.find(({url}) => url === create).options.body);
+  if (sent.revision !== 0 || sent.node_id !== dispatch.node_id || sent.value !== "155.125001"
+      || sent.name !== channel.name || sent.service_type !== "1") {
+    throw new Error("Search changed the pending Create destination or payload");
+  }
+}
+verify().catch((error) => {
+  console.error(error.stack || error.message);
+  process.exitCode = 1;
+});
+"""
+    harness = harness.replace("__SOURCE__", repr(_text("favorites-profiles.js"))).replace(
+        "__CHANGE_SEARCH__", "true" if change_search else "false"
     )
     result = subprocess.run(
         ["node", "--input-type=commonjs", "--eval", harness],
