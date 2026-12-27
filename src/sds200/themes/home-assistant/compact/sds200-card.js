@@ -427,17 +427,24 @@ class Sds200Card extends HTMLElement {
   }
 
   _updateStates(states, unsubscribe) {
-    this._states =
+    const nextStates =
       states !== null && typeof states === "object"
         ? states
         : {};
+    const changed = Object.values(this._config?.entities ?? {}).some(
+      (entityId) => this._states[entityId]?.state !== nextStates[entityId]?.state,
+    );
 
+    this._states = nextStates;
     this._unsubscribe =
       typeof unsubscribe === "function"
         ? unsubscribe
         : null;
 
-    this._render();
+    // A context update for other entities must leave selectable scanner text intact.
+    if (changed) {
+      this._render();
+    }
   }
 
   _state(field) {

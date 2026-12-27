@@ -79,7 +79,7 @@ global.window = {{}};
 def test_lovelace_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-card.js?v="
-        "068b52a44495e3425d8041a4611e1389780b4f8bbcd9ebcb934db0e0e21881e5"
+        "065aa49eb45cc168e8a0980cd8bd89ea7c445606a08e1e153e5c32ae4e5854f2"
     )
 
 
@@ -463,6 +463,43 @@ process.stdout.write(JSON.stringify({
         "requestCount": 2,
         "released": {"old": 1, "rotated": 1, "retired": 1, "fresh": 1},
     }
+
+
+def test_compact_keeps_rendered_text_on_unrelated_context_updates() -> None:
+    result = run_card_javascript(
+        """
+const rendered = [];
+let released = null;
+const card = Object.assign(Object.create(Sds200Card.prototype), {
+  _config: requireCardConfig({entities: {site: "sensor.scanner_site"}}),
+  _states: {},
+  _unsubscribe: null,
+  _render() {
+    rendered.push(this._stateText("site"));
+  },
+});
+card._updateStates({"sensor.scanner_site": {state: "Regional Site"}}, () => {
+  released = "initial";
+});
+card._updateStates({
+  "sensor.scanner_site": {state: "Regional Site", attributes: {synthetic: true}},
+  "sensor.outside_temperature": {state: "17"},
+}, () => { released = "unchanged"; });
+const unrelated = card._states["sensor.outside_temperature"].state;
+const interim = rendered.slice();
+card._updateStates({}, () => { released = "current"; });
+card.disconnectedCallback();
+process.stdout.write(JSON.stringify({interim, rendered, unrelated, released}));
+"""
+    )
+
+    assert result == {
+        "interim": ["Regional Site"],
+        "rendered": ["Regional Site", "—"],
+        "unrelated": "17",
+        "released": "current",
+    }
+
 
 
 def test_lovelace_card_has_sections_grid_sizing() -> None:
