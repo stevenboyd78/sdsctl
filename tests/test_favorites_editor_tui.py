@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
+from shutil import copytree
 
 import pytest
 from textual.containers import Grid, Vertical
@@ -25,11 +25,13 @@ from sds200 import (
     favorites_editor,
     favorites_editor_tui,
 )
+from sds200 import favorites_write_usb as usb
 from sds200.favorites_editor_tui import FavoritesEditorApp
 from sds200.favorites_write_usb import FavoritesUsbWriteExecutionError
 from tests.test_favorites_editor import _CompletedUsbReloadStorage
 from tests.test_favorites_editor_external_execution import _controller_plan
 from tests.test_favorites_editor_external_preview import _controller, _observation
+from tests.test_favorites_write_usb import _symlink_or_skip, _usb_write_fixture, _write_mountinfo
 
 _FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "favorites"
 
@@ -198,26 +200,36 @@ def test_tui_reset_discards_without_writing(tmp_path: Path) -> None:
 def test_manual_usb_cli_renders_recovery_status(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str | None,
 ) -> None:
-    target = tmp_path / "synthetic-usb"
     host_state = tmp_path / "private-state"
     baseline = _ReadOnlyTestStorage(tmp_path).read_snapshot()
+    mountinfo, dev_block, target, favorites = _usb_write_fixture(
+        tmp_path, catalog=baseline.catalog_bytes,
+    )
+    document, = baseline.documents
+    (favorites / document.filename).write_bytes(document.content)
     operation_id = "a" * 64
     manifest = host_state / "operations" / operation_id / "rollback.json"
     generic_error = "Verified Favorites USB execution could not complete its durable workflow."
     calls: list[FavoritesWritePlan] = []
+    open_usb = favorites_editor.open_favorites_usb_editor
 
-    def qualify(path: Path, *_args: object, **_kwargs: object) -> SimpleNamespace:
-        assert path == target
-        return SimpleNamespace(snapshot=baseline)
+    def open_fixture(path: Path, *, host_state_directory: Path) -> FavoritesEditorSession:
+        return open_usb(
+            path, host_state_directory=host_state_directory, mountinfo_path=mountinfo,
+            sys_dev_block_directory=dev_block,
+        )
 
     def reject_execution(
         plan: FavoritesWritePlan, path: Path, mountinfo_path: Path, **kwargs: object,
     ) -> None:
         assert path == target
-        assert mountinfo_path == favorites_editor.DEFAULT_LINUX_MOUNTINFO_PATH
+        assert mountinfo_path == mountinfo
         assert kwargs == {
-            "sys_dev_block_directory": favorites_editor.DEFAULT_LINUX_SYS_DEV_BLOCK_DIRECTORY,
+            "sys_dev_block_directory": dev_block,
             "host_state_directory": host_state,
+            "expected_preflight": usb.preflight_favorites_usb_write(
+                plan, path, mountinfo, sys_dev_block_directory=dev_block,
+            ),
         }
         calls.append(plan)
         raise FavoritesUsbWriteExecutionError(
@@ -284,14 +296,122 @@ def test_manual_usb_cli_renders_recovery_status(
 
         asyncio.run(exercise())
 
-    monkeypatch.setattr(favorites_editor, "qualify_favorites_usb_storage_path", qualify)
+    monkeypatch.setattr(favorites_editor, "open_favorites_usb_editor", open_fixture)
     monkeypatch.setattr(favorites_editor, "execute_favorites_usb_write", reject_execution)
     monkeypatch.setattr(favorites_editor_tui, "run_favorites_editor", launch)
     assert cli.main(
         ["favorites", "edit", "--usb", str(target), "--usb-host-state", str(host_state)],
         environ={"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "config")},
     ) == 0
-    assert not target.exists() and not host_state.exists()
+    assert (favorites / document.filename).read_bytes() == document.content
+    assert not host_state.exists()
+
+
+@pytest.mark.parametrize("transition", ["replacement", "disconnect", "review-again"])
+def test_manual_usb_review_refuses_a_same_path_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transition: str,
+) -> None:
+    baseline = _ReadOnlyTestStorage(tmp_path).read_snapshot()
+    mountinfo, dev_block, mount, favorites = _usb_write_fixture(
+        tmp_path, catalog=baseline.catalog_bytes,
+    )
+    document, = baseline.documents
+    hpd = favorites / document.filename
+    hpd.write_bytes(document.content)
+    marker = favorites / "unmanaged.txt"
+    marker.write_bytes(b"synthetic marker\n")
+    detached = tmp_path / "detached"
+    detached_hpd = detached / hpd.relative_to(mount)
+    host = tmp_path / "host-state"
+    session = favorites_editor.open_favorites_usb_editor(
+        mount, host_state_directory=host, mountinfo_path=mountinfo,
+        sys_dev_block_directory=dev_block,
+    )
+    original = session.storage._qualification()
+    workflow = usb._execute_usb_write_workflow
+    allow_fresh_review = False
+
+    def require_fresh_review(preflight, host_state):
+        assert allow_fresh_review, "The old confirmation reached the durable workflow."
+        return workflow(preflight, host_state)
+
+    monkeypatch.setattr(usb, "_execute_usb_write_workflow", require_fresh_review)
+
+    async def exercise() -> None:
+        nonlocal allow_fresh_review
+        app = FavoritesEditorApp(session)
+        async with app.run_test(size=(140, 50)):
+            app.selected_path = FavoritesNavigationPath((2, 2, 4, 5))
+            app.query_one("#edit-name", Input).value = "Renamed after fresh review"
+            app.action_rename()
+            app.action_review()
+            old = session.review()
+            confirm = app.query_one("#confirmation", Input)
+            status = app.query_one("#status", Static)
+            assert "Exact plan reviewed" in str(status.render())
+
+            mount.rename(detached)
+            mountinfo.write_text("", encoding="utf-8")
+            if transition == "disconnect":
+                confirm.value = old.confirmation_token
+                app.action_execute()
+                assert "target_unavailable" in str(status.render())
+                assert confirm.value == "" and not host.exists()
+
+            copytree(detached, mount)
+            record = original.mount
+            _write_mountinfo(
+                mountinfo, mount_id=record.mount_id + 1, mount_directory=mount,
+                device_major=record.device_major, device_minor=record.device_minor,
+            )
+            link = dev_block / f"{record.device_major}:{record.device_minor}"
+            usb_device = link.resolve().parents[2].with_name("9-2")
+            partition = usb_device / "block" / "sdy" / "sdy1"
+            partition.mkdir(parents=True)
+            _symlink_or_skip(usb_device / "subsystem", dev_block.parents[1] / "bus" / "usb")
+            link.unlink()
+            _symlink_or_skip(link, partition)
+            replacement = session.storage._qualification()
+            assert replacement.mount != original.mount
+            assert replacement.block_device != original.block_device
+            assert replacement.snapshot == original.snapshot
+
+            if transition == "review-again":
+                app.action_review()
+                assert "Exact plan reviewed" in str(status.render())
+                assert session.review().confirmation_token != old.confirmation_token
+
+            confirm.value = old.confirmation_token
+            app.action_execute()
+            assert (
+                "target_stale" if transition == "replacement" else "confirmation is stale"
+            ) in str(status.render())
+            assert not host.exists()
+            assert hpd.read_bytes() == detached_hpd.read_bytes() == document.content
+
+            app.action_review()
+            fresh = session.review()
+            assert fresh.plan == old.plan and fresh.confirmation_token != old.confirmation_token
+            confirm.value = old.confirmation_token
+            app.action_execute()
+            assert "confirmation is stale" in str(status.render())
+            assert not host.exists()
+
+            allow_fresh_review = True
+            confirm.value = fresh.confirmation_token
+            app.action_execute()
+            assert "Fresh reload: exact intended snapshot verified" in str(status.render())
+            assert confirm.value == "" and not session.has_changes
+            assert session.baseline_snapshot == fresh.plan.intended_snapshot
+            assert hpd.read_bytes() == fresh.plan.intended_snapshot.documents[0].content
+            operation, = (host / "operations").iterdir()
+            assert (operation / "backup" / hpd.name).read_bytes() == document.content
+            assert (operation / "report.json").is_file()
+            assert detached_hpd.read_bytes() == document.content
+            assert (favorites / "f_list.cfg").read_bytes() == baseline.catalog_bytes
+            assert marker.read_bytes() == b"synthetic marker\n"
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("reload_outcome", ["exception", "mismatch"])

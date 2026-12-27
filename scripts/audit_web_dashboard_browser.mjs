@@ -2916,7 +2916,14 @@ export function browserAuditLibrary() {
     return {failures};
   }
 
-  function switchTheme(theme) {
+  async function waitForTheme(theme) {
+    const deadline = performance.now() + 5000;
+    while (document.documentElement.dataset.theme !== theme && performance.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  }
+
+  async function switchTheme(theme) {
     const failures = [];
     const diagnosticsTab = document.querySelector("#pane-tab-diagnostics");
     diagnosticsTab?.click();
@@ -2928,6 +2935,7 @@ export function browserAuditLibrary() {
     }
     select.value = theme;
     select.dispatchEvent(new Event("change", {bubbles: true}));
+    await waitForTheme(theme);
     if (document.documentElement.dataset.theme !== theme) {
       failures.push(`theme switch did not apply ${theme}`);
     }
@@ -2940,7 +2948,7 @@ export function browserAuditLibrary() {
     if (document.activeElement !== sentinel) {
       failures.push(`theme switch displaced focus from the active pane`);
     }
-    const themeLink = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find(
+    const themeLink = Array.from(document.querySelectorAll('link[rel="stylesheet"][href]')).find(
       (link) => new URL(link.href).pathname.endsWith(`/themes/${theme}/theme.css`),
     );
     if (!(themeLink instanceof HTMLLinkElement) || themeLink.sheet === null) {
@@ -3436,6 +3444,7 @@ export function browserAuditLibrary() {
     subpanelButtonGeometry,
     switchSystemPalette,
     switchTheme,
+    waitForTheme,
   });
 }
 
@@ -4130,7 +4139,7 @@ async function auditMatrixRainControls(cdp, baseUrl, timeoutMs) {
 }
 
 async function auditThemeRotation(cdp) {
-  const behavior = await evaluate(cdp, `(() => {
+  const behavior = await evaluate(cdp, `(async () => {
     const failures = [];
     const themeKey = 'sdsctl.web.theme';
     const rotationKey = 'sdsctl.web.theme-rotation.v1';
@@ -4147,7 +4156,9 @@ async function auditThemeRotation(cdp) {
       const index = sequence.indexOf(current);
       return sequence[index < 0 ? 0 : (index + 1) % sequence.length];
     };
-    const verifyApplied = (expected, description) => {
+    const waitForTheme = window.__sdsctlBrowserAudit.waitForTheme;
+    const verifyApplied = async (expected, description) => {
+      await waitForTheme(expected);
       if (controller.current() !== expected ||
           document.documentElement.dataset.theme !== expected ||
           picker?.value !== expected) {
@@ -4181,7 +4192,7 @@ async function auditThemeRotation(cdp) {
 
       let expected = expectedNext(controller.current());
       rotation.advance();
-      verifyApplied(expected, 'first sequential advance');
+      await verifyApplied(expected, 'first sequential advance');
       if (localStorage.getItem(themeKey) !== storedThemeBeforeRotation) {
         failures.push('rotation preview overwrote the saved manual theme');
       }
@@ -4191,7 +4202,7 @@ async function auditThemeRotation(cdp) {
 
       expected = expectedNext(expected);
       rotation.advance();
-      verifyApplied(expected, 'second sequential advance');
+      await verifyApplied(expected, 'second sequential advance');
 
       rotation.setPolicy({
         enabled: true,
@@ -4206,6 +4217,7 @@ async function auditThemeRotation(cdp) {
           failures.push('shuffle repeated immediately or escaped its allowlist');
           break;
         }
+        await verifyApplied(current, 'shuffle advance');
       }
 
       settings.open = true;
@@ -4218,6 +4230,7 @@ async function auditThemeRotation(cdp) {
 
       picker.value = 'lcars';
       picker.dispatchEvent(new Event('change', {bubbles: true}));
+      await verifyApplied('lcars', 'manual selection');
       if (rotation.manualTheme() !== 'lcars') {
         failures.push('manual theme change did not update the restoration theme');
       }
@@ -4228,7 +4241,7 @@ async function auditThemeRotation(cdp) {
         mode: 'sequential',
         themes: sequence,
       });
-      verifyApplied('lcars', 'rotation disable restoration');
+      await verifyApplied('lcars', 'rotation disable restoration');
 
       const rejected = rotation.setPolicy({
         enabled: true,
@@ -4250,7 +4263,10 @@ async function auditThemeRotation(cdp) {
         mode: 'sequential',
         themes: sequence,
       });
-      if (typeof originalTheme === 'string') controller?.select(originalTheme);
+      if (typeof originalTheme === 'string') {
+        controller?.select(originalTheme);
+        await waitForTheme(originalTheme);
+      }
       if (originalStoredTheme === null) localStorage.removeItem(themeKey);
       else localStorage.setItem(themeKey, originalStoredTheme);
       if (originalStoredRotation === null) localStorage.removeItem(rotationKey);

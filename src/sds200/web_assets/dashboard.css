@@ -18,6 +18,14 @@ html {
   min-width: min(18rem, 100%);
   background: var(--background);
 }
+/* Keep startup neutral on engines without dynamically render-blocking styles. */
+html[data-theme-initializing] {
+  background: #172033;
+  color-scheme: dark;
+}
+html[data-theme-initializing] body {
+  visibility: hidden;
+}
 body {
   min-height: 100vh;
   margin: 0;

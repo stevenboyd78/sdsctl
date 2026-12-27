@@ -10,6 +10,7 @@ from typing import Any, ClassVar
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
+from textual.content import Content
 from textual.widgets import Button, Footer, Header, Input, Static, Tree
 
 from .favorites_comparison import FavoritesComparisonAmbiguity, FavoritesComparisonSource
@@ -46,7 +47,10 @@ from .favorites_editor_external_preview import (
 from .favorites_external import FavoritesExternalRecordPreview
 from .favorites_external_assisted_sync import RadioReferenceFavoritesMappedField
 from .favorites_navigation import FavoritesNavigationNode, FavoritesNavigationPath
-from .favorites_write_usb import FavoritesUsbWriteExecutionError
+from .favorites_write_usb import (
+    FavoritesUsbWriteExecutionError,
+    FavoritesUsbWritePreflightError,
+)
 
 
 def _node_label(node: FavoritesNavigationNode) -> str:
@@ -428,7 +432,7 @@ class FavoritesEditorApp(App[None]):
     def _selected_reference(self) -> FavoritesEditorRecordReference | None:
         return self.selected_record
 
-    def _set_status(self, message: str) -> None:
+    def _set_status(self, message: str | Content) -> None:
         self.query_one("#status", Static).update(message)
 
     def _refresh_external_preview(self) -> None:
@@ -1068,7 +1072,11 @@ class FavoritesEditorApp(App[None]):
         if self._manual_action_blocked():
             return
         try:
-            review = self.session.review()
+            review = self.session.review(refresh_usb_target=True)
+        except FavoritesUsbWritePreflightError as error:
+            self.query_one("#confirmation", Input).value = ""
+            self._set_status(Content(f"Review unavailable: {error}"))
+            return
         except FavoritesEditorError as error:
             self._set_status(f"Review unavailable: {error}")
             return
@@ -1086,6 +1094,15 @@ class FavoritesEditorApp(App[None]):
         token = self.query_one("#confirmation", Input).value.strip()
         try:
             execution = self.session.execute(token)
+        except FavoritesUsbWritePreflightError as error:
+            self.query_one("#confirmation", Input).value = ""
+            self._set_status(
+                Content(
+                    f"{self._execution_error_text(error)}\n"
+                    "Review the current USB target before applying again."
+                )
+            )
+            return
         except (FavoritesEditorError, OSError, RuntimeError, ValueError) as error:
             if self.session.requires_fresh_read:
                 self.query_one("#confirmation", Input).value = ""

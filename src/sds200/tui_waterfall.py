@@ -31,6 +31,8 @@ TUI_WATERFALL_HISTORY_LIMIT = 256
 TUI_WATERFALL_RECONNECT_DELAY = 0.5
 TUI_WATERFALL_JOIN_TIMEOUT = 2.0
 _WATERFALL_BIN_COUNT = 240
+_DASHBOARD_KEYS = "W/Esc Back | Space Pause/Resume | C Clear local history | Q Quit"
+_COMPACT_DASHBOARD_KEYS = "W/Esc Back | Space Pause/Resume | C Clear | Q Quit"
 _MAX_SAFE_INTEGER = (1 << 53) - 1
 _HEX_VALUE = re.compile(r"^[0-9a-fA-F]+$")
 _GRADIENT = " .:-=+*#%@"
@@ -458,7 +460,7 @@ class WaterfallScreen(ModalScreen[None]):
             (
                 "Esc Return to Mimic | Space Pause/Resume | C Clear local history | Q Quit"
                 if self.mimic
-                else "W/Esc Back | Space Pause/Resume | C Clear local history | Q Quit"
+                else _DASHBOARD_KEYS
             ),
             id="waterfall-keys",
             markup=False,
@@ -506,6 +508,14 @@ class WaterfallScreen(ModalScreen[None]):
         if self.mimic:
             health.update(_mimic_health_text(snapshot))
         else:
+            keys = self.query_one("#waterfall-keys", Static)
+            label = (
+                _DASHBOARD_KEYS
+                if keys.content_size.width >= len(_DASHBOARD_KEYS)
+                else _COMPACT_DASHBOARD_KEYS
+            )
+            if keys.content != label:
+                keys.update(label)
             health.update(
                 f"{snapshot.status}{' — PAUSED locally' if snapshot.paused else ''}\n"
                 f"Frames: {snapshot.frames_received} | Sequence: "

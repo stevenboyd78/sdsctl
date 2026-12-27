@@ -210,6 +210,190 @@ process.stdout.write(JSON.stringify({
     assert 'history " 60" is not supported' in result["rejected"][5]
 
 
+def test_waterfall_frequency_context_tracks_visible_samples() -> None:
+    result = run_waterfall_card_javascript(
+        """
+const card = Object.create(Sds200WaterfallCard.prototype);
+card._lastSequence = null;
+card._checkpoint = {};
+card._history = [];
+card._latestFrame = null;
+card._paused = true;
+card._config = {show_pointer: true};
+card._historyPolicy = waterfallHistoryPolicy("frames", 120);
+card._pointerRatio = 1;
+card._frameTimes = [];
+card._renderTelemetry = () => undefined;
+card._schedulePaint = () => undefined;
+card._scaleLower = {textContent: ""};
+card._scaleCenter = {textContent: ""};
+card._scaleUpper = {textContent: ""};
+card._pointerReadout = {textContent: ""};
+
+const initial = {
+  lower_frequency: "9450000",
+  center_frequency: "9490000",
+  upper_frequency: "9520000",
+  marker_frequency: "9490000",
+  marker_position: "120",
+};
+const retuned = {
+  lower_frequency: "8540000",
+  center_frequency: "8550000",
+  upper_frequency: "8560000",
+  marker_frequency: "8550000",
+  marker_position: "50",
+};
+const markerMoved = {...retuned, marker_frequency: "8555000", marker_position: "179"};
+const invalid = {...retuned, lower_frequency: "broken"};
+const records = [];
+const displayedStatus = () => card._visibleWaterfallStatus
+  ? card._visibleWaterfallStatus()
+  : card._checkpoint.waterfall_status;
+const snapshot = (status) => ({
+  state: "running",
+  gwf_poll_failures: 0,
+  waterfall_status: status,
+});
+function publish(kind, payload) {
+  card._applyRecord({
+    protocol: SDS200_WATERFALL_PROTOCOL,
+    version: SDS200_WATERFALL_VERSION,
+    sequence: (card._lastSequence ?? 0) + 1,
+    observed_at: "2026-01-02T03:04:05Z",
+    kind,
+    payload,
+  });
+  records.push({
+    history: card._history.length,
+    scale: card._scaleUpper.textContent,
+    pointer: card._pointerReadout.textContent,
+    marker: displayedStatus()?.marker_position ?? null,
+    live: card._checkpoint.waterfall_status?.upper_frequency ?? null,
+    loss: card._queueLoss ?? null,
+  });
+}
+function frame(status, responses_dropped = 0) {
+  publish("waterfall.gwf", {
+    session: snapshot(status),
+    values: Array(240).fill("ff"),
+    responses_dropped,
+    overflows: 0,
+    source_received_at: "2026-01-02T03:04:05Z",
+  });
+}
+
+publish("session.checkpoint", snapshot(initial));
+card._paused = false;
+frame(initial);
+card._paused = true;
+frame(retuned, 7);
+card._paused = false;
+publish("session.transition", {snapshot: snapshot(retuned)});
+frame(retuned);
+frame(markerMoved);
+frame(invalid);
+frame(undefined);
+frame(retuned);
+
+card._resetLiveState();
+records.push({
+  history: card._history.length,
+  scale: card._scaleUpper.textContent,
+  pointer: card._pointerReadout.textContent,
+  marker: displayedStatus()?.marker_position ?? null,
+  live: card._checkpoint.waterfall_status?.upper_frequency ?? null,
+  loss: card._queueLoss,
+});
+process.stdout.write(JSON.stringify(records));
+"""
+    )
+
+    unavailable = "Frequency pointer unavailable."
+    assert result == [
+        {
+            "history": 0,
+            "scale": "9520000",
+            "pointer": "Frequency pointer: 952.0000 MHz",
+            "marker": "120",
+            "live": "9520000",
+            "loss": None,
+        },
+        {
+            "history": 1,
+            "scale": "9520000",
+            "pointer": "Frequency pointer: 952.0000 MHz",
+            "marker": "120",
+            "live": "9520000",
+            "loss": 0,
+        },
+        {
+            "history": 1,
+            "scale": "9520000",
+            "pointer": "Frequency pointer: 952.0000 MHz",
+            "marker": "120",
+            "live": "8560000",
+            "loss": 7,
+        },
+        {
+            "history": 1,
+            "scale": "9520000",
+            "pointer": "Frequency pointer: 952.0000 MHz",
+            "marker": "120",
+            "live": "8560000",
+            "loss": 7,
+        },
+        {
+            "history": 1,
+            "scale": "8560000",
+            "pointer": "Frequency pointer: 856.0000 MHz",
+            "marker": "50",
+            "live": "8560000",
+            "loss": 0,
+        },
+        {
+            "history": 2,
+            "scale": "8560000",
+            "pointer": "Frequency pointer: 856.0000 MHz",
+            "marker": "179",
+            "live": "8560000",
+            "loss": 0,
+        },
+        {
+            "history": 1,
+            "scale": "Unavailable",
+            "pointer": unavailable,
+            "marker": "50",
+            "live": "8560000",
+            "loss": 0,
+        },
+        {
+            "history": 2,
+            "scale": "Unavailable",
+            "pointer": unavailable,
+            "marker": None,
+            "live": None,
+            "loss": 0,
+        },
+        {
+            "history": 1,
+            "scale": "8560000",
+            "pointer": "Frequency pointer: 856.0000 MHz",
+            "marker": "50",
+            "live": "8560000",
+            "loss": 0,
+        },
+        {
+            "history": 0,
+            "scale": "Unavailable",
+            "pointer": unavailable,
+            "marker": None,
+            "live": None,
+            "loss": 0,
+        },
+    ]
+
+
 def test_waterfall_sizing_tracks_layout_and_auto_row_configuration() -> None:
     result = run_waterfall_card_javascript(
         """
@@ -689,6 +873,9 @@ def test_waterfall_card_distinguishes_app_setup_from_stream_failures() -> None:
     _build() {
       this._status = {dataset: {}};
       this._telemetryValues = {session: {}, rate: {}, age: {}, loss: {}, sequence: {}};
+      this._scaleLower = {};
+      this._scaleCenter = {};
+      this._scaleUpper = {};
     }
     _schedulePaint() {}
   }
@@ -785,6 +972,9 @@ def test_waterfall_card_waits_for_new_context_and_visibility_after_remount() -> 
     _build() {
       this._status = {dataset: {}};
       this._telemetryValues = {session: {}, rate: {}, age: {}, loss: {}, sequence: {}};
+      this._scaleLower = {};
+      this._scaleCenter = {};
+      this._scaleUpper = {};
     }
     _render() {}
     _schedulePaint() {}
@@ -912,6 +1102,9 @@ def test_waterfall_remount_retires_delayed_home_assistant_contexts() -> None:
     _build() {
       this._status = {dataset: {}};
       this._telemetryValues = {session: {}, rate: {}, age: {}, loss: {}, sequence: {}};
+      this._scaleLower = {};
+      this._scaleCenter = {};
+      this._scaleUpper = {};
     }
     _render() {}
     _schedulePaint() { paintedRatios.push(this._canvasPixelRatio()); }

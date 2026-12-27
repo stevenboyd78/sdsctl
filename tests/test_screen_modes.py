@@ -1,3 +1,7 @@
+import json
+import re
+from dataclasses import asdict
+from math import isfinite
 from pathlib import Path
 
 import pytest
@@ -431,3 +435,60 @@ def test_tone_out_profile_transition_reports_tone_and_hold_changes() -> None:
     assert change.changed("frequency")
     assert change.changed("tone_out_tone_a")
     assert change.changed("tone_out_tone_b")
+
+
+@pytest.mark.parametrize(
+    ("fixture_name", "screen_kind", "valid_rssi", "signal", "malformed"),
+    [
+        ("synthetic-scan.xml", ScannerScreenKind.SCANNING, -80, 3, "NaN"),
+        ("synthetic-weather-hold.xml", ScannerScreenKind.WEATHER, -58, 5, "+inf"),
+        (
+            "synthetic-close-call-searching.xml",
+            ScannerScreenKind.CLOSE_CALL,
+            -120,
+            0,
+            "-inf",
+        ),
+        ("synthetic-tone-out.xml", ScannerScreenKind.TONE_OUT, -104, 1, "1e9999"),
+    ],
+)
+def test_rssi_remains_json_safe_and_lossless_across_mode_update(
+    fixture_name: str,
+    screen_kind: ScannerScreenKind,
+    valid_rssi: float,
+    signal: int,
+    malformed: str,
+) -> None:
+    parser = ScannerInfoParser()
+    state = RadioState()
+    state.update(_fixture("synthetic-scan.xml", "GSI"))
+    assert state.snapshot.rssi == -80
+
+    mode_xml = (FIXTURES / fixture_name).read_text(encoding="utf-8")
+    missing_xml, count = re.subn(r' Rssi="[^"]+"', "", mode_xml)
+    assert count == 1
+    state.update(parser.parse("PSI", missing_xml))
+    assert state.snapshot.screen_kind is screen_kind
+    assert state.snapshot.rssi is None
+    assert state.snapshot.signal == signal
+
+    state.update(parser.parse("PSI", mode_xml))
+    assert state.snapshot.rssi == valid_rssi
+    malformed_xml = missing_xml.replace(
+        "<Property ", f'<Property Rssi="{malformed}" ', 1
+    )
+    info = parser.parse("PSI", malformed_xml)
+    assert info.raw_xml == malformed_xml
+    assert info.node("Property") is not None
+    assert info.node("Property").attributes["Rssi"] == malformed
+    assert info.rssi is not None and not isfinite(info.rssi)
+    change = state.update(info)
+    assert change is not None and change.fields == {"rssi"}
+    assert (
+        json.loads(json.dumps(asdict(state.snapshot), allow_nan=False))["rssi"] is None
+    )
+    assert state.snapshot.signal == signal
+    assert state.update(info) is None
+
+    state.update(parser.parse("GSI", mode_xml))
+    assert state.snapshot.rssi == valid_rssi
