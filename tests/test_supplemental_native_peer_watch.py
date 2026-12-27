@@ -13,13 +13,14 @@ import shutil
 import signal
 import subprocess
 import time
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from . import test_supplemental_recording_peer_termination as termination
+from ._supplemental_helper_diagnostic import original_helper_diagnostic
 
 m = termination.m
 layout, image_umask, supervised = (
@@ -160,7 +161,7 @@ def spawn(binary, handles, args, *, extra=()):
 
 
 @contextmanager
-def native(custody, binary, *, fault=None, outer=None, extra=(), spawner=None):
+def native(custody, binary, *, fault=None, outer=None, extra=(), spawner=None, diagnostic=None):
     """One real original capture/full re-collection -> exec -> existing Watch.
 
     No public command/library selects this test launcher. Original two-second
@@ -180,7 +181,8 @@ def native(custody, binary, *, fault=None, outer=None, extra=(), spawner=None):
         int(m.Decimal(custody.plan.deadlines.ready_by) * 10**9),
     )
     custody._live(end)
-    custody.pair._collect_before(end)
+    with diagnostic if diagnostic is not None else nullcontext():
+        custody.pair._collect_before(end)
     custody._live(end)
 
     def own(fd):
@@ -256,10 +258,17 @@ def test_unrecognized_command_is_not_a_launcher(binary):
 
 
 @pytest.mark.parametrize("pair", [False, "preparation"], indirect=True)
-def test_original_custody_full_recollection_exec_and_cancel(custody, pair, binary):
+def test_original_custody_full_recollection_exec_and_cancel(
+    custody, pair, binary, monkeypatch, request
+):
     raw = pair.plan.raw
     before = len(os.listdir("/proc/self/fd"))
-    with native(custody, binary) as watch:
+    diagnostic = None
+    if request.node.name == "test_original_custody_full_recollection_exec_and_cancel[static-False]":
+        diagnostic = original_helper_diagnostic(
+            m.peers.launch, pair.witnesses, monkeypatch, before_after=True
+        )
+    with native(custody, binary, diagnostic=diagnostic) as watch:
         assert all(pair.counts[role]["container"] == 4 for role in pair.children)
         assert not any(w.exited() for w in pair.witnesses.values())
         assert watch.deadline_ns == custody.deadline_ns and pair.plan.raw == raw

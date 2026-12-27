@@ -273,7 +273,7 @@ def run_observed(rig, trial, operator, *, success=True):
 
 
 @pytest.mark.parametrize("demand", (False, True))
-def test_real_native_process_recording_and_explicit_demand(rig, demand):
+def test_real_native_process_recording_and_explicit_demand(rig, demand, monkeypatch):
     # This composition verifies the full native process/API/acquisition/recording
     # lifecycle rather than the worker's default ten-second readiness cutoff.
     # Retain a finite bound while excluding a shared-runner pause after Ready;
@@ -282,6 +282,19 @@ def test_real_native_process_recording_and_explicit_demand(rig, demand):
     transitions = []
     unsubscribe = rig.manager.on_state(lambda state: transitions.append(state.active))
     observed = []
+    demand_statuses = []
+    original_reply = rig.peer.reply
+
+    def observe_attempt(command, target):
+        # The scanner command is emitted only after the acquisition scope has
+        # conservatively admitted its one opportunity. Observe that quota at
+        # the causal boundary, before a shared runner can turn the later
+        # recording-lifecycle assertion into an accidental deadline test.
+        if command == "FQK":
+            demand_statuses.append(rig.acquisition.status())
+        original_reply(command, target)
+
+    monkeypatch.setattr(rig.peer, "reply", observe_attempt)
 
     def operator(finished):
         wait_for(lambda: trial.ready)
@@ -328,6 +341,8 @@ def test_real_native_process_recording_and_explicit_demand(rig, demand):
     assert not rig.socket.exists()
     assert not rig.acquisition.frames.quick_key_worker_status().alive
     assert rig.peer.reads == (["FQK"] if demand else [])
+    assert [status.read_attempts for status in demand_statuses] == ([1] if demand else [])
+    assert [status.reason for status in demand_statuses] == (["quota_exhausted"] if demand else [])
     assert trial.schedule.acquisition_status.read_attempts == int(demand)
     assert trial.schedule.acquisition_status.reason == (
         "quota_exhausted" if demand else "window_expired"

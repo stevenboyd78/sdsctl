@@ -55,6 +55,13 @@ def test_saved_player_lifecycle(scenario):
             "async function dashboardFetch(", 1
         )[0]
     )
+    # Session shutdown also clears the page-local Diagnostics state.
+    diagnostics = (
+        "function clearConnectionHistory("
+        + script.split("function clearConnectionHistory(", 1)[1].split(
+            "function renderSnapshot(", 1
+        )[0]
+    )
     pagehide_marker = (
         'window.addEventListener("pagehide", () => {\n'
         "  mimicPageSuspended = true;"
@@ -67,7 +74,7 @@ def test_saved_player_lifecycle(scenario):
     )
     result = subprocess.run(
         [node, str(ROOT / "tests/saved_recording_playback.cjs"), scenario],
-        input="\n".join((functions, listeners, session, pagehide)),
+        input="\n".join((functions, listeners, session, diagnostics, pagehide)),
         text=True,
         capture_output=True,
         timeout=10,

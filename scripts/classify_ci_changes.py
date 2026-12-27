@@ -4,8 +4,9 @@
 Documentation-only changes may omit the expensive Python and browser-namespace
 matrices. Pull requests confined to the dedicated Favorites subsystem may use
 its focused component and shared-boundary matrix, with an optional root
-changelog entry. Every push, unknown, mixed, empty, or manually dispatched
-scope keeps the complete validation suite.
+changelog entry. Only the dedicated editor assets can also omit the shared
+Dashboard and Mimic browser audits. Every push, unknown, mixed, empty, or
+manually dispatched scope keeps the complete validation suite.
 """
 
 from __future__ import annotations
@@ -22,6 +23,14 @@ DOCUMENTATION_TREES = frozenset({"docs", "wiki"})
 DOCUMENTATION_SUFFIXES = frozenset({".md", ".mdx", ".rst"})
 FAVORITES_DOC_PREFIX = "favorites"
 FAVORITES_ASSET_SUFFIXES = frozenset({".css", ".html", ".js"})
+FAVORITES_EDITOR_ASSETS = frozenset(
+    {
+        "src/sds200/web_assets/favorites-appearance.js",
+        "src/sds200/web_assets/favorites-profiles.js",
+        "src/sds200/web_assets/favorites-workspace.css",
+        "src/sds200/web_assets/favorites-workspace.html",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -30,6 +39,22 @@ class ScopeDecision:
     scope: str
     reason: str
     changed_paths: tuple[str, ...] = ()
+
+    @property
+    def shared_browser_audits(self) -> bool:
+        """Keep Dashboard and Mimic audits for Favorites beyond the editor assets."""
+
+        if self.scope == "documentation":
+            return False
+        editor_assets_only = (
+            self.scope == "favorites-web"
+            and bool(self.changed_paths)
+            and all(
+                path == "CHANGELOG.md" or path in FAVORITES_EDITOR_ASSETS
+                for path in self.changed_paths
+            )
+        )
+        return not editor_assets_only
 
 
 def is_documentation_path(value: str) -> bool:
@@ -169,6 +194,8 @@ def write_github_output(path: Path, decision: ScopeDecision) -> None:
     with path.open("a", encoding="utf-8") as output:
         output.write(f"full_suite={'true' if decision.full_suite else 'false'}\n")
         output.write(f"scope={decision.scope}\n")
+        shared_browser_audits = "true" if decision.shared_browser_audits else "false"
+        output.write(f"shared_browser_audits={shared_browser_audits}\n")
         output.write(f"changed_count={len(decision.changed_paths)}\n")
         output.write(f"reason={decision.reason}\n")
 
@@ -196,6 +223,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     print(f"CI scope: {decision.scope}")
     print(f"Full suite: {'yes' if decision.full_suite else 'no'}")
+    print(f"Shared browser audits: {'yes' if decision.shared_browser_audits else 'no'}")
     print(f"Reason: {decision.reason}")
     if decision.changed_paths:
         print("Changed paths:")

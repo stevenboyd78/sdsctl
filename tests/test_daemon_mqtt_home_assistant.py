@@ -132,7 +132,7 @@ def test_psi_activity_discovery_is_optional_read_only_and_uses_existing_state() 
     document = json.loads(unavailable.payload)
     components = document["components"]
 
-    assert len(components) == 30
+    assert len(components) == 31
     assert sum(component.get("enabled_by_default", True) for component in components.values()) == 22
     assert components["psi_active"] == {
         "platform": "binary_sensor",
@@ -206,6 +206,7 @@ def test_device_discovery_uses_stable_topic_identity_and_read_only_entities() ->
     components = payload["components"]
     assert set(components) == {
         "daemon_state",
+        "daemon_started_at",
         "scanner_connected",
         "psi_active",
         "screen_kind",
@@ -579,6 +580,54 @@ def test_scanner_volume_is_a_fixed_optional_diagnostic(model: str | None, maximu
         assert build_home_assistant_device_discovery(enabled_config(), changed) == discovery
 
 
+def test_daemon_start_time_is_a_fixed_optional_diagnostic() -> None:
+    config = enabled_config(topic_prefix="fixture/scanner")
+    discovery = build_home_assistant_device_discovery(config, SNAPSHOT)
+    assert discovery is not None
+
+    components = json.loads(discovery.payload)["components"]
+    sensor = components["daemon_started_at"]
+    daemon_topic = "fixture/scanner/state/daemon"
+    assert sensor == {
+        "platform": "sensor",
+        "name": "Daemon Started At (Last Reported)",
+        "unique_id": components["daemon_state"]["unique_id"].removesuffix(
+            "_daemon_state"
+        ) + "_daemon_started_at",
+        "device_class": "timestamp",
+        "entity_category": "diagnostic",
+        "enabled_by_default": False,
+        "state_topic": daemon_topic,
+        "value_template": (
+            "{% set started = as_datetime(value_json.started_at, none) "
+            "if value_json is mapping and value_json.state | default(none) == 'running' "
+            "and value_json.started_at is string else none %}"
+            "{{ value_json.started_at if started is not none and started.tzinfo is not none "
+            "else none }}"
+        ),
+        "availability": [
+            {"topic": "fixture/scanner/availability"},
+            {
+                "topic": daemon_topic,
+                "value_template": (
+                    "{% set started = as_datetime(value_json.started_at, none) "
+                    "if value_json is mapping and value_json.state | default(none) == 'running' "
+                    "and value_json.started_at is string else none %}"
+                    "{{ 'online' if started is not none and started.tzinfo is not none "
+                    "else 'offline' }}"
+                ),
+            },
+        ],
+        "availability_mode": "all",
+    }
+    later_snapshot = {
+        **SNAPSHOT,
+        "started_at": "2026-10-01T12:34:56+00:00",
+        "scanner_connected": False,
+    }
+    assert build_home_assistant_device_discovery(config, later_snapshot) == discovery
+
+
 def test_configured_audio_outputs_is_a_fixed_optional_diagnostic() -> None:
     discovery = build_home_assistant_device_discovery(enabled_config(), SNAPSHOT)
 
@@ -649,6 +698,7 @@ def test_discovery_adds_deliberate_home_assistant_control_entities() -> None:
     components = payload["components"]
     assert set(components) == {
         "daemon_state",
+        "daemon_started_at",
         "scanner_connected",
         "psi_active",
         "screen_kind",

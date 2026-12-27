@@ -109,6 +109,10 @@ _ProfileOperation = Literal[
     "rename", "duplicate", "delete", "copy-channel", "create-channel",
     FavoritesChannelSettingOperation,
 ]
+_ChannelQualifier = (
+    tuple[Literal["tuning", "number-tag"], str]
+    | tuple[Literal["occurrence"], tuple[int, int]]
+)
 _CHANNEL_KINDS = (
     FavoritesNavigationKind.CONVENTIONAL_CHANNEL,
     FavoritesNavigationKind.TRUNK_CHANNEL,
@@ -133,6 +137,76 @@ def _duplicate_list_files(
         and entry.filename.isprintable()
         and is_portable_favorites_filename(entry.filename)
     }
+
+
+_SYSTEM_KINDS = (
+    FavoritesNavigationKind.CONVENTIONAL_SYSTEM, FavoritesNavigationKind.TRUNK_SYSTEM,
+)
+_DEPARTMENT_KINDS = (
+    FavoritesNavigationKind.CONVENTIONAL_DEPARTMENT, FavoritesNavigationKind.TRUNK_DEPARTMENT,
+)
+
+
+def _sibling_name_occurrence(
+    editor: FavoritesEditorSession, path: FavoritesNavigationPath | None,
+    kinds: tuple[FavoritesNavigationKind, ...],
+) -> tuple[int, int] | None:
+    """Return a named branch's occurrence among its same-named siblings."""
+
+    if path is None:
+        return None
+    parent = path.parent
+    node = editor.node(path)
+    if parent is None or not node.name or node.kind not in kinds:
+        return None
+    matches = [
+        sibling.path for sibling in editor.node(parent).children
+        if sibling.kind in kinds and sibling.name == node.name
+    ]
+    return (matches.index(path) + 1, len(matches)) if len(matches) > 1 else None
+
+
+def _duplicate_channel_qualifiers(
+    siblings: Iterable[FavoritesNavigationNode],
+) -> dict[FavoritesNavigationPath, _ChannelQualifier]:
+    """Use a documented tuning or tag to distinguish same-named channel siblings."""
+
+    groups: dict[str, list[FavoritesNavigationNode]] = {}
+    for node in siblings:
+        if node.name and node.kind in _CHANNEL_KINDS:
+            groups.setdefault(node.name, []).append(node)
+
+    qualifiers: dict[FavoritesNavigationPath, _ChannelQualifier] = {}
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        tuning: dict[FavoritesNavigationPath, tuple[FavoritesNavigationKind, str]] = {}
+        tags: dict[FavoritesNavigationPath, str] = {}
+        for node in group:
+            if not isinstance(node.source, FavoritesConventionalChannel | FavoritesTrunkChannel):
+                continue
+            record = node.source.source.record
+            value = favorites_channel_value(record)
+            if value is not None:
+                if node.kind is FavoritesNavigationKind.TRUNK_CHANNEL:
+                    value = str(int(value))
+                tuning[node.path] = (node.kind, value)
+            tag = favorites_channel_number_tag(record)
+            if tag is not None:
+                tags[node.path] = tag if tag == "Off" else str(int(tag))
+        # An unsupported sibling could represent the same tuning or tag as a valid one.
+        tuning_counts = Counter(tuning.values()) if len(tuning) == len(group) else Counter()
+        tag_counts = Counter(tags.values()) if len(tags) == len(group) else Counter()
+        for index, node in enumerate(group, start=1):
+            tune = tuning.get(node.path)
+            tag = tags.get(node.path)
+            if tune is not None and tuning_counts[tune] == 1:
+                qualifiers[node.path] = ("tuning", tune[1])
+            elif tag is not None and tag_counts[tag] == 1:
+                qualifiers[node.path] = ("number-tag", tag)
+            else:
+                qualifiers[node.path] = ("occurrence", (index, len(group)))
+    return qualifiers
 
 
 class FavoritesWebWorkspaceError(RuntimeError):
@@ -264,6 +338,7 @@ class FavoritesWebNode:
     channel_tdma_slot: str | None = None
     can_create_channel: bool = False
     list_file: str | None = None
+    channel_qualifier: _ChannelQualifier | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -357,6 +432,9 @@ class FavoritesProfileEdit:
     channel_copy: FavoritesProfileChannelCopy | None = None
     channel_creation: FavoritesProfileChannelCreation | None = None
     destination_list_file: str | None = None
+    department_occurrence: tuple[int, int] | None = None
+    system_occurrence: tuple[int, int] | None = None
+    channel_qualifier: _ChannelQualifier | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -835,6 +913,12 @@ class FavoritesWebWorkspaces:
                     FavoritesNavigationKind.TRUNK_DEPARTMENT,
                 )
             } if profile_draft else {}
+            channel_qualifiers = {
+                path: qualifier
+                for parent in owners.values()
+                if parent.kind in _DEPARTMENT_KINDS
+                for path, qualifier in _duplicate_channel_qualifiers(parent.children).items()
+            }
             nodes = []
             for node in visible_nodes:
                 parent_path = node.path.parent
@@ -943,6 +1027,7 @@ class FavoritesWebWorkspaces:
                         )
                     ),
                     list_file=list_files.get(node.path),
+                    channel_qualifier=channel_qualifiers.get(node.path),
                 ))
             return tuple(nodes)
 
@@ -1057,6 +1142,18 @@ class FavoritesWebWorkspaces:
             path = self._node_path_locked(workspace, node_id)
             node = workspace.editor.node(path)
             parents = self._profile_edit_parents(workspace, path)
+            department = path.parent
+            department_occurrence = system_occurrence = channel_qualifier = None
+            if operation != "channel-value" and department is not None:
+                department_occurrence = _sibling_name_occurrence(
+                    workspace.editor, department, _DEPARTMENT_KINDS,
+                )
+                system_occurrence = _sibling_name_occurrence(
+                    workspace.editor, department.parent, _SYSTEM_KINDS,
+                )
+                channel_qualifier = _duplicate_channel_qualifiers(
+                    workspace.editor.node(department).children,
+                ).get(path)
             setters = {
                 "channel-value": workspace.editor.set_channel_value,
                 "channel-avoid": workspace.editor.set_channel_avoid,
@@ -1079,7 +1176,9 @@ class FavoritesWebWorkspaces:
                 workspace,
                 FavoritesProfileEdit(
                     operation, node.kind, parents, before, after,
-                    entry=node.name or "Unnamed",
+                    entry=node.name or "Unnamed", department_occurrence=department_occurrence,
+                    system_occurrence=system_occurrence,
+                    channel_qualifier=channel_qualifier,
                 ),
             )
 
@@ -1110,6 +1209,12 @@ class FavoritesWebWorkspaces:
             target_node = workspace.editor.node(target)
             root = FavoritesNavigationPath(target.indexes[:1])
             list_file = _duplicate_list_files(workspace.editor.navigation.roots).get(root)
+            department_occurrence = _sibling_name_occurrence(
+                workspace.editor, target, _DEPARTMENT_KINDS,
+            )
+            system_occurrence = _sibling_name_occurrence(
+                workspace.editor, target.parent, _SYSTEM_KINDS,
+            )
             parents = (
                 *self._profile_edit_parents(workspace, target),
                 target_node.name or "Unnamed",
@@ -1130,6 +1235,8 @@ class FavoritesWebWorkspaces:
                     "create-channel", kind, parents, None, name,
                     channel_creation=FavoritesProfileChannelCreation(channel_value, settings),
                     destination_list_file=list_file,
+                    department_occurrence=department_occurrence,
+                    system_occurrence=system_occurrence,
                 ),
             )
 

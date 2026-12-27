@@ -2916,7 +2916,14 @@ export function browserAuditLibrary() {
     return {failures};
   }
 
-  function switchTheme(theme) {
+  async function waitForTheme(theme) {
+    const deadline = performance.now() + 5000;
+    while (document.documentElement.dataset.theme !== theme && performance.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  }
+
+  async function switchTheme(theme) {
     const failures = [];
     const diagnosticsTab = document.querySelector("#pane-tab-diagnostics");
     diagnosticsTab?.click();
@@ -2928,6 +2935,7 @@ export function browserAuditLibrary() {
     }
     select.value = theme;
     select.dispatchEvent(new Event("change", {bubbles: true}));
+    await waitForTheme(theme);
     if (document.documentElement.dataset.theme !== theme) {
       failures.push(`theme switch did not apply ${theme}`);
     }
@@ -2940,7 +2948,7 @@ export function browserAuditLibrary() {
     if (document.activeElement !== sentinel) {
       failures.push(`theme switch displaced focus from the active pane`);
     }
-    const themeLink = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find(
+    const themeLink = Array.from(document.querySelectorAll('link[rel="stylesheet"][href]')).find(
       (link) => new URL(link.href).pathname.endsWith(`/themes/${theme}/theme.css`),
     );
     if (!(themeLink instanceof HTMLLinkElement) || themeLink.sheet === null) {
@@ -3436,6 +3444,7 @@ export function browserAuditLibrary() {
     subpanelButtonGeometry,
     switchSystemPalette,
     switchTheme,
+    waitForTheme,
   });
 }
 
@@ -4130,7 +4139,7 @@ async function auditMatrixRainControls(cdp, baseUrl, timeoutMs) {
 }
 
 async function auditThemeRotation(cdp) {
-  const behavior = await evaluate(cdp, `(() => {
+  const behavior = await evaluate(cdp, `(async () => {
     const failures = [];
     const themeKey = 'sdsctl.web.theme';
     const rotationKey = 'sdsctl.web.theme-rotation.v1';
@@ -4147,7 +4156,9 @@ async function auditThemeRotation(cdp) {
       const index = sequence.indexOf(current);
       return sequence[index < 0 ? 0 : (index + 1) % sequence.length];
     };
-    const verifyApplied = (expected, description) => {
+    const waitForTheme = window.__sdsctlBrowserAudit.waitForTheme;
+    const verifyApplied = async (expected, description) => {
+      await waitForTheme(expected);
       if (controller.current() !== expected ||
           document.documentElement.dataset.theme !== expected ||
           picker?.value !== expected) {
@@ -4181,7 +4192,7 @@ async function auditThemeRotation(cdp) {
 
       let expected = expectedNext(controller.current());
       rotation.advance();
-      verifyApplied(expected, 'first sequential advance');
+      await verifyApplied(expected, 'first sequential advance');
       if (localStorage.getItem(themeKey) !== storedThemeBeforeRotation) {
         failures.push('rotation preview overwrote the saved manual theme');
       }
@@ -4191,7 +4202,7 @@ async function auditThemeRotation(cdp) {
 
       expected = expectedNext(expected);
       rotation.advance();
-      verifyApplied(expected, 'second sequential advance');
+      await verifyApplied(expected, 'second sequential advance');
 
       rotation.setPolicy({
         enabled: true,
@@ -4206,6 +4217,7 @@ async function auditThemeRotation(cdp) {
           failures.push('shuffle repeated immediately or escaped its allowlist');
           break;
         }
+        await verifyApplied(current, 'shuffle advance');
       }
 
       settings.open = true;
@@ -4218,6 +4230,7 @@ async function auditThemeRotation(cdp) {
 
       picker.value = 'lcars';
       picker.dispatchEvent(new Event('change', {bubbles: true}));
+      await verifyApplied('lcars', 'manual selection');
       if (rotation.manualTheme() !== 'lcars') {
         failures.push('manual theme change did not update the restoration theme');
       }
@@ -4228,7 +4241,7 @@ async function auditThemeRotation(cdp) {
         mode: 'sequential',
         themes: sequence,
       });
-      verifyApplied('lcars', 'rotation disable restoration');
+      await verifyApplied('lcars', 'rotation disable restoration');
 
       const rejected = rotation.setPolicy({
         enabled: true,
@@ -4250,7 +4263,10 @@ async function auditThemeRotation(cdp) {
         mode: 'sequential',
         themes: sequence,
       });
-      if (typeof originalTheme === 'string') controller?.select(originalTheme);
+      if (typeof originalTheme === 'string') {
+        controller?.select(originalTheme);
+        await waitForTheme(originalTheme);
+      }
       if (originalStoredTheme === null) localStorage.removeItem(themeKey);
       else localStorage.setItem(themeKey, originalStoredTheme);
       if (originalStoredRotation === null) localStorage.removeItem(rotationKey);
@@ -4546,6 +4562,29 @@ export async function runMatrix(cdp, baseUrl, timeoutMs, pageFailures) {
       );
     }
   }
+
+  await setViewport(cdp, {width: 390, height: 844, dpr: 2});
+  await activatePane(cdp, "diagnostics");
+  collector.add("390x844@2/ingress-connection-history", await evaluate(cdp, `(() => {
+    const failures = [];
+    const history = document.querySelector('#scanner-connection-history');
+    const list = document.querySelector('#scanner-connection-events');
+    for (let index = 0; index < 8; index++) {
+      recordScannerConnection({scanner_connected: index % 2 === 0});
+    }
+    history.open = true;
+    const last = list.lastElementChild;
+    last.scrollIntoView({block: 'nearest'});
+    const bounds = last.getBoundingClientRect();
+    const pane = document.querySelector('#pane-diagnostics').getBoundingClientRect();
+    const card = history.closest('.scanner-panel').getBoundingClientRect();
+    if (list.children.length !== 6 || bounds.height <= 0 ||
+        bounds.top < Math.max(0, pane.top, card.top) - 1 ||
+        bounds.bottom > Math.min(innerHeight, pane.bottom, card.bottom) + 1) {
+      failures.push('The latest connection history row is not reachable in compact Ingress');
+    }
+    return {failures};
+  })()`));
 
   for (const failure of pageFailures) {
     collector.add("browser-runtime", {failures: [failure]});
@@ -5650,6 +5689,17 @@ async function auditDisplayKiosk(cdp, baseUrl, timeoutMs, pageFailures) {
         await refreshWhenIdle();
         const recovered = !authenticationRequired && document.querySelector('#status-badge').dataset.state !== 'offline';
         const recoveredState = document.querySelector('#dashboard-message').dataset.state;
+        activateWorkspacePane('diagnostics');
+        const history = document.querySelector('#scanner-connection-history');
+        const summary = history.querySelector('summary');
+        const eventList = document.querySelector('#scanner-connection-events');
+        const historyInitiallyCollapsed = !history.hidden && !history.open;
+        summary.click();
+        const historyOpened = history.open && summary.getBoundingClientRect().height > 0;
+        const historyRows = Array.from(eventList.children, row => row.textContent);
+        const historyTimesValid = Array.from(eventList.querySelectorAll('time'))
+          .every(time => Number.isFinite(Date.parse(time.dateTime)));
+        summary.click();
         startEventStream();
         if (!document.querySelector('#native-menu').open) document.querySelector('#native-menu-toggle').click();
         window.__kioskAudit.expired = true;
@@ -5662,6 +5712,8 @@ async function auditDisplayKiosk(cdp, baseUrl, timeoutMs, pageFailures) {
         reconcileWaterfallDemand();
         return {geometry, visibleTabs, rejectedPane, liveCanvas, outageMarkedStale, outageVisible,
           outageState, recovered, recoveredState,
+          historyInitiallyCollapsed, historyOpened, historyRows, historyTimesValid,
+          historyCleared: history.hidden && !history.open && eventList.children.length === 0,
           loginVisible: document.querySelector('#native-session-status').getBoundingClientRect().height > 0,
           menuClosed: !document.querySelector('#native-menu').open,
           alertContract: document.querySelector('#native-session-status').getAttribute('role') === 'alert' &&
@@ -5688,6 +5740,10 @@ async function auditDisplayKiosk(cdp, baseUrl, timeoutMs, pageFailures) {
           !state.outageMarkedStale || !state.outageVisible || state.outageState !== 'offline' ||
           !state.loginVisible || !state.menuClosed || !state.alertContract || !state.staleLogoutDisabled ||
           !state.recovered || state.recoveredState !== 'online' || !state.boundedReads ||
+          !state.historyInitiallyCollapsed || !state.historyOpened || !state.historyCleared ||
+          !state.historyTimesValid || !state.historyRows.at(-2)?.endsWith(' · Status unavailable') ||
+          !state.historyRows.at(-1)?.endsWith(' · Scanner connected') ||
+          state.historyRows.some(row => row.includes('Fictional network outage')) ||
           !state.eventsClosed || !state.waterfallClosed || state.requestsAtExpiry !== state.requestsAfter ||
           !state.message.includes('stale') || state.loginState !== 'offline' || !state.login?.endsWith('/auth/display/login') ||
           state.paths.some(path => /\/(scanner\/|recording|audio)/.test(path)) || state.horizontalOverflow) {
@@ -5991,10 +6047,12 @@ async function auditOperatorDrawer(cdp, baseUrl, timeoutMs, pageFailures) {
   }
 }
 
-export async function openChrome(chrome, profileDirectory, remotePort) {
+export async function openChrome(chrome, profileDirectory, remotePort, launchPrefix = []) {
+  const [executable, ...launcherArgs] = [...launchPrefix, chrome];
   const child = spawn(
-    chrome,
+    executable,
     [
+      ...launcherArgs,
       "--headless=new",
       "--disable-dev-shm-usage",
       "--disable-gpu",

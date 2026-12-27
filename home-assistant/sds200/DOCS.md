@@ -15,10 +15,26 @@ For normal installation:
 2. open the top-right three-dot menu and choose **Repositories**;
 3. add `https://github.com/stevenboyd78/sdsctl`;
 4. select the **sds200** App from the repository;
-5. install it, then configure the scanner host.
+5. install it, then continue to [First connection](#first-connection).
 
 Published versions use the release image from GHCR. Local `/addons` staging is
 only for development builds.
+
+## First connection
+
+1. In the App's **Configuration** tab, enter the SDS200's LAN IP address or
+   hostname under **Scanner host**. Home Assistant must be able to reach that
+   address and resolve it if you use a hostname.
+2. Save the settings and start the App.
+3. On the App page, select **Open Web UI**. Use your usual Home Assistant address
+   and sign-in.
+
+Leave the two advanced switches and their optional TCP Network mappings at
+their disabled defaults for this setup.
+
+- If the dashboard shows the scanner as disconnected, check the scanner
+  address and its reachability from Home Assistant.
+- If the App fails to start, open the App's **Logs** tab.
 
 ## Configuration
 
@@ -33,8 +49,6 @@ only for development builds.
 | `advanced_access_host_address` | remote daemon only | empty |
 | `qualified_sds200_menu_control_enabled` | no | `false` |
 | `scanner_display_config` | no | empty |
-
-Set `scanner_host` to the SDS200 LAN hostname or IP address.
 
 Set `recording_directory` to a relative path below Home Assistant `/media`. The
 default `sdsctl/recordings` resolves to `/media/sdsctl/recordings`. Absolute
@@ -425,11 +439,11 @@ declarative aggregate entry point:
 Home Assistant serves them to the frontend as:
 
 ```text
-/local/sds200/sds200-card.js?v=aca1c2441fefbc9e6d0d3c747c71ad70b9fc560094de8e0e9862c1d59044a154
-/local/sds200/sds200-display-card.js?v=fbfde424c15c44a6280d7b9cf7365aedef6ce57bb7bf27efaeb3f1484a55dbf8
-/local/sds200/sds200-waterfall-card.js?v=11066f7a957dc7b49e123268ab05f1f2ba089465a879b294e50c16ae3c4ce449
+/local/sds200/sds200-card.js?v=46b3fbe7b0bd869ed3b959227659027cce40a8daab8e6cd8c9ad9150f58a3ddf
+/local/sds200/sds200-display-card.js?v=09ab5805fc0fa2d32c7757709ae212d0f73e8df3f0df9fba402966ab0857d166
+/local/sds200/sds200-waterfall-card.js?v=4313fb8c19bf3cff416921cb94b60d683b5ff2e3f753454c2166360dc736b953
 /local/sds200/sds200-mimic-card.js?v=770f48eb8f08bd7be38f86688f7d0c4da057b4e1e78ce02482386a5c4b8e320a
-/local/sds200/sds200-cards.js?v=d97a7c0337b5222b27a036e665c2ad0173274b6f09fd839b80c7099a2b21b4f3
+/local/sds200/sds200-cards.js?v=5a3dd552249148e0a988d1811684250c9d5a1fda41e70d67e12506856cdc04d6
 ```
 
 The four byte-identical modules are independently packaged under
@@ -452,12 +466,12 @@ records; the App never edits those records. HACS is not required. **SDS200 Scann
 read-only compact card. **SDS200 Display** adds Simple, Detail, Search/Close
 Call, Weather, and Tone-Out layouts with Color, Black on White, and White on
 Black palettes. **SDS200 Waterfall** adds a bounded responsive Canvas view of
-the authenticated App's relative, uncalibrated waterfall stream. Its live scale
-follows valid scanner-reported span changes; the graphical editor normalizes
+the authenticated App's relative, uncalibrated waterfall stream. Its scale follows
+the span of the displayed samples; the graphical editor normalizes
 60, 120, and 240-frame history choices, offers an explicit 15-, 30-, or
 60-second alternative, and accepts Home Assistant-owned section layout metadata
 without treating it as card configuration. An optional display-only frequency
-pointer interpolates the valid live span without sending scanner commands. All
+pointer interpolates the valid displayed span without sending scanner commands. All
 four graphical editors also offer the same 21 System web palettes as
 independent, presentation-only per-card choices. **Mimic-SDS** renders the
 accepted display profile and live PSI frame as a read-only reconstruction; it
@@ -636,6 +650,11 @@ shared scanner-side waterfall session. Hiding, removing, or disconnecting a card
 aborts its stream; releasing the final live card stops waterfall demand. Pause
 freezes only visual history, remains connected, and accumulates no hidden frame
 backlog. Clear, stream-generation changes, and teardown remove retained history.
+The frequency scale and pointer describe the displayed samples. A paused frame
+keeps its original scale. When the first frame with a changed span is
+displayed, the card starts new history for that span. Frames with unrecognized
+frequency bounds have no frequency labels. Before any frame is displayed, the
+scale can show the latest scanner-reported range.
 The optional pointer can be moved with pointer, touch, arrow keys, Home, and End;
 Escape clears it. It reports interpolated MHz only while the scanner supplies a
 valid lower and upper bound, never sends tuning or hold commands, and is not a

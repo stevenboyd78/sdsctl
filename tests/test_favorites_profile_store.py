@@ -5,6 +5,7 @@ import sqlite3
 import stat
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -423,6 +424,56 @@ def test_existing_non_private_database_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(FavoritesProfileStoreUnavailableError, match="0600"):
         FavoritesProfileStore(tmp_path / "profiles")
+
+
+def test_store_closes_connection_when_database_setup_cannot_acquire_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _store(tmp_path) as store:
+        database = store.database
+        original_profiles = store.list_profiles()
+    original_bytes = database.read_bytes()
+    connect = sqlite3.connect
+    opened: list[sqlite3.Connection] = []
+
+    def connect_without_wait(
+        path: Path,
+        *,
+        isolation_level: str | None,
+        check_same_thread: bool,
+        timeout: float,
+    ) -> sqlite3.Connection:
+        assert path == database and timeout > 0
+        connection = connect(
+            path,
+            isolation_level=isolation_level,
+            check_same_thread=check_same_thread,
+            timeout=0,
+        )
+        opened.append(connection)
+        return connection
+
+    try:
+        with closing(connect(database)) as lock:
+            lock.execute("BEGIN EXCLUSIVE")
+            with monkeypatch.context() as attempt:
+                attempt.setattr(sqlite3, "connect", connect_without_wait)
+                with pytest.raises(
+                    FavoritesProfileStoreUnavailableError, match="could not be opened"
+                ) as error:
+                    _store(tmp_path)
+            assert isinstance(error.value.__cause__, sqlite3.OperationalError)
+            assert str(error.value.__cause__) == "database is locked"
+            (connection,) = opened
+            with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+                connection.execute("SELECT 1")
+    finally:
+        for connection in opened:
+            connection.close()
+
+    assert database.read_bytes() == original_bytes
+    with _store(tmp_path) as reopened:
+        assert reopened.list_profiles() == original_profiles
 
 
 def test_unsupported_database_schema_is_rejected(tmp_path: Path) -> None:
