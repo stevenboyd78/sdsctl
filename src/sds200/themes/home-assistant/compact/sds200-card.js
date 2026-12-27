@@ -160,6 +160,18 @@ function applyCardSystemPalette(element, palette) {
   });
 }
 
+function availableStateText(value) {
+  if (
+    typeof value !== "string" ||
+    value === "" ||
+    value === "unknown" ||
+    value === "unavailable"
+  ) {
+    return null;
+  }
+  return value;
+}
+
 function toneOutDisplay(value) {
   const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(?:hz)?$/i.exec(
     value.trim(),
@@ -432,7 +444,9 @@ class Sds200Card extends HTMLElement {
         ? states
         : {};
     const changed = Object.values(this._config?.entities ?? {}).some(
-      (entityId) => this._states[entityId]?.state !== nextStates[entityId]?.state,
+      (entityId) =>
+        availableStateText(this._states[entityId]?.state) !==
+        availableStateText(nextStates[entityId]?.state),
     );
 
     this._states = nextStates;
@@ -441,7 +455,7 @@ class Sds200Card extends HTMLElement {
         ? unsubscribe
         : null;
 
-    // A context update for other entities must leave selectable scanner text intact.
+    // Preserve selectable text on unrelated updates and equivalent unavailable values.
     if (changed) {
       this._render();
     }
@@ -458,20 +472,8 @@ class Sds200Card extends HTMLElement {
   }
 
   _stateText(field, fallback = "—") {
-    const stateObject = this._state(field);
-
-    if (!stateObject) {
-      return fallback;
-    }
-
-    const value = stateObject.state;
-
-    if (
-      typeof value !== "string" ||
-      value === "" ||
-      value === "unknown" ||
-      value === "unavailable"
-    ) {
+    const value = availableStateText(this._state(field)?.state);
+    if (value === null) {
       return fallback;
     }
 

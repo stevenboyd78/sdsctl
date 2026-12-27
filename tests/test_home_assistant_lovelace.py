@@ -79,7 +79,7 @@ global.window = {{}};
 def test_lovelace_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-card.js?v="
-        "065aa49eb45cc168e8a0980cd8bd89ea7c445606a08e1e153e5c32ae4e5854f2"
+        "a607a5f1950f91f3d721a6cf1d19609cc8f5fda2456c97614bf496bafbd200d1"
     )
 
 
@@ -487,16 +487,23 @@ card._updateStates({
 }, () => { released = "unchanged"; });
 const unrelated = card._states["sensor.outside_temperature"].state;
 const interim = rendered.slice();
-card._updateStates({}, () => { released = "current"; });
+card._updateStates({}, null);
+card._updateStates({"sensor.scanner_site": {state: "unknown"}}, null);
+card._updateStates({"sensor.scanner_site": {state: "unavailable"}}, null);
+const recorded = card._states["sensor.scanner_site"].state;
+card._updateStates({"sensor.scanner_site": {state: "Alternate Site"}}, () => {
+  released = "current";
+});
 card.disconnectedCallback();
-process.stdout.write(JSON.stringify({interim, rendered, unrelated, released}));
+process.stdout.write(JSON.stringify({interim, rendered, unrelated, recorded, released}));
 """
     )
 
     assert result == {
         "interim": ["Regional Site"],
-        "rendered": ["Regional Site", "—"],
+        "rendered": ["Regional Site", "—", "Alternate Site"],
         "unrelated": "17",
+        "recorded": "unavailable",
         "released": "current",
     }
 
