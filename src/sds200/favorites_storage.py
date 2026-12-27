@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
 from typing import Protocol
@@ -14,6 +15,21 @@ from .favorites_workspace import (
     FavoritesWorkspace,
     bind_favorites_workspace,
 )
+
+_NON_PORTABLE_FILENAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_WINDOWS_DEVICE = re.compile(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]", re.I)
+
+
+def is_portable_favorites_filename(filename: str) -> bool:
+    """Return whether this saved Favorites member name is portable on its own."""
+
+    return (
+        bool(filename)
+        and _NON_PORTABLE_FILENAME.search(filename) is None
+        and len(filename.encode("utf-8")) <= 255
+        and not filename.endswith((".", " "))
+        and _WINDOWS_DEVICE.fullmatch(filename.partition(".")[0].rstrip()) is None
+    )
 
 
 class FavoritesStorageFilenameError(ValueError):
@@ -202,6 +218,7 @@ __all__ = [
     "FavoritesStorageFilenameError",
     "FavoritesStorageSnapshot",
     "FavoritesStorageSource",
+    "is_portable_favorites_filename",
     "export_favorites_workspace_snapshot",
     "project_favorites_storage_snapshot",
 ]

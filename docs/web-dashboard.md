@@ -34,6 +34,23 @@ to the same renderer without changing scanner ownership.
 
 ## Architecture
 
+### Recent status changes
+
+Open **Diagnostics → Scanner → Recent status changes** to see the last six
+scanner status, live-update and daemon lifecycle changes observed by this page.
+Status checks can remain available while the live stream reconnects. Scanner and
+live-update changes use the browser's clock. Lifecycle entries use the daemon's
+reported time, formatted in your browser's local time, and are added only when
+the page observes a transition on the live stream. The history resets when the
+page reloads or its native session ends. It records fixed status labels and
+times. Operational logs and scanner traces are available through the separate
+[logging options](logging.md).
+
+**Diagnostics → Daemon runtime → Last reported state change** shows when the
+daemon entered its displayed lifecycle state, using the daemon's timestamp
+formatted in your browser's local time. It shows **Unavailable** before the
+daemon reports a transition or when current status is unavailable.
+
 ### Connected remote clients (Home Assistant Ingress)
 
 The Diagnostics pane includes a live, five-second-refresh inventory of remote

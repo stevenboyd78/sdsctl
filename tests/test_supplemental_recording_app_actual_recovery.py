@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from . import test_supplemental_recording_app_actual_service as service
+from ._supplemental_fixture_clock import _ordered_window_reader, read_fixture_clock
 
 actual, driver, launch, m = service.actual, service.driver, service.launch, service.m
 bwrap, staged, mapped = service.bwrap, service.staged, service.mapped
@@ -204,6 +205,24 @@ def run_recovery(
 def test_native_start_refusal_preserves_child_source_locations(
     service_case, mapped, staged, monkeypatch
 ):
+    from supplemental_recording_app_begin import AppStart
+
+    start_once = AppStart.start_once
+    clock = m.begin.plans.clock
+    witness = service_case.startup.clock
+
+    def fixture_start_once(owner):
+        raw_read = clock.read
+        with monkeypatch.context() as patch:
+            patch.setattr(clock, "read", lambda: read_fixture_clock(clock, read=raw_read))
+            read = _ordered_window_reader(witness.read())
+            # This checks the native refusal diagnostic. Supply ordered fixture
+            # observation windows while retaining the real monotonic deadlines.
+            patch.setattr(clock, "read", read)
+            patch.setattr(witness, "read", read)
+            return start_once(owner)
+
+    monkeypatch.setattr(AppStart, "start_once", fixture_start_once)
     with pytest.raises(AssertionError) as caught:
         run_recovery(
             service_case,

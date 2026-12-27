@@ -30,8 +30,8 @@
     }
   }));
 
-  function apply() {
-    const choice = choices.get(root.dataset.theme);
+  function apply(theme = root.dataset.theme) {
+    const choice = choices.get(theme);
     if (choice === undefined) delete root.dataset.themeArtwork;
     else root.dataset.themeArtwork = choice;
     return choice;
@@ -74,6 +74,7 @@
     sync();
   }
 
+  window.sdsctlThemeArtwork = Object.freeze({prepare: apply});
   apply();
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", connect, {once: true});

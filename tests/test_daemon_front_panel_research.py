@@ -273,7 +273,14 @@ def test_uncertain_send_is_sanitized_and_never_retried(scanner: Scanner, error: 
         probe.run(scanner, operator_ready=True, timeout=0.1)
 
 
-def test_disconnect_after_dispatch_is_terminal(scanner: Scanner) -> None:
+def test_disconnect_after_dispatch_is_terminal(
+    scanner: Scanner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Give fake preflight a stable clock and bound the wait if disconnect is lost.
+    monkeypatch.setattr(
+        front_panel_research_module, "monotonic", lambda: 100.2 if scanner.commands else 100.0
+    )
+    scanner.post_ack = None
     scanner.on_execute = lambda: scanner.bus.emit("connection", False)
     result = attempt().run(scanner, operator_ready=True, timeout=0.1)
     assert result.status is FrontPanelResearchStatus.CONNECTION_CHANGED

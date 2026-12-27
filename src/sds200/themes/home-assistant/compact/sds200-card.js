@@ -160,6 +160,18 @@ function applyCardSystemPalette(element, palette) {
   });
 }
 
+function availableStateText(value) {
+  if (
+    typeof value !== "string" ||
+    value === "" ||
+    value === "unknown" ||
+    value === "unavailable"
+  ) {
+    return null;
+  }
+  return value;
+}
+
 function toneOutDisplay(value) {
   const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(?:hz)?$/i.exec(
     value.trim(),
@@ -334,6 +346,7 @@ class Sds200Card extends HTMLElement {
     this._card = null;
     this._states = {};
     this._unsubscribe = null;
+    this._contextGeneration = 0;
 
     this._updateStates = this._updateStates.bind(this);
 
@@ -344,6 +357,26 @@ class Sds200Card extends HTMLElement {
     if (this._unsubscribe !== null) {
       return;
     }
+
+    const generation = (this._contextGeneration ?? 0) + 1;
+    this._contextGeneration = generation;
+    let currentUnsubscribe = null;
+    const released = new WeakSet();
+    const releaseOnce = (unsubscribe) => {
+      if (
+        typeof unsubscribe === "function" &&
+        !released.has(unsubscribe)
+      ) {
+        released.add(unsubscribe);
+        unsubscribe();
+      }
+    };
+    const release = () => {
+      const unsubscribe = currentUnsubscribe;
+      currentUnsubscribe = null;
+      releaseOnce(unsubscribe);
+    };
+    this._unsubscribe = release;
 
     const event = new CustomEvent(
       "context-request",
@@ -356,18 +389,33 @@ class Sds200Card extends HTMLElement {
 
     event.context = "states";
     event.subscribe = true;
-    event.callback = this._updateStates;
+    event.callback = (states, unsubscribe) => {
+      if (generation !== this._contextGeneration) {
+        releaseOnce(unsubscribe);
+        return;
+      }
+      if (
+        typeof unsubscribe === "function" &&
+        unsubscribe !== currentUnsubscribe
+      ) {
+        release();
+        currentUnsubscribe = unsubscribe;
+      }
+      this._updateStates(states, release);
+    };
 
     this.dispatchEvent(event);
     this._render();
   }
 
   disconnectedCallback() {
-    if (typeof this._unsubscribe === "function") {
-      this._unsubscribe();
-    }
-
+    this._contextGeneration = (this._contextGeneration ?? 0) + 1;
+    const unsubscribe = this._unsubscribe;
     this._unsubscribe = null;
+    this._states = {};
+    if (typeof unsubscribe === "function") {
+      unsubscribe();
+    }
   }
 
   setConfig(config) {
@@ -391,17 +439,26 @@ class Sds200Card extends HTMLElement {
   }
 
   _updateStates(states, unsubscribe) {
-    this._states =
+    const nextStates =
       states !== null && typeof states === "object"
         ? states
         : {};
+    const changed = Object.values(this._config?.entities ?? {}).some(
+      (entityId) =>
+        availableStateText(this._states[entityId]?.state) !==
+        availableStateText(nextStates[entityId]?.state),
+    );
 
+    this._states = nextStates;
     this._unsubscribe =
       typeof unsubscribe === "function"
         ? unsubscribe
         : null;
 
-    this._render();
+    // Preserve selectable text on unrelated updates and equivalent unavailable values.
+    if (changed) {
+      this._render();
+    }
   }
 
   _state(field) {
@@ -415,20 +472,8 @@ class Sds200Card extends HTMLElement {
   }
 
   _stateText(field, fallback = "—") {
-    const stateObject = this._state(field);
-
-    if (!stateObject) {
-      return fallback;
-    }
-
-    const value = stateObject.state;
-
-    if (
-      typeof value !== "string" ||
-      value === "" ||
-      value === "unknown" ||
-      value === "unavailable"
-    ) {
+    const value = availableStateText(this._state(field)?.state);
+    if (value === null) {
       return fallback;
     }
 
@@ -555,7 +600,7 @@ class Sds200Card extends HTMLElement {
 
       .hierarchy {
         margin: 0.25rem 0 0;
-        color: var(--sds200-card-muted, var(--secondary-text-color, #687078));
+        color: var(--sds200-card-muted, var(--secondary-text-color, var(--primary-text-color, #687078)));
         font-size: 0.9rem;
         overflow-wrap: anywhere;
       }
@@ -602,7 +647,7 @@ class Sds200Card extends HTMLElement {
 
       .label {
         margin: 0;
-        color: var(--sds200-card-muted, var(--secondary-text-color, #687078));
+        color: var(--sds200-card-muted, var(--secondary-text-color, var(--primary-text-color, #687078)));
         font-size: 0.72rem;
         font-weight: 600;
         text-transform: uppercase;
@@ -618,13 +663,35 @@ class Sds200Card extends HTMLElement {
       .configuration {
         margin: 0;
         padding: 0.8rem 1rem 1rem;
-        color: var(--sds200-card-muted, var(--secondary-text-color, #687078));
+        color: var(--sds200-card-muted, var(--secondary-text-color, var(--primary-text-color, #687078)));
         font-size: 0.85rem;
       }
 
       @container (max-width: 23rem) {
         .details {
           grid-template-columns: 1fr;
+        }
+      }
+
+      @container (max-width: 7rem) {
+        .header,
+        .statuses,
+        .details,
+        .configuration {
+          padding-inline: min(1rem, 10cqi);
+        }
+
+        .status {
+          min-inline-size: 0;
+        }
+
+        .status-indicator {
+          flex: none;
+        }
+
+        .status-label,
+        .label {
+          overflow-wrap: anywhere;
         }
       }
     `;
@@ -758,7 +825,7 @@ class Sds200Card extends HTMLElement {
       );
     }
 
-    const content = [header, statuses, details];
+    const content = [statuses, details];
     if (
       Object.keys(
         this._config.entities,
@@ -774,7 +841,16 @@ class Sds200Card extends HTMLElement {
       );
     }
 
-    this._content.replaceChildren(...content);
+    const currentHeader = this._content.firstElementChild;
+    if (currentHeader?.isEqualNode(header)) {
+      // Keep browser selection in an unchanged scanner heading.
+      while (currentHeader.nextElementSibling) {
+        currentHeader.nextElementSibling.remove();
+      }
+      this._content.append(...content);
+    } else {
+      this._content.replaceChildren(header, ...content);
+    }
   }
 }
 

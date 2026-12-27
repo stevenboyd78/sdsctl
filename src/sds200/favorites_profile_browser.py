@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from .favorites_profile_preview_http import favorites_profile_editing_available
 from .favorites_web_assets import read_favorites_web_asset
+from .web_asset_compression import packaged_asset_response
 
 FAVORITES_PROFILE_BROWSER_PATH = "/favorites"
 
@@ -35,11 +36,9 @@ _BROWSER_HEADERS = {
 }
 
 
-def _asset(name: str, media_type: str) -> Response:
-    return Response(
-        content=read_favorites_web_asset(name),
-        media_type=media_type,
-        headers=dict(_HEADERS),
+def _asset(request: Request, name: str, media_type: str) -> Response:
+    return packaged_asset_response(
+        request, read_favorites_web_asset(name), media_type=media_type, headers=_HEADERS,
     )
 
 
@@ -65,18 +64,18 @@ def attach_favorites_profile_browser_routes(app: FastAPI, *, editing: bool = Fal
 
     @app.get("/favorites-appearance.js", include_in_schema=False)
     @app.get("/assets/favorites-appearance.js", include_in_schema=False)
-    def favorites_appearance_script() -> Response:
-        return _asset("favorites-appearance.js", "application/javascript")
+    def favorites_appearance_script(request: Request) -> Response:
+        return _asset(request, "favorites-appearance.js", "application/javascript")
 
     @app.get("/favorites-profiles.js", include_in_schema=False)
     @app.get("/assets/favorites-profiles.js", include_in_schema=False)
-    def favorites_profiles_script() -> Response:
-        return _asset("favorites-profiles.js", "application/javascript")
+    def favorites_profiles_script(request: Request) -> Response:
+        return _asset(request, "favorites-profiles.js", "application/javascript")
 
     @app.get("/favorites-workspace.css", include_in_schema=False)
     @app.get("/assets/favorites-workspace.css", include_in_schema=False)
-    def favorites_workspace_stylesheet() -> Response:
-        return _asset("favorites-workspace.css", "text/css")
+    def favorites_workspace_stylesheet(request: Request) -> Response:
+        return _asset(request, "favorites-workspace.css", "text/css")
 
 
 __all__ = ["FAVORITES_PROFILE_BROWSER_PATH", "attach_favorites_profile_browser_routes"]

@@ -53,7 +53,12 @@ def present_favorites_web_node(node: FavoritesWebNode) -> dict[str, object]:
         "kind": node.kind.value,
         "name": node.name,
         "child_count": node.child_count,
+        **({"list_file": node.list_file} if node.list_file is not None else {}),
         **({"channel_value": node.channel_value} if node.channel_value is not None else {}),
+        **(
+            {"channel_qualifier": list(node.channel_qualifier)}
+            if node.channel_qualifier is not None else {}
+        ),
         **({"channel_avoid": node.channel_avoid} if node.channel_avoid is not None else {}),
         **(
             {"channel_attenuation": node.channel_attenuation}
@@ -155,6 +160,14 @@ def present_favorites_profile_edit(edit: FavoritesProfileEdit) -> dict[str, obje
                 {"name": name, "value": value} for name, value in edit.channel_creation.settings
             ],
         }
+    if edit.destination_list_file is not None:
+        result["destination_list_file"] = edit.destination_list_file
+    if edit.department_occurrence is not None:
+        result["department_occurrence"] = list(edit.department_occurrence)
+    if edit.system_occurrence is not None:
+        result["system_occurrence"] = list(edit.system_occurrence)
+    if edit.channel_qualifier is not None:
+        result["channel_qualifier"] = list(edit.channel_qualifier)
     return result
 
 

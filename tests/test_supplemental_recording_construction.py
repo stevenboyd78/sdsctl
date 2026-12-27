@@ -140,14 +140,34 @@ def enter(prepared, **changes):
         pass
 
 
-def wait_for_loopback_read(
-    scanner: LoopbackScanner, *, timeout: float = 10.0
-) -> None:
+def request_loopback_demand(peer, context):
+    reply = assembly.query(
+        peer,
+        Op.DISPLAY_SUPPLEMENTAL_DEMAND,
+        {"context": context, "renewal_id": str(uuid4())},
+    )
+    assert reply["ok"]
+    return reply["result"]["context"]
+
+
+def wait_for_loopback_read(scanner: LoopbackScanner, peer, context) -> None:
     """Allow loaded runners to schedule the on-demand loopback read."""
-    deadline = monotonic() + timeout
+    deadline = monotonic() + 10.0
+    renewed = False
+    pause = Event()
     while not scanner.reads:
         assert monotonic() < deadline, "Loopback scanner read did not complete"
-        Event().wait(0.005)
+        pause.wait(0.25)
+        if renewed or scanner.reads:
+            continue
+        current = assembly.query(peer, Op.DISPLAY_SUPPLEMENTAL_CONTEXT)["result"]["context"]
+        if current != context:
+            # A busy native reservation can retire an acknowledged lease.
+            # Renew only after a fresh revision of the same display context.
+            assert current["context_revision"] > context["context_revision"]
+            assert current == {**context, "context_revision": current["context_revision"]}
+            request_loopback_demand(peer, current)
+            renewed = True
 
 
 def test_construction_is_passive_and_closes_only_unstarted_resources(prepared, monkeypatch):
@@ -420,7 +440,12 @@ def test_constructed_native_run_records_real_loopback_rtp_and_obeys_explicit_gat
                     )
 
             rtsp = Rtsp()
-            spec = replace(prepared.spec, control_port=scanner.socket.getsockname()[1])
+            # Leave several worker polls in the demand fixture's finite window.
+            spec = replace(
+                prepared.spec,
+                control_port=scanner.socket.getsockname()[1],
+                read_window_seconds=3.0 if demand else prepared.spec.read_window_seconds,
+            )
             config = replace(prepared.config, scanner_target=f"udp://127.0.0.1:{spec.control_port}")
             finished = Event()
             samples = []
@@ -446,15 +471,12 @@ def test_constructed_native_run_records_real_loopback_rtp_and_obeys_explicit_gat
                             wait_for(lambda: trial.acquisition.status().armed)
                             assert assembly.query(peer, Op.RECORDING_START)["ok"] is False
                             assert assembly.query(peer, Op.RECORDING_STOP)["ok"] is False
+                            acknowledged_context = None
                             if demand:
                                 context = assembly.query(peer, Op.DISPLAY_SUPPLEMENTAL_CONTEXT)[
                                     "result"
                                 ]["context"]
-                                assert assembly.query(
-                                    peer,
-                                    Op.DISPLAY_SUPPLEMENTAL_DEMAND,
-                                    {"context": context, "renewal_id": str(uuid4())},
-                                )["ok"]
+                                acknowledged_context = request_loopback_demand(peer, context)
                             payload = bytes(range(160))
                             for index in range(8):
                                 sender.sendto(
@@ -465,8 +487,8 @@ def test_constructed_native_run_records_real_loopback_rtp_and_obeys_explicit_gat
                                 )
                             wait_for(lambda: trial.manager.snapshot().samples == 1280)
                             samples.append(trial.manager.snapshot().samples)
-                            if demand:
-                                wait_for_loopback_read(scanner)
+                            if acknowledged_context is not None:
+                                wait_for_loopback_read(scanner, peer, acknowledged_context)
                         finished.wait(6)
                     except BaseException:
                         trial.cancel()

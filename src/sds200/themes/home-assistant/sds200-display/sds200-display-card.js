@@ -408,6 +408,7 @@ class Sds200DisplayCard extends HTMLElement {
     this._card = null;
     this._states = {};
     this._unsubscribe = null;
+    this._contextGeneration = 0;
     this._namesObserver = null;
     this._updateStates = this._updateStates.bind(this);
     this.attachShadow({ mode: "open" });
@@ -418,6 +419,26 @@ class Sds200DisplayCard extends HTMLElement {
       return;
     }
 
+    const generation = (this._contextGeneration ?? 0) + 1;
+    this._contextGeneration = generation;
+    let currentUnsubscribe = null;
+    const released = new WeakSet();
+    const releaseOnce = (unsubscribe) => {
+      if (
+        typeof unsubscribe === "function" &&
+        !released.has(unsubscribe)
+      ) {
+        released.add(unsubscribe);
+        unsubscribe();
+      }
+    };
+    const release = () => {
+      const unsubscribe = currentUnsubscribe;
+      currentUnsubscribe = null;
+      releaseOnce(unsubscribe);
+    };
+    this._unsubscribe = release;
+
     const event = new CustomEvent("context-request", {
       bubbles: true,
       composed: true,
@@ -426,16 +447,32 @@ class Sds200DisplayCard extends HTMLElement {
 
     event.context = "states";
     event.subscribe = true;
-    event.callback = this._updateStates;
+    event.callback = (states, unsubscribe) => {
+      if (generation !== this._contextGeneration) {
+        releaseOnce(unsubscribe);
+        return;
+      }
+      if (
+        typeof unsubscribe === "function" &&
+        unsubscribe !== currentUnsubscribe
+      ) {
+        release();
+        currentUnsubscribe = unsubscribe;
+      }
+      this._updateStates(states, release);
+    };
     this.dispatchEvent(event);
     this._render();
   }
 
   disconnectedCallback() {
-    if (typeof this._unsubscribe === "function") {
-      this._unsubscribe();
-    }
+    this._contextGeneration = (this._contextGeneration ?? 0) + 1;
+    const unsubscribe = this._unsubscribe;
     this._unsubscribe = null;
+    this._states = {};
+    if (typeof unsubscribe === "function") {
+      unsubscribe();
+    }
     this._namesObserver?.disconnect();
     this._namesObserver = null;
     if (this._namesDialog?.open) {
@@ -500,9 +537,15 @@ class Sds200DisplayCard extends HTMLElement {
       : value;
   }
 
-  _binaryActive(field) {
+  _binaryState(field) {
     const value = this._stateText(field, "").toLowerCase();
-    return value === "on" || value === "true" || value === "running";
+    if (["on", "true", "running"].includes(value)) {
+      return true;
+    }
+    if (["off", "false", "stopped"].includes(value)) {
+      return false;
+    }
+    return null;
   }
 
   _resolvedLayout() {
@@ -527,7 +570,7 @@ class Sds200DisplayCard extends HTMLElement {
 
     const value =
       options.value ?? this._stateText(field, options.fallback ?? "—");
-    cell.setAttribute("aria-label", `${label}: ${value}`);
+    cell.setAttribute("aria-label", `${label}: ${options.accessibleValue ?? value}`);
 
     cell.append(
       textElement(documentObject, "span", "cell-label", label),
@@ -569,24 +612,33 @@ class Sds200DisplayCard extends HTMLElement {
   _renderTop(documentObject) {
     const top = documentObject.createElement("header");
     top.className = "top-grid";
-    const connected = this._binaryActive("scanner_connected");
 
-    for (const [label, field, value, active] of [
-      ["Link", "scanner_connected", connected ? "ONLINE" : "OFFLINE", connected],
-      ["Signal", "signal", null, null],
-      ["RSSI", "rssi", null, null],
-      ["Mod", "modulation", null, null],
-      ["Audio", "audio_running", this._binaryActive("audio_running") ? "ON" : "OFF", this._binaryActive("audio_running")],
-      ["Rec", "recording_active", this._binaryActive("recording_active") ? "ON" : "OFF", this._binaryActive("recording_active")],
-      ["Capture", "recording_status", null, null],
-      ["Daemon", "daemon_state", null, null],
+    for (const [label, field, onLabel, offLabel] of [
+      ["Link", "scanner_connected", "ONLINE", "OFFLINE"],
+      ["Signal", "signal"],
+      ["RSSI", "rssi"],
+      ["Mod", "modulation"],
+      ["Audio", "audio_running", "ON", "OFF"],
+      ["Rec", "recording_active", "ON", "OFF"],
+      ["Capture", "recording_status"],
+      ["Daemon", "daemon_state"],
     ]) {
+      const active = onLabel === undefined ? undefined : this._binaryState(field);
+      let value;
+      if (active === null) {
+        value = "N/A";
+      } else if (active !== undefined) {
+        value = active ? onLabel : offLabel;
+      }
       const cell = this._cell(documentObject, label, field, {
         className: "top-cell",
-        value: value ?? undefined,
+        value,
+        accessibleValue: active === null ? "Unavailable" : undefined,
       });
-      if (active !== null) {
+      if (typeof active === "boolean") {
         cell.dataset.active = String(active);
+      } else if (active === null) {
+        cell.setAttribute("title", "Unavailable");
       }
       top.append(cell);
     }
@@ -784,6 +836,11 @@ class Sds200DisplayCard extends HTMLElement {
         margin: 0 auto;
         padding: var(--ha-space-2, 8px);
         container-type: inline-size;
+      }
+
+      .viewport:focus-visible {
+        outline: 2px solid var(--primary-text-color, CanvasText);
+        outline-offset: -2px;
       }
 
       .viewport[data-fit="viewport"] {
@@ -1056,7 +1113,7 @@ class Sds200DisplayCard extends HTMLElement {
       .configuration {
         margin: 0;
         padding: 0.6rem 0.8rem;
-        color: var(--secondary-text-color, #687078);
+        color: var(--secondary-text-color, var(--primary-text-color, CanvasText));
         font-size: 0.85rem;
         text-align: center;
       }
@@ -1136,6 +1193,8 @@ class Sds200DisplayCard extends HTMLElement {
 
     this._card = documentObject.createElement("ha-card");
     this._card.className = "viewport";
+    this._card.tabIndex = -1;
+    this._card.setAttribute("role", "group");
     this._content = documentObject.createElement("div");
     this._card.append(this._content);
     this._buildScannerNames(documentObject);
@@ -1188,7 +1247,12 @@ class Sds200DisplayCard extends HTMLElement {
       this._build();
     }
     this._card.dataset.fit = this._config.fit;
+    this._card.setAttribute("aria-label", this._config.title);
     this._namesButton.hidden = !this._hasScannerNames();
+    if (this._namesButton.hidden && this._namesDialog.open) {
+      this._namesDialog.close();
+      this._card.focus({preventScroll: true});
+    }
     if (this.isConnected && this._namesObserver === null && typeof ResizeObserver === "function") {
       this._namesObserver = new ResizeObserver(([entry]) => {
         this._card.style.setProperty("--scanner-names-height", `${entry.target.getBoundingClientRect().height}px`);

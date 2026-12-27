@@ -11,6 +11,7 @@ from . import test_supplemental_recording_peer_inputs as retained_inputs  # noqa
 from . import test_supplemental_recording_permission_qualification as previous
 from . import test_supplemental_recording_service_command as commands  # noqa: F401
 from . import test_supplemental_recording_startup_qualification as final_tests  # noqa: F401
+from ._supplemental_helper_diagnostic import original_helper_diagnostic
 
 NAME = "qualify_supplemental_recording_service"
 SPEC = importlib.util.spec_from_file_location(
@@ -47,10 +48,15 @@ def preflight(o, **changes):
 
 
 @pytest.fixture
-def prepared(observed):
+def prepared(observed, monkeypatch, request):
     o = observed
     p = preflight(o)
-    p.review_and_qualify(o.review)
+    selected_case = "test_later_original_custody_replacement_is_sticky[preflight_pins-service]"
+    if request.node.name == selected_case:
+        with original_helper_diagnostic(m.launch, {"service": o.helper.witness}, monkeypatch):
+            p.review_and_qualify(o.review)
+    else:
+        p.review_and_qualify(o.review)
     plan = o.helper.template.preview(m.launch.plans.clock.read())
     link = m.final.clocks.ObserverClock(plan, o.clock, o.domain, o.helper.witness.identity)
     try:

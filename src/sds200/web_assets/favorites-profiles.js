@@ -17,6 +17,7 @@
   const MAX_NODES = 100000;
   const CHANNEL_KINDS = new Set(["conventional_channel", "trunk_channel"]);
   const DEPARTMENT_KINDS = new Set(["conventional_department", "trunk_department"]);
+  const SYSTEM_KINDS = new Set(["conventional_system", "trunk_system"]);
   const CHANNEL_DELAY_VALUES = new Set(["-10", "-5", "0", "1", "2", "3", "4", "5", "10", "30"]);
   const CHANNEL_MODULATION_VALUES = new Set(["AUTO", "AM", "NFM", "FM"]);
   const CHANNEL_CTCSS_TONES = [
@@ -150,11 +151,12 @@
     "operations",
     "parent_node_id",
   ]);
+  const NODE_WITH_LIST_FILE_KEYS = Object.freeze([...NODE_KEYS, "list_file"].sort());
   const DRAFT_NODE_KEYS = Object.freeze([
     "can_create_channel", "can_receive_channel_copy", "can_supply_channel_copy",
     "channel_alert_color", "channel_alert_pattern", "channel_alert_tone", "channel_alert_volume",
     "channel_attenuation", "channel_audio_option", "channel_avoid",
-    "channel_delay", "channel_modulation", "channel_number_tag", "channel_priority",
+    "channel_delay", "channel_modulation", "channel_number_tag", "channel_priority", "channel_qualifier",
     "channel_saved_settings", "channel_service_type", "channel_tdma_slot",
     "channel_value", "channel_volume_offset",
   ]);
@@ -174,6 +176,7 @@
   const picker = document.querySelector("#favorites-profile-select");
   const compatibilityFilter = document.querySelector("#favorites-compatibility-filter");
   const refresh = document.querySelector("#favorites-profiles-refresh");
+  const signIn = document.querySelector("#favorites-sign-in");
   const count = document.querySelector("#favorites-profile-count");
   const sourceState = document.querySelector("#favorites-source-state");
   const selectionState = document.querySelector("#favorites-selection-state");
@@ -202,14 +205,14 @@
   let historySelection = null;
   let selectionGeneration = 0;
   let pendingSelection = null;
-  let previewInProgress = false;
+  let previewTask = null;
   let hierarchyPreview = null;
   const editing = document.body?.dataset.profileEditing === "true";
   const edit = editing ? Object.fromEntries([
     "edit-tools", "open-draft", "undo-draft", "reload-draft", "edit-status",
     "export-tools", "export-revision", "export-status",
     "import-tools", "import-form", "import-files", "import-name", "import-model",
-    "import-help", "import-status",
+    "import-picker-help", "import-status",
     "ftp-import-tools", "ftp-import-form", "ftp-import-source", "ftp-import-name", "ftp-import-status",
     "ftp-compare-tools", "ftp-compare-source", "ftp-compare-revision", "ftp-compare-status",
     "entry-form", "edit-entry", "entry-name", "cancel-entry", "entry-operation",
@@ -437,9 +440,15 @@
     return node?.operations[operation] === true;
   }
 
+  function validFavoritesListFile(value) {
+    return typeof value === "string" && value.length <= 255
+      && /^[^/\\:\u0000-\u001f\u007f]+\.hpd$/iu.test(value);
+  }
+
   function decodeNode(value, editable = false, choices = serviceTypes) {
     const draftKeys = DRAFT_NODE_KEYS.filter(key => editable && value?.[key] !== undefined);
-    const keys = draftKeys.length > 0 ? [...draftKeys, ...NODE_KEYS] : NODE_KEYS;
+    const nodeKeys = value?.list_file === undefined ? NODE_KEYS : NODE_WITH_LIST_FILE_KEYS;
+    const keys = draftKeys.length > 0 ? [...draftKeys, ...nodeKeys] : nodeKeys;
     if (value === null
         || typeof value !== "object"
         || Array.isArray(value)
@@ -456,11 +465,16 @@
           && (value.can_supply_channel_copy !== true
             || !validSavedChannelSettings(value.channel_saved_settings)))
         || (value.channel_value !== undefined && !validChannelValue(value.kind, value.channel_value))
+        || (value.channel_qualifier !== undefined
+          && (value.parent_node_id === null || !value.name
+            || !validChannelQualifier(value.kind, value.channel_qualifier)))
         || Object.entries(CHANNEL_SETTING_FIELDS).some(([operation, field]) =>
           value[field] !== undefined && !validChannelSetting(value.kind, operation, value[field], choices))
         || !opaqueIdentifier(value.node_id)
         || (value.parent_node_id !== null && !opaqueIdentifier(value.parent_node_id))
         || !NODE_KINDS.has(value.kind)
+        || (value.list_file !== undefined && (value.kind !== "favorites_list"
+          || value.parent_node_id !== null || !validFavoritesListFile(value.list_file)))
         || (value.name !== null
           && (typeof value.name !== "string" || value.name.length > 1024))
         || !nonnegativeInteger(value.child_count)
@@ -516,19 +530,65 @@
     hierarchy?.replaceChildren(hierarchyMessage(message));
   }
 
-  function nodeDepth(node, byId) {
+  function hierarchyPosition(node, byId) {
     let depth = 0;
     let parent = node.parent_node_id;
+    let listFile = node.list_file;
     const visited = new Set([node.node_id]);
     while (parent !== null) {
       if (visited.has(parent)) throw new Error("cyclic preview hierarchy");
       visited.add(parent);
       const parentNode = byId.get(parent);
       if (parentNode === undefined) throw new Error("orphan preview hierarchy");
+      if (parentNode.list_file !== undefined) listFile = parentNode.list_file;
       parent = parentNode.parent_node_id;
       depth += 1;
     }
-    return Math.min(depth, 3);
+    return {depth: Math.min(depth, 3), listFile};
+  }
+
+  function sameNameSiblingOccurrences(nodes, kinds) {
+    const groups = new Map();
+    const occurrences = new Map();
+    for (const node of nodes) {
+      if (!node.name || !kinds.has(node.kind)) continue;
+      const key = JSON.stringify([node.parent_node_id, node.name]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(node.node_id);
+    }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      group.forEach((id, index) => occurrences.set(id, [index + 1, group.length]));
+    }
+    return occurrences;
+  }
+
+  function occurrenceLabel(label, occurrence) {
+    return occurrence === undefined ? label : `${label} (${occurrence[0]} of ${occurrence[1]} with this name)`;
+  }
+
+  function validOccurrence(value) {
+    return Array.isArray(value) && value.length === 2
+      && value.every(positiveInteger) && value[1] > 1 && value[0] <= value[1];
+  }
+
+  function validChannelQualifier(kind, qualifier) {
+    if (!CHANNEL_KINDS.has(kind) || !Array.isArray(qualifier) || qualifier.length !== 2) {
+      return false;
+    }
+    const [type, value] = qualifier;
+    if (type === "tuning") return validChannelValue(kind, value);
+    if (type === "number-tag") return validChannelSetting(kind, "channel-number-tag", value);
+    return type === "occurrence" && validOccurrence(value);
+  }
+
+  function channelLabel(label, kind, qualifier) {
+    if (qualifier === undefined) return label;
+    const [type, value] = qualifier;
+    if (type === "occurrence") return occurrenceLabel(label, value);
+    const detail = type === "number-tag" ? `Number tag ${value}`
+      : kind === "conventional_channel" ? `${value} MHz` : `TGID ${value}`;
+    return `${label} (${detail})`;
   }
 
   function renderHierarchy(nodes) {
@@ -553,13 +613,24 @@
       if (!donorsBySystem.has(systemId)) donorsBySystem.set(systemId, []);
       donorsBySystem.get(systemId).push(node);
     }
+    const departmentOccurrences = sameNameSiblingOccurrences(nodes, DEPARTMENT_KINDS);
+    const systemOccurrences = sameNameSiblingOccurrences(nodes, SYSTEM_KINDS);
+    const browseChannelOccurrences = draft === null
+      ? sameNameSiblingOccurrences(nodes, CHANNEL_KINDS) : new Map();
     const collapsed = new Set();
     const content = document.createDocumentFragment();
     const rows = nodes.map((node) => {
       const item = document.createElement("li");
       item.dataset.previewNode = "true";
-      item.dataset.depth = String(nodeDepth(node, byId));
-      const label = node.name ?? node.kind.replaceAll("_", " ");
+      const {depth, listFile} = hierarchyPosition(node, byId);
+      item.dataset.depth = String(depth);
+      const nameLabel = occurrenceLabel(
+        node.name ?? node.kind.replaceAll("_", " "),
+        departmentOccurrences.get(node.node_id) ?? systemOccurrences.get(node.node_id)
+          ?? browseChannelOccurrences.get(node.node_id),
+      );
+      const label = listFile && (node.kind === "favorites_list" || node.can_create_channel)
+        ? `${nameLabel} (${listFile})` : channelLabel(nameLabel, node.kind, node.channel_qualifier);
       const name = document.createElement("span");
       appendHierarchyLabel(name, label, "•");
       item.append(name);
@@ -586,7 +657,13 @@
         button.type = "button";
         button.className = "edit-entry";
         button.textContent = action;
-        button.setAttribute("aria-label", `${action} ${label}`);
+        const parent = byId.get(node.parent_node_id);
+        const system = DEPARTMENT_KINDS.has(node.kind) ? parent
+          : CHANNEL_KINDS.has(node.kind) ? byId.get(parent?.parent_node_id) : undefined;
+        const systemOccurrence = systemOccurrences.get(system?.node_id);
+        const entryLabel = systemOccurrence === undefined
+          ? label : `${label} — ${occurrenceLabel(system.name, systemOccurrence)}`;
+        button.setAttribute("aria-label", `${action} ${entryLabel}`);
         button.addEventListener("click", () => {
           if (draftBusy || draftUncertain) return;
           entryNode = node;
@@ -599,7 +676,7 @@
             savedChannelSettings.className = "saved-channel-settings";
             edit["entry-apply"].before(savedChannelSettings);
           }
-          edit["edit-entry"].textContent = label;
+          edit["edit-entry"].textContent = entryLabel;
           const copying = copySources.length > 0;
           const creating = !copying && node.can_create_channel;
           edit["entry-operation"].value = copying ? "copy-channel" : creating ? "create-channel" : "rename";
@@ -609,7 +686,9 @@
           options.append(new Option("Choose a source channel", ""));
           for (const source of copySources) {
             const department = byId.get(source.parent_node_id)?.name || "Unnamed department";
-            const sourceName = source.name || "Unnamed channel";
+            const qualifier = source.channel_qualifier;
+            const sourceName = channelLabel(source.name || "Unnamed channel", source.kind,
+              qualifier?.[0] === "tuning" ? undefined : qualifier);
             const value = source.kind === "conventional_channel"
               ? `${source.channel_value} MHz` : source.channel_value;
             options.append(new Option(`${sourceName} · ${value} · ${department}`, source.node_id));
@@ -712,21 +791,24 @@
   }
 
   function renderSelection(profile, historyRevision) {
+    const historical = historyRevision !== null;
+    const revision = historyRevision ?? profile.revision;
     configureRevisionHistory(profile, historyRevision);
     activeProfile = null;
     if (!downloadBusy && edit !== null) text(edit["export-status"], "");
     syncDraftControls();
     root.dataset.workspaceState = "preview-loading";
+    text(sourceState, "");
     status(selectionState, "foundation", "Opening preview");
     text(selectedName, profile.name);
-    text(selectedRevision, `Revision ${historyRevision ?? profile.revision}`);
+    text(selectedRevision, `Revision ${revision}`);
     text(metrics.compatibility, profile.compatibility.toUpperCase());
-    text(metrics.documents, String(profile.document_count));
-    text(metrics.revision, `${profile.revision} of ${profile.revision_count}`);
-    text(metrics.storage, formatBytes(profile.snapshot_bytes));
-    text(selectionMessage, historyRevision === null
-      ? "Opening the current saved revision."
-      : `Opening saved revision ${historyRevision}.`);
+    text(metrics.documents, historical ? "—" : String(profile.document_count));
+    text(metrics.revision, `${revision} of ${profile.revision_count}`);
+    text(metrics.storage, historical ? "—" : formatBytes(profile.snapshot_bytes));
+    text(selectionMessage, historical
+      ? `Opening saved revision ${revision}.`
+      : "Opening the current saved revision.");
     resetHierarchy("Loading path-free hierarchy…");
   }
 
@@ -785,15 +867,18 @@
     resetHierarchy("No hierarchy available");
   }
 
-  function renderFailure() {
+  function renderFailure(loginRequired = false) {
     configureRevisionHistory(null);
     activeProfile = null;
     syncDraftControls();
-    root.dataset.workspaceState = "profiles-unavailable";
-    status(selectionState, "unavailable", "Unavailable");
+    root.dataset.workspaceState = loginRequired ? "profiles-login-required" : "profiles-unavailable";
+    status(selectionState, "unavailable", loginRequired ? "Sign in required" : "Unavailable");
     status(count, "unavailable", "—");
-    text(sourceState, "Saved profiles are unavailable.");
-    text(selectionMessage, "Select Refresh profiles to try again.");
+    text(sourceState, loginRequired ? "Sign in to view saved profiles." : "Saved profiles are unavailable.");
+    text(selectionMessage, loginRequired
+      ? "After signing in, reopen this page."
+      : "Select Refresh profiles to try again.");
+    if (signIn !== null) signIn.hidden = !loginRequired;
     resetHierarchy("Hierarchy unavailable");
     if (picker instanceof HTMLSelectElement) {
       picker.replaceChildren();
@@ -802,6 +887,20 @@
       picker.append(option);
       picker.disabled = true;
     }
+  }
+
+  function requireProfileSignIn({restoreHistoryFocus = false} = {}) {
+    const focused = document.activeElement;
+    const restoreFocus = restoreHistoryFocus && focused && focused !== document.body
+      && revisionHistory?.contains(focused);
+    profiles = Object.freeze([]);
+    visibleProfiles = [];
+    if (compatibilityFilter instanceof HTMLSelectElement) compatibilityFilter.disabled = true;
+    text(selectedName, "Profile summary");
+    text(selectedRevision, "Revision —");
+    Object.values(metrics).forEach((element) => text(element, "—"));
+    renderFailure(true);
+    if (restoreFocus && document.hasFocus()) signIn?.focus();
   }
 
   function renderPreviewFailure(profile, revision) {
@@ -849,6 +948,11 @@
           profile_revision: savedRevision ?? profile.revision,
         }),
       });
+      if (generation !== selectionGeneration) return;
+      if (response.status === 401) {
+        requireProfileSignIn({restoreHistoryFocus: true});
+        return;
+      }
       if (response.status !== 201) throw new Error("preview request failed");
       const data = await response.json();
       let displayedProfile = profile;
@@ -878,6 +982,11 @@
           headers: {Accept: "application/json"},
         },
       );
+      if (generation !== selectionGeneration) return;
+      if (nodesResponse.status === 401) {
+        requireProfileSignIn({restoreHistoryFocus: true});
+        return;
+      }
       if (!nodesResponse.ok) throw new Error("preview navigation failed");
       const payload = await nodesResponse.json();
       if (payload === null
@@ -904,7 +1013,6 @@
 
   async function openPendingPreviews() {
     // Each creation replaces the owner's previous preview on the server.
-    previewInProgress = true;
     try {
       while (pendingSelection !== null) {
         const {profile, generation, savedRevision} = pendingSelection;
@@ -912,7 +1020,7 @@
         await openPreview(profile, generation, savedRevision);
       }
     } finally {
-      previewInProgress = false;
+      previewTask = null;
     }
   }
 
@@ -924,7 +1032,7 @@
     selectionGeneration += 1;
     pendingSelection = {profile, generation: selectionGeneration, savedRevision};
     renderSelection(profile, savedRevision);
-    if (!previewInProgress) void openPendingPreviews();
+    previewTask ??= openPendingPreviews();
   }
 
   function renderProfiles({refreshPreview = false} = {}) {
@@ -977,6 +1085,7 @@
     pendingSelection = null;
     profiles = Object.freeze([]);
     visibleProfiles = [];
+    if (signIn !== null) signIn.hidden = true;
     refresh?.setAttribute("aria-disabled", "true");
     if (picker instanceof HTMLSelectElement) picker.disabled = true;
     if (compatibilityFilter instanceof HTMLSelectElement) compatibilityFilter.disabled = true;
@@ -995,6 +1104,10 @@
         credentials: "same-origin",
         headers: {Accept: "application/json"},
       });
+      if (response.status === 401) {
+        requireProfileSignIn();
+        return false;
+      }
       if (!response.ok) throw new Error("profile request failed");
       const values = decodeEnvelope(await response.json(), "profiles", PROFILE_PROTOCOL);
       if (!Array.isArray(values) || values.length > MAX_PROFILES) {
@@ -1074,7 +1187,19 @@
       const action = tuning ? (frequency ? "Change frequency" : "Change talkgroup ID")
         : creation && !frequency ? "Add P25 talkgroup" : verb;
       const entry = change.entry ?? change.kind.replaceAll("_", " ");
-      const hierarchy = copy || creation ? change.parents : [...change.parents, entry];
+      const hierarchy = [...change.parents];
+      if (change.destination_list_file !== undefined) {
+        hierarchy[0] += ` (${change.destination_list_file})`;
+      }
+      if (change.system_occurrence !== undefined) {
+        const system = hierarchy.length - 2;
+        hierarchy[system] = occurrenceLabel(hierarchy[system], change.system_occurrence);
+      }
+      if (change.department_occurrence !== undefined) {
+        const department = hierarchy.length - 1;
+        hierarchy[department] = occurrenceLabel(hierarchy[department], change.department_occurrence);
+      }
+      if (!copy && !creation) hierarchy.push(channelLabel(entry, change.kind, change.channel_qualifier));
       location.textContent = `${action} · ${hierarchy.join(" › ")}`;
       const names = document.createElement("dl");
       const source = change.before ?? "Unnamed";
@@ -1140,7 +1265,8 @@
     }
     edit["ftp-compare-tools"].hidden = !available;
     edit["ftp-compare-revision"].disabled = !available || importBusy || Boolean(ftpComparison?.pending);
-    text(edit["ftp-compare-source"], available ? `Configured source: ${ftpSource}` : "");
+    text(edit["ftp-compare-source"], available
+      ? `Read-only comparison of the displayed revision with ${ftpSource}.` : "");
   }
 
   function syncDraftControls() {
@@ -1222,10 +1348,10 @@
       edit[settingOperation].disabled = draftBusy || !selected;
     }
     channelValue.inputMode = frequency ? "decimal" : "numeric";
-    channelValue.pattern = frequency ? "[0-9]{1,4}(\\.[0-9]{1,6})?"
+    channelValue.pattern = frequency ? "(?=[0-9.]*[1-9])[0-9]{1,4}(\\.[0-9]{1,6})?"
       : creating ? "[1-9][0-9]{0,4}" : "(0|[1-9][0-9]{0,9})";
     text(edit["channel-value-label"], frequency ? "Frequency (MHz)" : "Talkgroup ID");
-    const formatHelp = frequency ? "Enter MHz with up to six decimal places."
+    const formatHelp = frequency ? "Enter a frequency greater than zero in MHz, with up to six decimal places."
       : creating ? "Enter a decimal P25 talkgroup ID from 1 through 65534."
         : "Enter a decimal talkgroup ID from 0 through 2147483647.";
     text(edit["channel-value-help"], copying
@@ -1279,8 +1405,11 @@
 
   async function downloadRevision() {
     if (activeProfile === null || downloadBusy || draft !== null || draftBusy) return;
-    const {profile_id, revision, compatibility, name} = activeProfile;
-    const filename = `favorites-${compatibility}-r${revision}.zip`;
+    const profile = activeProfile;
+    const downloadButton = edit["export-revision"];
+    const restoreFocus = document.activeElement === downloadButton;
+    const {profile_id, revision, compatibility, name} = profile;
+    const archiveFilename = `favorites-${compatibility}-r${revision}.zip`;
     downloadBusy = true;
     syncDraftControls();
     text(edit["export-status"], `Preparing ${name}, revision ${revision}…`);
@@ -1297,25 +1426,40 @@
         },
         body: JSON.stringify({profile_id, profile_revision: revision}),
       });
-      if (!response.ok) throw new Error((await response.json()).detail);
+      if (!response.ok) {
+        const error = new Error((await response.json()).detail);
+        error.status = response.status;
+        throw error;
+      }
       if (response.headers.get("Content-Type") !== "application/zip"
-          || response.headers.get("Content-Disposition") !== `attachment; filename="${filename}"`) {
+          || response.headers.get("Content-Disposition") !== `attachment; filename="${archiveFilename}"`) {
         throw new Error("The Favorites download response was invalid.");
       }
+      const safeLabel = name.normalize("NFC")
+        .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-/, "");
+      const label = Array.from(safeLabel).slice(0, 20).join("").replace(/-$/, "") || "profile";
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
       link.href = url;
-      link.download = filename;
+      link.download = `favorites-${label}-${compatibility}-r${revision}-${profile_id}.zip`;
       document.body.append(link);
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       text(edit["export-status"], `Download started for ${name}, revision ${revision}.`);
     } catch (error) {
+      if (error.status === 401) {
+        requireProfileSignIn();
+        signIn?.focus({preventScroll: true});
+      }
       text(edit["export-status"], error.message || "The Favorites download failed.");
     } finally {
       downloadBusy = false;
       syncDraftControls();
+      if (restoreFocus && activeProfile === profile && !downloadButton.disabled
+          && document.hasFocus() && document.activeElement === document.body) {
+        downloadButton.focus({preventScroll: true});
+      }
     }
   }
 
@@ -1335,8 +1479,9 @@
     const imported = `Imported ${profile.name} as revision 1.`;
     text(notice, `${imported} Refreshing profiles…`);
     const refreshed = await loadProfiles();
-    text(notice, refreshed && profiles.some(({profile_id}) => profile_id === profile.profile_id)
-      ? imported : `${imported} Refresh profiles to locate it.`);
+    const located = refreshed && profiles.some(({profile_id}) => profile_id === profile.profile_id);
+    text(notice, located ? imported : `${imported} Refresh profiles to locate it.`);
+    return located;
   }
 
   async function importProfile(event) {
@@ -1354,9 +1499,11 @@
       text(edit["import-status"], "Choose a catalog and its HPD files, up to 16 MiB, plus a name and scanner model.");
       return;
     }
+    const submittedWithFocus = edit["import-form"].contains(document.activeElement);
     importBusy = true;
     syncDraftControls();
     text(edit["import-status"], "Creating the saved profile…");
+    let focusStatus = false;
     try {
       const uploads = [];
       for (const file of files) {
@@ -1375,6 +1522,7 @@
         body: JSON.stringify({name, compatibility, files: uploads}),
       });
       if (!response.ok) {
+        focusStatus = response.status === 422;
         text(edit["import-status"], (await response.json()).detail || "The Favorites copy was rejected.");
         return;
       }
@@ -1382,12 +1530,20 @@
       if (profile.compatibility !== compatibility || profile.revision !== 1) {
         throw new Error("Unexpected imported profile");
       }
-      await showImportedProfile(profile, edit["import-form"], edit["import-status"]);
+      const located = await showImportedProfile(profile, edit["import-form"], edit["import-status"]);
+      focusStatus = !located;
     } catch {
+      focusStatus = true;
       text(edit["import-status"], "Could not confirm the import. Refresh profiles before retrying.");
     } finally {
       importBusy = false;
       syncDraftControls();
+      if (focusStatus && submittedWithFocus
+          && document.hasFocus() && document.activeElement === document.body) {
+        const notice = edit["import-status"];
+        notice.focus({preventScroll: true});
+        notice.scrollIntoView({block: "center"});
+      }
     }
   }
 
@@ -1488,6 +1644,8 @@
     };
     ftpComparison = comparison;
     const {profile, source, controller} = comparison;
+    const button = edit["ftp-compare-revision"];
+    const restoreFocus = document.activeElement === button;
     const message = edit["ftp-compare-status"];
     syncDraftControls();
     text(message, `Reading Favorites from ${source}…`);
@@ -1540,7 +1698,13 @@
       if (ftpComparison === comparison) text(message, "Could not complete the comparison. Try again.");
     } finally {
       comparison.pending = false;
-      if (ftpComparison === comparison) syncDraftControls();
+      if (ftpComparison === comparison) {
+        syncDraftControls();
+        if (restoreFocus && !button.disabled
+            && document.hasFocus() && document.activeElement === document.body) {
+          button.focus({preventScroll: true});
+        }
+      }
     }
   }
 
@@ -1599,10 +1763,13 @@
       }
     } catch (error) {
       review = null;
-      if (draft !== null && (error.status === 401 || error.status === 404)) {
+      if (draft === null && error.status === 401) {
+        requireProfileSignIn();
+        focusStatus = signIn;
+      } else if (draft !== null && (error.status === 401 || error.status === 404)) {
         focusStatus = edit["edit-status"];
         await finishDraft(error.status === 401
-          ? "Sign in again to check the current profile revision."
+          ? "This draft cannot be resumed after session expiry. Sign in again, reopen the saved profile, and check its current revision before making more changes."
           : "The draft is unavailable. Check the current profile revision.");
       } else {
         // On an interrupted response, reload before retrying a mutation.
@@ -1636,34 +1803,37 @@
     const importFiles = edit["import-files"];
     if ("webkitdirectory" in importFiles) {
       importFiles.webkitdirectory = true;
-      text(edit["import-help"], "Select BCDx36HP/favorites_lists on the scanner's drive or a copied favorites_lists folder.");
+      text(edit["import-picker-help"], "Select BCDx36HP/favorites_lists on the scanner's drive or a copied favorites_lists folder.");
     }
     edit["import-form"].addEventListener("submit", importProfile);
     edit["ftp-import-form"].addEventListener("submit", importFtpProfile);
     edit["ftp-compare-revision"].addEventListener("click", () => void compareFtpRevision());
     edit["export-revision"].addEventListener("click", () => void downloadRevision());
     const listen = (id, action, focusAfter) => {
-      const failureStatus = id === "save-draft" ? edit["save-status"] : null;
-      edit[id].addEventListener("click", () => void runDraft(action, focusAfter, failureStatus));
+      edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
     };
-    listen("open-draft", async () => {
-      const payload = await requestDraft("", {
-        profile_id: activeProfile.profile_id, profile_revision: activeProfile.revision,
-      });
-      const keepSearch = Boolean(hierarchySearch.value.trim());
-      showDraft(payload, {keepSearch});
-      const focusTarget = keepSearch ? hierarchySearch : hierarchy.querySelector(".edit-entry");
-      focusTarget?.focus();
+    edit["open-draft"].addEventListener("click", () => {
+      const restoreFocus = document.activeElement === edit["open-draft"];
+      void runDraft(async () => {
+        const payload = await requestDraft("", {
+          profile_id: activeProfile.profile_id, profile_revision: activeProfile.revision,
+        });
+        showDraft(payload, {keepSearch: Boolean(hierarchySearch.value.trim())});
+      }, () => restoreFocus && document.hasFocus()
+        && (document.activeElement === document.body || document.activeElement === edit["open-draft"])
+        ? (hierarchySearch.value.trim() ? hierarchySearch : hierarchy.querySelector(".edit-entry"))
+        : null);
     });
     listen("undo-draft", async () => {
-      showDraft(await requestDraft("/undo", {revision: draft.revision}));
+      showDraft(await requestDraft("/undo", {revision: draft.revision}), {keepSearch: true});
       text(edit["edit-status"], "Change undone.");
-      hierarchy.querySelector(".edit-entry")?.focus();
-    });
-    listen("reload-draft", async () => showDraft(await requestDraft("")),
+    }, () => document.hasFocus() && document.activeElement === document.body
+      ? (hierarchySearch.value.trim() ? hierarchySearch : hierarchy.querySelector(".edit-entry"))
+      : null);
+    listen("reload-draft", async () => showDraft(await requestDraft(""), {keepSearch: true}),
       () => document.activeElement === document.body
         ? (draft.dirty ? edit["review-draft"] : hierarchySearch) : null);
-    listen("review-draft", async () => {
+    async function reviewDraft() {
       const result = (await requestDraft("/review", {revision: draft.revision})).review;
       if (result.workspace_id !== draft.workspace_id || result.revision !== draft.revision
           || !Array.isArray(result.edits)
@@ -1689,26 +1859,58 @@
               ? validChannelCopy(change.kind, change.channel_copy) : change.channel_copy === undefined)
             && (change.operation === "create-channel"
               ? change.before === null && validChannelCreation(change.kind, change.channel_creation)
-              : change.channel_creation === undefined))
+                && (change.destination_list_file === undefined || (change.parents.length > 0
+                  && validFavoritesListFile(change.destination_list_file)))
+              : change.channel_creation === undefined && change.destination_list_file === undefined)
+            && (change.department_occurrence === undefined || (
+              (change.operation === "create-channel" || Object.hasOwn(CHANNEL_SETTING_FIELDS, change.operation))
+                && change.parents.length > 0 && validOccurrence(change.department_occurrence)))
+            && (change.system_occurrence === undefined || (
+              (change.operation === "create-channel" || Object.hasOwn(CHANNEL_SETTING_FIELDS, change.operation))
+                && change.parents.length === 3 && validOccurrence(change.system_occurrence)))
+            && (change.channel_qualifier === undefined || (
+              Object.hasOwn(CHANNEL_SETTING_FIELDS, change.operation)
+                && change.parents.length === 3 && validChannelQualifier(change.kind, change.channel_qualifier))))
           || typeof result.blocked !== "boolean"
           || (result.blocked ? result.confirmation_token !== null
             : !opaqueIdentifier(result.confirmation_token, 43))) {
         throw new Error("The review response was invalid.");
       }
       review = result;
-    }, () => review?.blocked ? edit["undo-draft"] : edit["save-draft"]);
-    listen("save-draft", async () => {
-      const saved = await requestDraft("/save", {
-        revision: draft.revision, confirmation_token: review.confirmation_token,
-      });
-      if (saved.profile_id !== activeProfile.profile_id || saved.revision !== activeProfile.revision + 1) {
-        throw new Error("The save response was invalid.");
-      }
-      await finishDraft(`Saved revision ${saved.revision}.`);
+    }
+    edit["review-draft"].addEventListener("click", () => {
+      const restoreFocus = document.activeElement === edit["review-draft"];
+      void runDraft(reviewDraft, () => restoreFocus && document.hasFocus()
+        && (document.activeElement === document.body || document.activeElement === edit["review-draft"])
+        ? (review?.blocked ? edit["undo-draft"] : edit["save-draft"]) : null);
     });
-    listen("discard-draft", async () => {
-      await requestDraft("/discard", {revision: draft.revision});
-      await finishDraft("Draft discarded.");
+    edit["save-draft"].addEventListener("click", () => {
+      const restoreFocus = document.activeElement === edit["save-draft"];
+      void runDraft(async () => {
+        const saved = await requestDraft("/save", {
+          revision: draft.revision, confirmation_token: review.confirmation_token,
+        });
+        if (saved.profile_id !== activeProfile.profile_id || saved.revision !== activeProfile.revision + 1) {
+          throw new Error("The save response was invalid.");
+        }
+        await finishDraft(`Saved revision ${saved.revision}.`);
+        // The refreshed hierarchy can move the confirmation while the preview opens.
+        await previewTask;
+      }, () => restoreFocus && document.hasFocus() && document.activeElement === document.body
+        ? edit["edit-status"] : null, edit["save-status"]);
+    });
+    edit["discard-draft"].addEventListener("click", () => {
+      const restoreFocus = document.activeElement === edit["discard-draft"];
+      void runDraft(async () => {
+        await requestDraft("/discard", {revision: draft.revision});
+        await finishDraft("Draft discarded.");
+        await previewTask;
+        if (restoreFocus && document.hasFocus() && document.activeElement === document.body) {
+          const notice = edit["edit-status"];
+          notice.focus({preventScroll: true});
+          notice.scrollIntoView({block: "center"});
+        }
+      });
     });
     edit["cancel-entry"].addEventListener("click", () => {
       const row = hierarchyPreview?.rows.find(({node}) => node === entryNode);
@@ -1770,10 +1972,16 @@
       } else if (operation !== "delete") {
         body.name = edit["entry-name"].value;
       }
+      const searchAtSubmit = hierarchySearch.value;
+      const focused = document.activeElement;
       void runDraft(async () => {
-        showDraft(await requestDraft(`/${operation}`, body));
+        const payload = await requestDraft(`/${operation}`, body);
+        showDraft(payload, {keepSearch: creating && hierarchySearch.value !== searchAtSubmit});
         text(edit["edit-status"], "Change is ready to review.");
-      }, () => edit["review-draft"].disabled ? edit["undo-draft"] : edit["review-draft"]);
+      }, () => document.hasFocus()
+        && (document.activeElement === document.body || document.activeElement === focused)
+        ? (edit["review-draft"].disabled ? edit["undo-draft"] : edit["review-draft"])
+        : null, creating ? edit["edit-status"] : undefined);
     });
     syncDraftControls();
   }
@@ -1795,7 +2003,12 @@
     const revision = Number(historyRevision.value);
     if (profile && positiveInteger(revision) && revision < profile.revision) {
       text(edit?.["edit-status"] ?? null, "");
+      const focused = document.activeElement;
       selectProfile(profile, revision);
+      if (focused && (focused === historyRevision || focused === event.submitter)
+          && document.activeElement === focused) {
+        focused.scrollIntoView({block: "nearest"});
+      }
     }
   });
   historyCurrent?.addEventListener("click", async () => {
@@ -1803,11 +2016,14 @@
     const restoreFocus = document.activeElement === historyCurrent;
     historySelection = null;
     await loadProfiles();
-    if (restoreFocus && document.activeElement === document.body) {
-      const target = revisionHistory && !revisionHistory.hidden
-        ? revisionHistory.querySelector("summary") : refresh;
-      target?.focus();
+    if (!restoreFocus || !document.hasFocus() || document.activeElement !== document.body) return;
+    if (root.dataset.workspaceState === "profiles-login-required") {
+      signIn?.focus();
+      return;
     }
+    const target = revisionHistory && !revisionHistory.hidden
+      ? revisionHistory.querySelector("summary") : refresh;
+    target?.focus();
   });
   hierarchySearch?.addEventListener("input", filterHierarchy);
   refresh?.addEventListener("click", () => {

@@ -43,7 +43,11 @@ from .favorites_profile_store import (
     FavoritesProfileSummary,
 )
 from .favorites_profile_workspace import FavoritesProfileWorkspacePreviews
-from .favorites_storage import FavoritesStorageDocument, FavoritesStorageSnapshot
+from .favorites_storage import (
+    FavoritesStorageDocument,
+    FavoritesStorageSnapshot,
+    is_portable_favorites_filename,
+)
 from .favorites_storage_ftp import FavoritesFtpStorageError
 from .favorites_usb_transfer import (
     FavoritesUsbTransferError,
@@ -96,8 +100,6 @@ _HEADERS = {
     "X-Content-Type-Options": "nosniff",
 }
 _T = TypeVar("_T")
-_NON_PORTABLE_FILENAME = re.compile(r'[<>:"|?*\x00-\x1f]')
-_WINDOWS_DEVICE = re.compile(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]", re.I)
 
 
 def _error(status_code: int, detail: str) -> HTTPException:
@@ -294,13 +296,7 @@ def _archive_saved_revision(saved: FavoritesProfileRevision) -> tuple[str, bytes
     for document in saved.snapshot.documents:
         name = document.filename
         normalized = unicodedata.normalize("NFC", name).casefold()
-        if (
-            normalized in names
-            or _NON_PORTABLE_FILENAME.search(name)
-            or len(name.encode("utf-8")) > 255
-            or name.endswith((".", " "))
-            or _WINDOWS_DEVICE.fullmatch(name.partition(".")[0].rstrip())
-        ):
+        if normalized in names or not is_portable_favorites_filename(name):
             raise _error(
                 422, "The saved revision contains filenames that cannot be exported safely.",
             )

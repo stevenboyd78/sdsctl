@@ -89,9 +89,8 @@ def test_dashboard_renders_every_authoritative_radio_state_as_one_projection() -
     # Initial status, ordered event updates, polling fallback, and periodic
     # reconciliation all converge on renderSnapshot's complete projection.
     for authoritative_boundary in (
-        "const payload = await fetchStatusPayload();\n"
-        "    if (authenticationRequired) return;\n"
-        "    renderStatus(payload);",
+        "const payload = await fetchStatusPayload();",
+        "renderStatus(payload, {replaceSnapshot: daemonEventGeneration === generation});",
         'kind === "stream.snapshot"',
         'kind === "scanner.psi"',
         'kind === "radio.state"',
