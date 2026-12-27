@@ -18,6 +18,7 @@ from typing import Literal, TypeVar
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 from starlette.types import Receive, Scope, Send
 
 from .favorites_editing import FAVORITES_CHANNEL_SERVICE_TYPES, FavoritesRecordEditError
@@ -544,9 +545,12 @@ class FavoritesProfilePreviewHTTP:
             if not favorites_profile_editing_available(request):
                 raise _error(403, "Favorites imports require an individual LAN operator session.")
             _require_same_origin_creation(request)
-            body = await _read_body(
-                request, _MAX_IMPORT_BODY_BYTES, "Favorites upload is too large.",
-            )
+            try:
+                body = await _read_body(
+                    request, _MAX_IMPORT_BODY_BYTES, "Favorites upload is too large.",
+                )
+            except ClientDisconnect:
+                raise _error(499, "Favorites copied-folder import was canceled.") from None
 
             def save_new_profile() -> FavoritesProfileSummary:
                 name, model, snapshot = _decode_import(body)
