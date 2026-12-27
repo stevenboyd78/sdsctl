@@ -2656,9 +2656,9 @@ def test_authenticated_plan_then_source_drift_cancels_original_supervised_handof
     monkeypatch.setattr(delivery_tests.m, delivery_name, delivered)
     monkeypatch.setattr(p.bootstrap.Endpoint, "deliver", endpoint)
     assert s.sender.send() is None
-    with pytest.raises(delivery_tests.m.UnconfirmedDelivery):
+    with pytest.raises(delivery_tests.m.UnconfirmedDelivery) as refusal:
         finish(s, monkeypatch, lambda: arm_original_watch(s))
-    assert changed == [True] and s.plan_receipt
+    assert changed == [True] and s.plan_receipt, failure_locations(refusal.value)
     assert s.pair.channel_delivery_attempted and s.pair.failed
     assert s.watch.closed and s.watch.finished
     assert s.h.child.wait(timeout=3) == s.observer.wait(timeout=3) == -signal.SIGKILL
