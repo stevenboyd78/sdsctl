@@ -1240,6 +1240,66 @@ def test_browser_import_creates_one_exact_profile_from_offline_files(tmp_path: P
         )
 
 
+def test_copied_folder_import_disconnect_reports_cancel_and_preserves_profiles(
+    profile_store: FavoritesProfileStore,
+) -> None:
+    original = profile_store.get_profile(PROFILE_ID)
+    original_profiles = profile_store.list_profiles()
+    files = [
+        {"filename": name, "content": base64.b64encode(data).decode("ascii")}
+        for name, data in (
+            ("f_list.cfg", original.snapshot.catalog_bytes),
+            ("f_000001.hpd", original.snapshot.documents[0].content),
+        )
+    ]
+    request = {"name": "Abandoned copy", "compatibility": "sds200", "files": files}
+    body = json.dumps(request).encode()
+    app = create_web_dashboard_app(
+        lambda: pytest.fail("Importing a Favorites copy must not open the daemon"),
+        lan_authentication=_authentication(),
+        favorites_profile_store=profile_store,
+        favorites_profile_editing=True,
+    )
+    with TestClient(app, base_url=ORIGIN) as client:
+        _login(client)
+        cookie = client.cookies[WEB_DASHBOARD_AUTH_COOKIE]
+        headers = [
+            (name.lower().encode(), value.encode()) for name, value in _CREATION_HEADERS.items()
+        ]
+        headers.extend([
+            (b"host", b"scanner.example:8443"),
+            (b"cookie", f"{WEB_DASHBOARD_AUTH_COOKIE}={cookie}".encode()),
+        ])
+        scope: Scope = {
+            "type": "http", "http_version": "1.1", "method": "POST", "scheme": "https",
+            "path": _IMPORT_PATH, "raw_path": _IMPORT_PATH.encode(), "root_path": "",
+            "query_string": b"", "headers": headers, "client": ("testclient", 50000),
+            "server": ("scanner.example", 8443),
+        }
+        received: list[Message] = [
+            {"type": "http.request", "body": body[:-10], "more_body": True},
+            {"type": "http.disconnect"},
+        ]
+        sent: list[Message] = []
+
+        async def next_message() -> Message:
+            return received.pop(0)
+
+        async def capture(message: Message) -> None:
+            sent.append(message)
+
+        asyncio.run(app(scope, next_message, capture))
+
+    assert not received
+    assert sent[0]["type"] == "http.response.start"
+    assert sent[0]["status"] == 499
+    assert (b"cache-control", b"no-store") in sent[0]["headers"]
+    response = json.loads(sent[-1]["body"])
+    assert response == {"detail": "Favorites copied-folder import was canceled."}
+    assert profile_store.list_profiles() == original_profiles
+    assert profile_store.get_profile(PROFILE_ID) == original
+
+
 def test_draft_batches_renames_undoes_the_last_and_saves_one_revision(
     profile_store: FavoritesProfileStore,
 ) -> None:
