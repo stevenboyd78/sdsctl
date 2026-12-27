@@ -1644,6 +1644,8 @@
     };
     ftpComparison = comparison;
     const {profile, source, controller} = comparison;
+    const button = edit["ftp-compare-revision"];
+    const restoreFocus = document.activeElement === button;
     const message = edit["ftp-compare-status"];
     syncDraftControls();
     text(message, `Reading Favorites from ${source}…`);
@@ -1696,7 +1698,13 @@
       if (ftpComparison === comparison) text(message, "Could not complete the comparison. Try again.");
     } finally {
       comparison.pending = false;
-      if (ftpComparison === comparison) syncDraftControls();
+      if (ftpComparison === comparison) {
+        syncDraftControls();
+        if (restoreFocus && !button.disabled
+            && document.hasFocus() && document.activeElement === document.body) {
+          button.focus({preventScroll: true});
+        }
+      }
     }
   }
 

@@ -598,9 +598,12 @@ verify().catch((error) => {{
         pytest.param("open", 503, id="open-service-unavailable"),
         pytest.param("export", 401, id="export-session-expired"),
         pytest.param("export", 503, id="export-service-unavailable"),
+        pytest.param("compare", 200, id="compare-restores-focus"),
+        pytest.param("compare", 503, id="compare-error-restores-focus"),
+        pytest.param("compare-moved", 200, id="compare-preserves-moved-focus"),
     ],
 )
-def test_draft_request_failure_does_not_retry_or_retain_confirmation(
+def test_favorites_profile_actions_preserve_recovery_and_focus(
     scenario: str,
     failure_status: int,
 ) -> None:
@@ -614,6 +617,9 @@ const EXPORT = "api/v1/favorites/profile-exports";
 const PROFILE = "api/v1/favorites/profiles";
 const PREVIEW = "api/v1/favorites/profile-previews";
 const FTP = "api/v1/favorites/ftp-import-sources";
+const COMPARE = "api/v1/favorites/ftp-profile-comparisons";
+const sourceLabel = "desk-sds200";
+const comparing = scenario.startsWith("compare");
 const WORKSPACE = "workspace_draft_identifier_000001";
 const TOKEN = "confirmation_token_identifier_0000000000000001";
 
@@ -820,6 +826,7 @@ const previewNode = {
 const requests = [];
 let draftFailureSeen = false;
 let openFailureSeen = false;
+let resolveComparison;
 global.fetch = async (url, options = {}) => {
   requests.push({url, options});
   if (url === PROFILE) {
@@ -830,7 +837,12 @@ global.fetch = async (url, options = {}) => {
       protocol: "sdsctl.favorites-profiles", version: 1, profiles: [profile],
     })};
   }
-  if (url === FTP) return {ok: false, status: 404};
+  if (url === FTP) {
+    return comparing ? {ok: true, status: 200, json: async () => ({
+      sources: [{label: sourceLabel, compatibility: "sds200"}],
+    })} : {ok: false, status: 404};
+  }
+  if (url === COMPARE) return new Promise((resolve) => { resolveComparison = resolve; });
   if (url === EXPORT) return {ok: false, status: failureStatus, json: async () => ({
     detail: failureStatus === 401 ? "Authentication is required."
       : `Export failed ${failureStatus}.`,
@@ -884,8 +896,56 @@ eval(source);
 const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
 const settle = async () => { for (let index = 0; index < 8; index += 1) await nextTurn(); };
 
+async function verifyComparison() {
+  const button = nodes["favorites-ftp-compare-revision"];
+  const message = nodes["favorites-ftp-compare-status"];
+  document.hasFocus = () => true;
+  if (button.disabled || nodes["favorites-ftp-compare-tools"].hidden) {
+    throw new Error("comparison was unavailable");
+  }
+  button.focus();
+  button.listeners.click();
+  if (!button.disabled || !resolveComparison) throw new Error("comparison was not pending");
+  body.focus(); // The browser blurs the disabled button while the request runs.
+  const movedTo = nodes["favorites-hierarchy-search"];
+  if (scenario === "compare-moved") movedTo.focus();
+
+  const ok = failureStatus === 200;
+  resolveComparison({
+    ok,
+    status: failureStatus,
+    json: async () => ({
+      source_label: sourceLabel, profile_id: profile.profile_id, profile_revision: 1,
+      exact_match: true, catalog_changed: false, added_files: 0, changed_files: 0,
+      scanner_only_files: 0,
+    }),
+  });
+  await settle();
+  const results = requests.filter(({url}) => url === COMPARE);
+  if (results.length !== 1) throw new Error(`comparison request count ${results.length}`);
+  const request = JSON.parse(results[0].options.body);
+  if (request.profile_id !== profile.profile_id || request.profile_revision !== 1
+      || request.source_label !== sourceLabel) {
+    throw new Error("comparison lost the selected saved revision");
+  }
+
+  const expectedMessage = ok ? "Revision 1 exactly matches desk-sds200."
+    : "The Favorites reader is temporarily unavailable.";
+  if (button.disabled || message.textContent !== expectedMessage) {
+    throw new Error("comparison did not report the result or re-enable the action");
+  }
+  const expectedFocus = scenario === "compare-moved" ? movedTo : button;
+  if (document.activeElement !== expectedFocus) {
+    throw new Error("comparison did not preserve expected keyboard focus");
+  }
+}
+
 async function verify() {
   await settle();
+  if (comparing) {
+    await verifyComparison();
+    return;
+  }
   if (document.documentElement.dataset.workspaceState !== "preview-ready") {
     throw new Error("initial profile preview did not load");
   }
