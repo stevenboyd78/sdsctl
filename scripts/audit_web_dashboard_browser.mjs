@@ -5422,6 +5422,10 @@ async function auditNativeDrawer(cdp, {role, exerciseInteractions = false}) {
       const theme = document.querySelector('#theme-select');
       theme.value = ${JSON.stringify(scenario.theme)};
       theme.dispatchEvent(new Event('change', {bubbles: true}));
+      await window.__sdsctlBrowserAudit.waitForTheme(${JSON.stringify(scenario.theme)});
+      if (document.documentElement.dataset.theme !== ${JSON.stringify(scenario.theme)}) {
+        throw new Error(${JSON.stringify(role)} + ' drawer theme did not apply: ' + ${JSON.stringify(scenario.theme)});
+      }
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       await document.fonts.ready;
       return ${JSON.stringify(scenario.controls)}.map(({id, dataset}) => {
