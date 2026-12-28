@@ -139,6 +139,13 @@ def _duplicate_list_files(
     }
 
 
+def _duplicate_list_file_for_path(
+    editor: FavoritesEditorSession, path: FavoritesNavigationPath,
+) -> str | None:
+    root = FavoritesNavigationPath(path.indexes[:1])
+    return _duplicate_list_files(editor.navigation.roots).get(root)
+
+
 _SYSTEM_KINDS = (
     FavoritesNavigationKind.CONVENTIONAL_SYSTEM, FavoritesNavigationKind.TRUNK_SYSTEM,
 )
@@ -1171,12 +1178,17 @@ class FavoritesWebWorkspaces:
                 "channel-number-tag": workspace.editor.set_channel_number_tag,
                 "channel-tdma-slot": workspace.editor.set_channel_tdma_slot,
             }
+            list_file = (
+                _duplicate_list_file_for_path(workspace.editor, path)
+                if operation == "channel-value" else None
+            )
             before, after = setters[operation](path, value)
             return self._after_mutation_locked(
                 workspace,
                 FavoritesProfileEdit(
                     operation, node.kind, parents, before, after,
-                    entry=node.name or "Unnamed", department_occurrence=department_occurrence,
+                    entry=node.name or "Unnamed", destination_list_file=list_file,
+                    department_occurrence=department_occurrence,
                     system_occurrence=system_occurrence,
                     channel_qualifier=channel_qualifier,
                 ),
@@ -1207,8 +1219,7 @@ class FavoritesWebWorkspaces:
                 )
             target = self._node_path_locked(workspace, node_id)
             target_node = workspace.editor.node(target)
-            root = FavoritesNavigationPath(target.indexes[:1])
-            list_file = _duplicate_list_files(workspace.editor.navigation.roots).get(root)
+            list_file = _duplicate_list_file_for_path(workspace.editor, target)
             department_occurrence = _sibling_name_occurrence(
                 workspace.editor, target, _DEPARTMENT_KINDS,
             )
@@ -1271,6 +1282,7 @@ class FavoritesWebWorkspaces:
                 workspace.editor.node(target).name or "Unnamed",
             )
             source_parents = self._profile_edit_parents(workspace, source)
+            list_file = _duplicate_list_file_for_path(workspace.editor, target)
             effective_value, settings = workspace.editor.copy_channel_to_empty_department(
                 target, source, name=name, value=value,
             )
@@ -1285,6 +1297,7 @@ class FavoritesWebWorkspaces:
                     channel_copy=FavoritesProfileChannelCopy(
                         source_parents, effective_value, settings,
                     ),
+                    destination_list_file=list_file,
                 ),
             )
 
