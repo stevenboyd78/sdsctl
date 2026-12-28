@@ -301,7 +301,10 @@ def test_bound_exhaustion_never_returns_partial_evidence(tree, monkeypatch, limi
     refuse(tree)
 
 
-def test_growth_during_observation_allowed_without_claiming_payload_stability(tree, monkeypatch):
+@pytest.mark.parametrize("sample", (1, 2), ids=("first-fstat", "later-fstat"))
+def test_growth_during_observation_allowed_without_claiming_payload_stability(
+    tree, monkeypatch, sample
+):
     original = os.fstat
     inode = tree.wav.stat().st_ino
     count = 0
@@ -311,7 +314,7 @@ def test_growth_during_observation_allowed_without_claiming_payload_stability(tr
         info = original(fd)
         if info.st_ino == inode:
             count += 1
-            if count == 2:
+            if count == sample:
                 tree.wav.write_bytes(wav_bytes())
                 info = original(fd)
         return info
