@@ -55,6 +55,7 @@ def scanner_details(
     )
     rows = [
         ("Mode", _literal(snapshot.mode)),
+        ("Favorites List", _literal(snapshot.favorites_list)),
         ("Channel", _literal(snapshot.channel)),
         ("Talkgroup ID", _literal(snapshot.talkgroup_id)),
         ("Unit ID", _literal(snapshot.unit_id)),

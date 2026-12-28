@@ -47,6 +47,7 @@ def test_scanner_details_preserve_actual_parser_shared_snapshot_and_daemon_field
         state = _radio_state_snapshot(asdict(state))
     assert state.favorites_list == "Regional Favorites"
     text = _render(state).plain
+    assert "Favorites List: Regional Favorites\n" in text
     assert "Talkgroup ID: TGID:000123\n" in text
     assert "Unit ID: UID:000045\n" in text
     assert "P25 status (reported): unrecognized status\n" in text
@@ -54,11 +55,12 @@ def test_scanner_details_preserve_actual_parser_shared_snapshot_and_daemon_field
     assert "volts" not in text and "%" not in text
 
 
-@pytest.mark.parametrize("field", ["talkgroup_id", "unit_id", "p25_status"])
+@pytest.mark.parametrize("field", ["favorites_list", "talkgroup_id", "unit_id", "p25_status"])
 @pytest.mark.parametrize("value", [None, "", " "])
 def test_scanner_details_omitted_empty_fields_are_unavailable(field, value):
     text = _render(replace(_state(), **{field: value})).plain
     labels = {
+        "favorites_list": "Favorites List",
         "talkgroup_id": "Talkgroup ID",
         "unit_id": "Unit ID",
         "p25_status": "P25 status (reported)",
@@ -73,7 +75,7 @@ def test_scanner_details_defensively_reject_nonfinite_or_boolean_battery(value):
 
 def test_scanner_details_render_literal_bounded_unicode_without_modifying_snapshot():
     raw = "[red]TGID:0000[/red] Ω\x1b\n\r\t\u202e\u2028" + "界" * 500
-    state = replace(_state(), talkgroup_id=raw, unit_id="0")
+    state = replace(_state(), favorites_list=raw, talkgroup_id=raw, unit_id="0")
     text = _render(state)
     line = next(line for line in text.plain.splitlines() if line.startswith("Talkgroup ID:"))
     assert "[red]TGID:0000[/red] Ω??????" in line
@@ -82,6 +84,9 @@ def test_scanner_details_render_literal_bounded_unicode_without_modifying_snapsh
     assert "\x1b" not in text.plain and "\u202e" not in text.plain
     assert all(span.style == "bold" for span in text.spans)
     assert state.talkgroup_id == raw
+    assert state.favorites_list == raw
+    bounded_value = line.removeprefix("Talkgroup ID: ")
+    assert f"Favorites List: {bounded_value}\n" in text.plain
 
 
 @pytest.mark.parametrize(
@@ -97,7 +102,8 @@ def test_scanner_details_render_literal_bounded_unicode_without_modifying_snapsh
 def test_scanner_details_unconfirmed_state_clears_previous_values(override, health):
     text = _render(_state(), **override).plain
     assert text.startswith(health + " — values cleared")
-    assert text.count(": Unavailable\n") == 6
+    assert text.count(": Unavailable\n") == 7
+    assert "Regional Favorites" not in text
     assert "000123" not in text and "000045" not in text
 
 
@@ -124,6 +130,7 @@ def test_scanner_details_overlay_keeps_dashboard_geometry_live_updates_and_actio
             assert drawer.has_class("light") == (palette is DEFAULT_LIGHT_THEME)
             content = drawer.query_one("#scanner-details-content", Static)
             assert isinstance(content.content, Text) and "TGID:000123" in content.content.plain
+            assert "Favorites List: Regional Favorites" in content.content.plain
             scroll = drawer.query_one("#scanner-details-scroll")
             assert scroll.region.right <= drawer.content_region.right
             assert scroll.region.bottom <= drawer.content_region.bottom
@@ -152,17 +159,25 @@ def test_scanner_details_overlay_keeps_dashboard_geometry_live_updates_and_actio
                 ScannerScreenKind.UNKNOWN,
             ):
                 app.update_snapshot(RadioStateSnapshot(screen_kind=kind), connected=True)
+                assert "Favorites List: Unavailable" in content.content.plain
                 assert "Talkgroup ID: Unavailable" in content.content.plain
                 assert "000123" not in content.content.plain
-            app.update_snapshot(replace(_state(), unit_id="UID:000099"), connected=True)
+            next_snapshot = replace(
+                _state(), favorites_list="Travel Favorites", unit_id="UID:000099"
+            )
+            app.update_snapshot(next_snapshot, connected=True)
+            assert "Favorites List: Travel Favorites" in content.content.plain
             assert "UID:000099" in content.content.plain
             app._apply_connection(False)
             assert "Disconnected" in content.content.plain and "000099" not in content.content.plain
             app._apply_connection(True)
             assert "Waiting for new scanner data" in content.content.plain
             assert "000099" not in content.content.plain
+            assert "Travel Favorites" not in content.content.plain
+            assert "Favorites List: Unavailable" in content.content.plain
             app.update_snapshot(_state(), connected=True)
             assert "TGID:000123" in content.content.plain
+            assert "Favorites List: Regional Favorites" in content.content.plain
             await pilot.press("escape")
             await _settle_responsive_layout(app, pilot)
             assert app.screen is dashboard and app._details_screen is None
