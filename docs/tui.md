@@ -142,10 +142,10 @@ not yet claim a live endpoint or physical-display acceptance pass.
 
 From the ordinary dashboard, press **X** or choose **Scanner details** in the
 command palette. This opens a separate scrollable view of the existing shared
-scanner snapshot: mode, channel, talkgroup ID, unit ID, reported P25 status and
-raw battery telemetry. **Esc** or **X** returns to the dashboard without adding
-rows to its compact layout. Inside Mimic-SDS, **X** keeps its existing runtime/help
-meaning; it does not open this drawer.
+scanner snapshot: mode, Favorites List, channel, talkgroup ID, unit ID, reported
+P25 status and raw battery telemetry. **Esc** or **X** returns to the dashboard
+without adding rows to its compact layout. Inside Mimic-SDS, **X** retains its
+runtime and help behavior.
 
 These values require no additional scanner command, daemon request or connection.
 IDs retain their reported prefixes and leading zeroes. Missing fields show
