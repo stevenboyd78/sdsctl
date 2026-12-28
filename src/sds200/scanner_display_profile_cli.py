@@ -20,6 +20,7 @@ from .scanner_display_configuration import (
 )
 from .scanner_display_profile_storage import (
     DisplayProfileStorageError,
+    ProfileStorageFailure,
     initialize_display_profile_storage,
 )
 
@@ -164,11 +165,19 @@ def _run_mounted_usb_sync(
         synchronization.cancel(preview)
         print("Cancelled. The accepted profile is unchanged.")
         return 0
-    result = synchronization.commit(
-        preview,
-        imported_at=datetime.now(UTC),
-        confirm_source_change=args.confirm_source_change,
-    )
+    try:
+        result = synchronization.commit(
+            preview,
+            imported_at=datetime.now(UTC),
+            confirm_source_change=args.confirm_source_change,
+        )
+    except DisplayProfileStorageError as exc:
+        if exc.category is not ProfileStorageFailure.OUTCOME_UNCONFIRMED:
+            raise
+        raise ValueError(
+            f"{exc} Inspect the accepted revision with status before retrying the acquisition "
+            "or reloading the daemon."
+        ) from None
     print(
         f"Accepted display profile revision {result.accepted.profile.revision}. "
         "Scanner unchanged."
