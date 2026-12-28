@@ -409,6 +409,8 @@ class FakeNode {
     this.textContentWrites = 0;
     this.className = "";
     this.parentNode = null;
+    this.bounds = {top: 20, bottom: 60};
+    this.scrollRequests = [];
     this.styleValues = new Map();
     this.style = {
       setProperty: (name, value) => this.styleValues.set(name, String(value)),
@@ -441,6 +443,14 @@ class FakeNode {
 
   focus() {
     document.activeElement = this;
+  }
+
+  getBoundingClientRect() {
+    return this.bounds;
+  }
+
+  scrollIntoView(options) {
+    this.scrollRequests.push(options);
   }
 
   click() {
@@ -553,6 +563,8 @@ const document = {
     (this.listeners[type] ||= []).push(listener);
   },
 };
+
+document.documentElement.clientHeight = 600;
 
 const themeSelect = add("theme-select");
 themeSelect.options = [
@@ -684,12 +696,18 @@ assert.equal(activeWorkspacePane, "diagnostics");
 assert.equal(document.activeElement, workspaceTabs[4]);
 assert.equal(storageValues.get("sdsctl.web.pane"), "diagnostics");
 assert.equal(document.documentElement.hidden, false);
+assert.deepEqual(workspaceTabs[4].scrollRequests, []);
 workspaceTabs[4].dispatch("keydown", {key: "ArrowRight"});
 assert.equal(activeWorkspacePane, "scanner");
+assert.deepEqual(workspaceTabs[0].scrollRequests, []);
+workspaceTabs[4].bounds = {top: 620, bottom: 660};
 workspaceTabs[0].dispatch("keydown", {key: "ArrowLeft"});
 assert.equal(activeWorkspacePane, "diagnostics");
+assert.deepEqual(workspaceTabs[4].scrollRequests, [{block: "nearest", inline: "nearest"}]);
+workspaceTabs[0].bounds = {top: -20, bottom: 20};
 workspaceTabs[4].dispatch("keydown", {key: "Home"});
 assert.equal(activeWorkspacePane, "scanner");
+assert.deepEqual(workspaceTabs[0].scrollRequests, [{block: "nearest", inline: "nearest"}]);
 activateWorkspacePane("not-a-pane");
 assert.equal(activeWorkspacePane, "scanner");
 activateWorkspacePane("home-assistant");
