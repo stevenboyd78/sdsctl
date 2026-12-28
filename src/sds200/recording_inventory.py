@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -54,6 +54,7 @@ class RecordingInventoryEntry:
     metadata_modified_ns: int
     modified_ns: int
     issue: str | None = None
+    scanner_labels: tuple[str, ...] = field(default=(), compare=False, repr=False)
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -263,6 +264,7 @@ class _MetadataInspection:
     size_bytes: int = 0
     modified_ns: int = 0
     issue: str | None = None
+    scanner_labels: tuple[str, ...] = ()
 
 
 def _join_issues(*issues: str | None) -> str | None:
@@ -498,6 +500,26 @@ def _validate_metadata_payload(
     return RecordingMetadataStatus.VALID, started_at, None
 
 
+def _scanner_labels(payload: dict[str, object]) -> tuple[str, ...]:
+    boundaries = payload.get("boundaries")
+    if not isinstance(boundaries, dict):
+        return ()
+
+    labels: list[str] = []
+    for boundary in ("started", "stopped"):
+        snapshot = boundaries.get(boundary)
+        if not isinstance(snapshot, dict):
+            continue
+        state = snapshot.get("state")
+        if not isinstance(state, dict):
+            continue
+        for name in ("system", "department", "channel", "site"):
+            value = state.get(name)
+            if isinstance(value, str) and value.strip():
+                labels.append(value)
+    return tuple(labels)
+
+
 def _inspect_metadata(
     path: Path,
     root: Path,
@@ -505,6 +527,7 @@ def _inspect_metadata(
     exists: bool,
     audio_exists: bool,
     audio_name: str,
+    include_scanner_labels: bool,
 ) -> _MetadataInspection:
     if not exists:
         return _MetadataInspection(
@@ -564,6 +587,7 @@ def _inspect_metadata(
     base_status: RecordingMetadataStatus
     started_at: datetime | None
     issue: str | None
+    scanner_labels: tuple[str, ...] = ()
     try:
         payload = json.loads(text)
     except json.JSONDecodeError as error:
@@ -575,6 +599,12 @@ def _inspect_metadata(
             payload,
             audio_name=audio_name,
         )
+        if (
+            include_scanner_labels
+            and audio_exists
+            and base_status is RecordingMetadataStatus.VALID
+        ):
+            scanner_labels = _scanner_labels(payload)
 
     if not audio_exists:
         return _MetadataInspection(
@@ -598,10 +628,15 @@ def _inspect_metadata(
         size_bytes=statistics.st_size,
         modified_ns=statistics.st_mtime_ns,
         issue=issue,
+        scanner_labels=scanner_labels,
     )
 
 
-def scan_recording_inventory(root: str | Path) -> RecordingInventory:
+def scan_recording_inventory(
+    root: str | Path,
+    *,
+    include_scanner_labels: bool = False,
+) -> RecordingInventory:
     """Recursively inspect managed recording artifacts without mutating them."""
 
     inventory_root = Path(root).expanduser().resolve()
@@ -642,6 +677,7 @@ def scan_recording_inventory(root: str | Path) -> RecordingInventory:
             exists=metadata_exists,
             audio_exists=audio_exists,
             audio_name=audio_path.name,
+            include_scanner_labels=include_scanner_labels,
         )
         recorded_at = (
             metadata.started_at
@@ -660,6 +696,7 @@ def scan_recording_inventory(root: str | Path) -> RecordingInventory:
                 metadata_path=metadata_path,
                 audio_status=audio.status,
                 metadata_status=metadata.status,
+                scanner_labels=metadata.scanner_labels,
                 recorded_at=recorded_at,
                 duration_seconds=audio.duration_seconds,
                 frames=audio.frames,
