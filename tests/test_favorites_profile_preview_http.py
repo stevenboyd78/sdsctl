@@ -3958,6 +3958,76 @@ def test_draft_creation_identifies_only_same_named_favorites_lists(
             assert "department_occurrence" not in edit
 
 
+@pytest.mark.parametrize("duplicate_list_name", [True, False])
+def test_draft_tuning_and_copy_identify_same_named_favorites_lists(
+    tmp_path: Path, duplicate_list_name: bool,
+) -> None:
+    catalog = (_FIXTURE_ROOT / "synthetic-f_list.cfg").read_bytes()
+    hpd = (_FIXTURE_ROOT / "synthetic-favorites.hpd").read_bytes()
+    first_file, second_file = "f_000001.hpd", "f_000002.hpd"
+    entry = next(line for line in catalog.splitlines(keepends=True) if line.startswith(b"F-List\t"))
+    neighbor = entry.replace(first_file.encode(), second_file.encode())
+    if not duplicate_list_name:
+        neighbor = neighbor.replace(b"Synthetic Favorites", b"Other Favorites")
+    old_row = next(line for line in hpd.splitlines(keepends=True) if line.startswith(b"TGID\t"))
+    extended = next(
+        line for line in hpd.splitlines(keepends=True) if b"Synthetic Talkgroup\t" in line
+    )
+    empty = b"T-Group\t\t\tCopy Destination\tOff\t0.000000\t0.000000\t0.0\tCircle\tOff\r\n"
+    first = hpd.replace(extended, extended + empty, 1)
+    second = hpd.replace(old_row, old_row.replace(b"\t1000\t", b"\t2147483648\t"), 1)
+    snapshot = FavoritesStorageSnapshot(catalog.replace(entry, entry + neighbor, 1), (
+        FavoritesStorageDocument(first_file, first),
+        FavoritesStorageDocument(second_file, second),
+    ))
+
+    def select(payload: dict, root_name: str, name: str) -> dict:
+        by_id = {node["node_id"]: node for node in payload["nodes"]}
+        matches = []
+        for node in payload["nodes"]:
+            owner = node
+            while owner["parent_node_id"] is not None:
+                owner = by_id[owner["parent_node_id"]]
+            if node["name"] == name and (owner.get("list_file") or owner["name"]) == root_name:
+                matches.append(node)
+        match, = matches
+        return match
+
+    with FavoritesProfileStore(tmp_path / "profiles", token_factory=lambda: PROFILE_ID) as store:
+        store.create_profile("Portable", FavoritesProfileCompatibility.SDS100, snapshot)
+        app = create_web_dashboard_app(
+            lambda: pytest.fail("Draft tuning and copy must not open the daemon"),
+            lan_authentication=_authentication(),
+            favorites_profile_store=store,
+            favorites_profile_editing=True,
+        )
+        first_root = first_file if duplicate_list_name else "Synthetic Favorites"
+        second_root = second_file if duplicate_list_name else "Other Favorites"
+        with TestClient(app, base_url=ORIGIN) as client:
+            _login(client)
+            original = _open_draft(client).json()
+            chosen = select(original, first_root, "Synthetic Dispatch")
+            opaque = select(original, second_root, "Synthetic Dispatch")
+            assert "channel_value" not in opaque and chosen["node_id"] != opaque["node_id"]
+            changed = _draft_post(
+                client, original["draft"], "channel-value", node_id=chosen["node_id"], value="1002",
+            )
+            assert changed.status_code == 200
+            updated = changed.json()
+            destination = select(updated, first_root, "Copy Destination")
+            donor = select(updated, first_root, "Synthetic Dispatch")
+            copied = _draft_post(
+                client, updated["draft"], "copy-channel", node_id=destination["node_id"],
+                source_node_id=donor["node_id"], name="Copied Dispatch", value=None,
+            )
+            assert copied.status_code == 200
+            review = _draft_post(client, copied.json()["draft"], "review").json()["review"]
+            assert not review["blocked"]
+            edits = review["edits"]
+            assert [edit["operation"] for edit in edits] == ["channel-value", "copy-channel"]
+            expected_file = first_file if duplicate_list_name else None
+            assert [edit.get("destination_list_file") for edit in edits] == [expected_file] * 2
+
 @pytest.mark.parametrize(
     ("group_prefix", "channel_prefix", "department", "value"),
     [

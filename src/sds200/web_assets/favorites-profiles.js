@@ -1204,7 +1204,12 @@
       const names = document.createElement("dl");
       const source = change.before ?? "Unnamed";
       if (copy) {
-        appendReviewField(names, "Source", [...copy.source_parents, source].join(" › "));
+        const sourceHierarchy = [...copy.source_parents, source];
+        if (change.destination_list_file !== undefined) {
+          // Copy is restricted to another department in the same source system.
+          sourceHierarchy[0] += ` (${change.destination_list_file})`;
+        }
+        appendReviewField(names, "Source", sourceHierarchy.join(" › "));
         appendReviewField(names, "New name", change.after);
         appendReviewField(names, frequency ? "Frequency" : "Talkgroup ID",
           frequency ? `${copy.channel_value} MHz` : copy.channel_value);
@@ -1859,9 +1864,10 @@
               ? validChannelCopy(change.kind, change.channel_copy) : change.channel_copy === undefined)
             && (change.operation === "create-channel"
               ? change.before === null && validChannelCreation(change.kind, change.channel_creation)
-                && (change.destination_list_file === undefined || (change.parents.length > 0
-                  && validFavoritesListFile(change.destination_list_file)))
-              : change.channel_creation === undefined && change.destination_list_file === undefined)
+              : change.channel_creation === undefined)
+            && (change.destination_list_file === undefined || (
+              ["create-channel", "copy-channel", "channel-value"].includes(change.operation)
+                && change.parents.length > 0 && validFavoritesListFile(change.destination_list_file)))
             && (change.department_occurrence === undefined || (
               (change.operation === "create-channel" || Object.hasOwn(CHANNEL_SETTING_FIELDS, change.operation))
                 && change.parents.length > 0 && validOccurrence(change.department_occurrence)))

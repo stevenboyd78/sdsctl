@@ -863,7 +863,7 @@ class ScannerTuiApp(App[None]):
             return
         yield from super().get_system_commands(screen)
         yield SystemCommand(
-            "Scanner details", "Read-only IDs, P25 status and raw battery telemetry (X)",
+            "Scanner details", "Read-only Favorites List, IDs, P25 status and battery (X)",
             self.action_scanner_details,
         )
         if self._mimic_reader is not None:
