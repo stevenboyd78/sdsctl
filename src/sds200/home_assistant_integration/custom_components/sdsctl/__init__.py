@@ -13,6 +13,7 @@ from .client import (
     SdsctlAppClient,
     SdsctlAuthenticationError,
     SdsctlClientError,
+    normalize_bridge_key,
 )
 from .const import (
     CONF_APP_HOST,
@@ -38,11 +39,18 @@ class SdsctlRuntimeData:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Validate the exact App endpoint and load the Core-only bridge."""
 
+    try:
+        bridge_key = normalize_bridge_key(entry.data.get(CONF_BRIDGE_KEY))
+    except ValueError as error:
+        raise ConfigEntryAuthFailed(
+            "The configured sdsctl App bridge key is missing or malformed."
+        ) from error
+
     client = SdsctlAppClient(
         async_get_clientsession(hass),
         entry.data[CONF_APP_HOST],
         entry.data[CONF_APP_PORT],
-        entry.data[CONF_BRIDGE_KEY],
+        bridge_key,
     )
     try:
         compatibility = await client.async_check_compatibility()
