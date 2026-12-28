@@ -403,28 +403,30 @@ def _usb_cli_manifest(tmp_path: Path, state: Path) -> Path:
     return manifest
 
 
-def _run_usb_cli(manifest: Path, mount: Path, *extra: str) -> int:
+def _run_profile_cli(manifest: Path, *arguments: str) -> int:
     paths = cli.resolve_configuration_paths(
         environ={},
         home=manifest.parent / "isolated-home",
         system_config_dir=manifest.parent / "system",
     )
     return cli.main(
-        [
-            "scanner-display-profile",
-            "--manifest",
-            str(manifest),
-            "import-mounted-usb",
-            "--mount-path",
-            str(mount),
-            "--source-id",
-            str(SOURCE_ID),
-            "--daemon-socket-path",
-            str(manifest.parent / "daemon.sock"),
-            *extra,
-        ],
+        ["scanner-display-profile", "--manifest", str(manifest), *arguments],
         configuration_paths=paths,
         environ={},
+    )
+
+
+def _run_usb_cli(manifest: Path, mount: Path, *extra: str) -> int:
+    return _run_profile_cli(
+        manifest,
+        "import-mounted-usb",
+        "--mount-path",
+        str(mount),
+        "--source-id",
+        str(SOURCE_ID),
+        "--daemon-socket-path",
+        str(manifest.parent / "daemon.sock"),
+        *extra,
     )
 
 
@@ -647,6 +649,82 @@ def test_mounted_usb_cli_retains_acceptance_when_reload_is_unconfirmed(
     output = capsys.readouterr()
     assert "do not repeat the acquisition" in output.err
     assert "PRIVATE_RELOAD_FAILURE" not in output.out + output.err
+
+
+def test_mounted_usb_cli_recovers_after_directory_sync_failure(
+    state: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    original = _repository(state, _SequenceAcquisition([_acquisition(), _acquisition()]))
+    original.commit(original.prepare(BINDING, acquired_at=NOW), imported_at=NOW)
+    state_file = state / "accepted-profile.json"
+    previous = state_file.read_bytes()
+    candidate = _mounted_usb_candidate(tmp_path)
+    (candidate.mount_directory / "BCDx36HP" / "profile.cfg").write_bytes(OTHER_PROFILE)
+    source_bytes = {
+        path: path.read_bytes() for path in candidate.mount_directory.rglob("*") if path.is_file()
+    }
+    manifest = _usb_cli_manifest(tmp_path, state)
+    observations: list[Path] = []
+    reloads: list[Path] = []
+    published: list[bytes] = []
+
+    def observe(path: Path, *args: object, **kwargs: object) -> FavoritesUsbStorageCandidate:
+        observations.append(path)
+        return candidate
+
+    def reload(configuration: ScannerDisplayConfiguration, socket: Path) -> dict[str, object]:
+        reloads.append(socket)
+        accepted = configuration.repository().inspect().profile.last_good
+        assert accepted is not None
+        return _reload_projection(accepted.profile.revision)
+
+    fsync = os.fsync
+    directory = state.stat()
+
+    def fail_directory_sync(fd: int) -> None:
+        info = os.fstat(fd)
+        if (info.st_dev, info.st_ino) == (directory.st_dev, directory.st_ino):
+            published.append(state_file.read_bytes())
+            raise OSError("PRIVATE_DIRECTORY_SYNC_FAILURE")
+        fsync(fd)
+
+    monkeypatch.setattr(favorites_profile, "_observe_favorites_usb_storage_path", observe)
+    monkeypatch.setattr(profile_cli, "_reload", reload)
+    monkeypatch.setattr(cli, "selected_radio", lambda *a, **k: pytest.fail("scanner selected"))
+    with monkeypatch.context() as fault:
+        fault.setattr(os, "fsync", fail_directory_sync)
+        assert _run_usb_cli(manifest, candidate.mount_directory, "--yes") == 2
+
+    failed = capsys.readouterr()
+    assert "outcome_unconfirmed" in failed.err
+    assert "Accepted display profile revision" not in failed.out
+    assert "PRIVATE" not in failed.out + failed.err
+    assert reloads == []
+    assert observations == [candidate.mount_directory] * 4
+    assert len(published) == 1 and published[0] != previous
+    assert state_file.read_bytes() == published[0]
+    assert list(state.iterdir()) == [state_file]
+
+    assert _run_profile_cli(manifest, "status") == 0
+    inspected = json.loads(capsys.readouterr().out)
+    assert inspected["accepted"]["revision"] == OTHER_PROFILE_REVISION
+    assert inspected["accepted"]["source_kind"] == DisplayProfileSourceKind.FAVORITES_SYNC.value
+    assert inspected["source_status"] == DisplayProfileSourceStatus.UNKNOWN.value
+    assert state_file.read_bytes() == published[0]
+
+    daemon_socket = tmp_path / "daemon.sock"
+    assert _run_profile_cli(manifest, "reload", "--daemon-socket-path", str(daemon_socket)) == 0
+    assert json.loads(capsys.readouterr().out) == _reload_projection(OTHER_PROFILE_REVISION)
+    assert reloads == [daemon_socket]
+    assert observations == [candidate.mount_directory] * 4
+    assert state_file.read_bytes() == published[0]
+    assert {path: path.read_bytes() for path in source_bytes} == source_bytes
+    assert "Inspect the accepted revision with status before retrying the acquisition" in (
+        " ".join(failed.err.split())
+    )
 
 
 def test_mounted_usb_cli_requires_explicit_manual_to_sync_source_change(
