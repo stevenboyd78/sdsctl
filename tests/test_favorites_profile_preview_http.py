@@ -541,7 +541,9 @@ def test_opt_in_profile_draft_undo_review_save_and_reopen_in_another_session(
         assert resumed["workspace_id"] == changed_draft["workspace_id"]
         assert resumed["revision"] == changed_draft["revision"]
         assert resumed["dirty"] is True
-        assert _rename_channel(first, initial).status_code == 409
+        stale = _rename_channel(first, initial)
+        assert stale.status_code == 409
+        assert stale.headers["X-SDSCTL-Favorites-Error"] == "draft-revision-conflict"
         assert _draft_post(
             first, changed_draft, "save", confirmation_token="x" * 43,
         ).status_code == 422
@@ -620,8 +622,10 @@ def test_simultaneous_draft_saves_keep_the_winner_and_return_conflict(
                 pool.submit(_draft_post, client, draft, "save", confirmation_token=token)
                 for client, draft, token in saves
             ]
-            status_codes = [future.result(timeout=5).status_code for future in futures]
+            responses = [future.result(timeout=5) for future in futures]
+        status_codes = [response.status_code for response in responses]
         assert sorted(status_codes) == [200, 409]
+        assert "X-SDSCTL-Favorites-Error" not in responses[status_codes.index(409)].headers
         winner = status_codes.index(200)
         assert profile_store.get_profile(PROFILE_ID).summary.revision == 2
         assert f"Candidate {winner}".encode() in (
