@@ -880,6 +880,123 @@ def test_runtime_routes_dynamic_sinks_through_one_audio_stream() -> None:
     assert runtime.snapshot().audio.packets == 3
 
 
+@pytest.mark.parametrize("operation", ["attach", "detach"])
+def test_dynamic_sink_lifecycle_keeps_scanner_control_and_audio_available(
+    operation: Literal["attach", "detach"],
+) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+
+    class BlockingSink(CollectingSink):
+        def start(self) -> None:
+            if operation == "attach":
+                entered.set()
+                assert release.wait(timeout=5.0)
+            super().start()
+
+        def stop(self) -> None:
+            if operation == "detach":
+                entered.set()
+                assert release.wait(timeout=5.0)
+            super().stop()
+
+    runtime, scanner, transport, _, order = make_runtime()
+    healthy = CollectingSink("healthy")
+    blocked = BlockingSink("blocked")
+    errors: list[Exception] = []
+
+    def change_sink() -> None:
+        try:
+            if operation == "attach":
+                runtime.attach_sink(blocked)
+            else:
+                runtime.detach_sink(blocked, raise_on_failure=True)
+        except Exception as error:
+            errors.append(error)
+
+    runtime.attach_sink(healthy)
+    if operation == "detach":
+        runtime.attach_sink(blocked)
+    worker = threading.Thread(target=change_sink, daemon=True)
+    with runtime:
+        worker.start()
+        try:
+            assert entered.wait(timeout=1.0)
+            transport.feed(AudioChunk(b"\xff\x80"))
+            assert healthy.wait_for_received(1)
+            result = runtime.reconnect(timeout=0.5)
+            assert result.snapshot.scanner_connected
+            assert result.snapshot.psi_active
+            assert scanner.close_calls == 0
+            assert transport.stop_calls == 0
+            assert order.count("audio.start") == 1
+            assert worker.is_alive()
+        finally:
+            release.set()
+            worker.join(timeout=2.0)
+        assert not worker.is_alive()
+        assert errors == []
+        assert blocked.running is (operation == "attach")
+
+
+def test_runtime_stop_allows_sink_attach_from_synchronous_scanner_listener(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime, scanner, transport, router, _ = make_runtime()
+    sink = CollectingSink("listener")
+    listening = threading.Event()
+    stop_waiting = threading.Event()
+    lifecycle_lock = runtime._lifecycle_lock
+    errors: list[Exception] = []
+
+    class ObservedControlLock:
+        def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+            if blocking and threading.current_thread() is stopping:
+                stop_waiting.set()
+            return lifecycle_lock.acquire(blocking=blocking, timeout=timeout)
+
+        def release(self) -> None:
+            lifecycle_lock.release()
+
+        def __enter__(self) -> None:
+            self.acquire()
+
+        def __exit__(self, *_: object) -> None:
+            self.release()
+
+    def listener(_info: object) -> None:
+        listening.set()
+        assert stop_waiting.wait(timeout=2)
+        runtime.attach_sink(sink)
+        assert sink.running
+
+    def run(action: Callable[[], object]) -> None:
+        try:
+            action()
+        except Exception as error:
+            errors.append(error)
+
+    reconnecting = threading.Thread(
+        target=run, args=(lambda: runtime.reconnect(timeout=2),), daemon=True,
+    )
+    stopping = threading.Thread(target=run, args=(runtime.stop,), daemon=True)
+    monkeypatch.setattr(runtime, "_lifecycle_lock", ObservedControlLock())
+    runtime.start()
+    scanner.on_psi(listener)
+    reconnecting.start()
+    assert listening.wait(timeout=2)
+    stopping.start()
+    reconnecting.join(timeout=2)
+    stopping.join(timeout=2)
+
+    assert not reconnecting.is_alive()
+    assert not stopping.is_alive()
+    assert not errors
+    assert transport.stop_calls == router.stop_calls == 1
+    assert not sink.running
+    assert runtime.snapshot().state is DaemonRuntimeState.STOPPED
+
+
 def test_destination_start_failure_does_not_stop_runtime() -> None:
     runtime, _, transport, _, _ = make_runtime()
     healthy = CollectingSink("healthy")

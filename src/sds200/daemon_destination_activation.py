@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal, Protocol, TypeAlias
@@ -383,6 +384,12 @@ class DaemonDestinationCoordinator:
         self._closed = False
         self._count_lock = threading.Lock()
         self._configured_output_count: int | None = None
+        # Scanner callbacks only use this lock. A transaction never holds it
+        # while building, starting, or stopping a destination.
+        self._metadata_lock = threading.Lock()
+        self._metadata_publishers: tuple[tuple[str, RemoteMetadataPublisher], ...] = ()
+        self._metadata_deferrals = 0
+        self._metadata_pending = False
         self._unsubscribes: tuple[Callable[[], None], ...] = ()
 
         unsubscribes: list[Callable[[], None]] = []
@@ -466,7 +473,7 @@ class DaemonDestinationCoordinator:
                 "DaemonDestinationConfiguration."
             )
 
-        with self._lock:
+        with self._lock, self._defer_metadata():
             self._require_open_locked()
             preview = preview_daemon_destination_replacement(
                 self._configuration,
@@ -567,6 +574,9 @@ class DaemonDestinationCoordinator:
             if self._closed:
                 return
             self._closed = True
+            with self._metadata_lock:
+                self._metadata_publishers = ()
+                self._metadata_pending = False
             with self._count_lock:
                 self._configured_output_count = None
 
@@ -615,47 +625,63 @@ class DaemonDestinationCoordinator:
             connected=self.runtime.scanner.connected,
         )
 
-    def _radio_state(self, snapshot: RadioStateSnapshot) -> None:
-        with self._lock:
-            if self._closed:
+    @contextmanager
+    def _defer_metadata(self) -> Iterator[None]:
+        # The transaction lock owns _resources. Serialize the publisher
+        # cutover and replay with callback enqueue under the metadata lock.
+        with self._metadata_lock:
+            self._metadata_deferrals += 1
+        try:
+            yield
+        finally:
+            failures: list[tuple[str, str]] = []
+            publishers = () if self._closed else self._metadata_publishers_locked()
+            with self._metadata_lock:
+                self._metadata_deferrals -= 1
+                if self._metadata_deferrals == 0:
+                    self._metadata_publishers = publishers
+                    if self._metadata_pending:
+                        self._metadata_pending = False
+                        failures = self._enqueue_current_metadata_locked()
+            self._log_metadata_failures(failures)
+
+    def _radio_state(self, _snapshot: RadioStateSnapshot) -> None:
+        self._metadata_changed()
+
+    def _connection_state(self, _connected: bool) -> None:
+        self._metadata_changed()
+
+    def _metadata_changed(self) -> None:
+        with self._metadata_lock:
+            if self._metadata_deferrals:
+                self._metadata_pending = True
                 return
-            connected = self.runtime.scanner.connected
-            publishers = self._metadata_publishers_locked()
+            failures = self._enqueue_current_metadata_locked()
+        self._log_metadata_failures(failures)
 
-        for name, publisher in publishers:
+    def _enqueue_current_metadata_locked(self) -> list[tuple[str, str]]:
+        failures: list[tuple[str, str]] = []
+        if not self._metadata_publishers:
+            return failures
+        # Read the current state at enqueue time. An event delayed before
+        # this lock cannot overwrite a newer initial or committed sample.
+        snapshot = self.runtime.scanner.state.snapshot
+        connected = self.runtime.scanner.connected
+        for name, publisher in self._metadata_publishers:
             try:
-                publisher.submit_radio_state(
-                    snapshot,
-                    connected=connected,
-                )
+                publisher.submit_radio_state(snapshot, connected=connected)
             except Exception as error:
-                logger.warning(
-                    "daemon destination metadata submission failed "
-                    "destination=%s error=%s",
-                    name,
-                    error.__class__.__name__,
-                )
+                failures.append((name, error.__class__.__name__))
+        return failures
 
-    def _connection_state(self, connected: bool) -> None:
-        with self._lock:
-            if self._closed:
-                return
-            snapshot = self.runtime.scanner.state.snapshot
-            publishers = self._metadata_publishers_locked()
-
-        for name, publisher in publishers:
-            try:
-                publisher.submit_radio_state(
-                    snapshot,
-                    connected=connected,
-                )
-            except Exception as error:
-                logger.warning(
-                    "daemon destination metadata connection update failed "
-                    "destination=%s error=%s",
-                    name,
-                    error.__class__.__name__,
-                )
+    @staticmethod
+    def _log_metadata_failures(failures: list[tuple[str, str]]) -> None:
+        for name, error in failures:
+            logger.warning(
+                "daemon destination metadata submission failed destination=%s error=%s",
+                name,
+                error,
+            )
 
     def _metadata_publishers_locked(
         self,
