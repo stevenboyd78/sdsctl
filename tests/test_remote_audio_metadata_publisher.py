@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 from collections import deque
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from time import monotonic, sleep
 
@@ -316,6 +317,47 @@ def test_metadata_publisher_can_recover_after_retry_exhaustion() -> None:
     publisher.stop()
 
 
+def test_metadata_submission_can_enqueue_during_retry_exhaustion_logging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    published: list[str] = []
+
+    def held_log(*_: object) -> None:
+        entered.set()
+        assert release.wait(timeout=5)
+
+    monkeypatch.setattr("sds200.remote_audio_metadata_publisher.logger.error", held_log)
+    factory = SequencePublicationFactory(
+        OSError("offline"), OSError("offline"), published=published,
+    )
+    publisher = RemoteMetadataPublisher(
+        publisher_config(
+            reconnect_policy=ReconnectPolicy(
+                initial_delay=0.01,
+                multiplier=1.0,
+                max_delay=0.01,
+                max_attempts=1,
+            ),
+        ),
+        factory,
+    )
+    try:
+        publisher.start()
+        publisher.submit(metadata("First"))
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            try:
+                assert entered.wait(timeout=2)
+                executor.submit(publisher.submit, metadata("Newest")).result(timeout=1)
+                assert publisher.snapshot().pending_title == "Newest"
+            finally:
+                release.set()
+        wait_until(lambda: published == ["Newest"])
+    finally:
+        publisher.stop()
+
+
 def test_metadata_publisher_stop_interrupts_blocked_publication() -> None:
     published: list[str] = []
     gate = threading.Event()
@@ -340,6 +382,49 @@ def test_metadata_publisher_stop_interrupts_blocked_publication() -> None:
     snapshot = publisher.snapshot()
     assert snapshot.state == "stopped"
     assert snapshot.failures == 0
+
+
+def test_late_publication_interrupt_leaves_condition_available_in_shutdown() -> None:
+    building, return_publication, interrupting, finish_interrupt = (
+        threading.Event() for _ in range(4)
+    )
+
+    class HeldInterrupt(RecordingPublication):
+        def interrupt(self) -> None:
+            interrupting.set()
+            assert finish_interrupt.wait(timeout=5)
+            super().interrupt()
+
+    publication = HeldInterrupt([])
+
+    def build(*_: object) -> RemoteMetadataPublication:
+        building.set()
+        assert return_publication.wait(timeout=5)
+        return publication
+
+    publisher = RemoteMetadataPublisher(publisher_config(), build)
+    try:
+        publisher.start()
+        publisher.submit(metadata("Initial"))
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            try:
+                assert building.wait(timeout=2)
+                stopping = executor.submit(publisher.stop)
+                wait_until(lambda: publisher.snapshot().state == "stopping")
+                return_publication.set()
+                assert interrupting.wait(timeout=2)
+                rejected = executor.submit(publisher.submit, metadata("After stop"))
+                with pytest.raises(RuntimeError, match="not running"):
+                    rejected.result(timeout=0.5)
+                assert not stopping.done()
+            finally:
+                return_publication.set()
+                finish_interrupt.set()
+            stopping.result(timeout=2)
+        assert publication.interrupted and publication.closed
+        assert publication.published == []
+    finally:
+        publisher.stop()
 
 
 def test_submit_radio_state_derives_metadata_without_caller_network_io() -> None:

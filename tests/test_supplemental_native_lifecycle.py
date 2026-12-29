@@ -379,7 +379,7 @@ def test_native_read_does_not_block_existing_recording_pcm_or_wav_finalization(
         manager.close()
 
 
-def test_audio_attachment_first_yields_reader_and_keeps_existing_pcm_routing(rig):
+def test_slow_audio_attachment_keeps_native_reads_and_existing_pcm_routing_live(rig):
     entered, release = Event(), Event()
     live = CollectingSink("already-playing")
     rig.runtime.attach_sink(live)
@@ -387,7 +387,7 @@ def test_audio_attachment_first_yields_reader_and_keeps_existing_pcm_routing(rig
     class SlowStart(CollectingSink):
         def start(self):
             entered.set()
-            assert release.wait(2)
+            release.wait()
             super().start()
 
     slow = SlowStart("slow-new-sink")
@@ -396,20 +396,17 @@ def test_audio_attachment_first_yields_reader_and_keeps_existing_pcm_routing(rig
         try:
             assert entered.wait(1)
             demand(rig)
-            wait_for(lambda: rig.cache._demand_until == 0)
-            assert rig.peer.reads == [] and not attaching.done()
+            wait_for(lambda: rig.cache.snapshot().banks[0].states is not None)
+            assert rig.peer.reads == ["FQK"]
             rig.runtime.audio.stream.transport.feed(AudioChunk(b"\xff" * 160))
             wait_for(lambda: bool(live.received))
             assert live.received == [b"\x00\x00" * 160]
             before = rig.cache.supplemental_snapshot().sequence
             wait_for(lambda: rig.cache.supplemental_snapshot().sequence > before)
+            assert not attaching.done()
         finally:
             release.set()
         attaching.result(timeout=1)
-    rig.clock.now += 0.5
-    demand(rig)
-    wait_for(lambda: rig.cache.snapshot().banks[0].states is not None)
-    assert rig.peer.reads == ["FQK"]
 
 
 @pytest.mark.parametrize("operation", ["start", "stop"])
