@@ -411,40 +411,64 @@ def test_slow_audio_attachment_keeps_native_reads_and_existing_pcm_routing_live(
 
 @pytest.mark.parametrize("operation", ["start", "stop"])
 @pytest.mark.parametrize("reply", [True, False])
-def test_recording_lifecycle_behind_native_read_completes_after_reservation(
+def test_recording_lifecycle_completes_during_native_read_reservation(
     rig,
     tmp_path,
     operation,
     reply,
+    monkeypatch,
 ):
     manager = DaemonRecordingManager(rig.runtime, tmp_path)
     entered = Event()
-    blocked_status = (
+    operation_status = (
         AudioSessionStatus.STARTING if operation == "start" else AudioSessionStatus.STOPPING
     )
     unsubscribe = manager.on_state(
-        lambda state: entered.set() if state.status is blocked_status else None
+        lambda state: entered.set() if state.status is operation_status else None
     )
+    read_finished, release_reservation = Event(), Event()
+    read_scope = rig.cache._read_scope
+
+    @contextmanager
+    def hold_reservation(scanner):
+        with read_scope(scanner) as acquired:
+            try:
+                yield acquired
+            finally:
+                if acquired:
+                    # Keep the real reservation past the real reply or deadline.
+                    read_finished.set()
+                    assert release_reservation.wait(3)
+
+    monkeypatch.setattr(rig.cache, "_read_scope", hold_reservation)
     try:
         if operation == "stop":
             manager.start_recording()
             rig.runtime.audio.stream.transport.feed(AudioChunk(b"\xff" * 160))
             wait_for(lambda: manager.snapshot().samples == 160)
-        with rig.peer.hold("FQK") as gate, ThreadPoolExecutor(max_workers=1) as pool:
-            demand(rig)
-            assert gate.entered.wait(1)
-            action = manager.start_recording if operation == "start" else manager.stop_recording
-            changing = pool.submit(action)
-            assert entered.wait(1) and not changing.done()
-            before = rig.cache.supplemental_snapshot().sequence
-            wait_for(lambda: rig.cache.supplemental_snapshot().sequence > before)
-            if reply:
-                gate.release.set()
-            result = changing.result(timeout=2)
+        release_reply = (lambda gate: gate.release.set()) if reply else None
+        with rig.peer.hold("FQK", on_enter=release_reply) as gate, ThreadPoolExecutor(
+            max_workers=1
+        ) as pool:
+            try:
+                demand(rig)
+                assert gate.entered.wait(1)
+                assert read_finished.wait(1)
+                assert rig.cache._pending is not None
+                action = manager.start_recording if operation == "start" else manager.stop_recording
+                result = pool.submit(action).result(timeout=1)
+                assert entered.is_set()
+                assert rig.cache._pending is not None
+                before = rig.cache.supplemental_snapshot().sequence
+                wait_for(lambda: rig.cache.supplemental_snapshot().sequence > before)
+            finally:
+                release_reservation.set()
             settled(rig)
         assert result.error is None
         assert result.active is (operation == "start")
-        assert rig.cache.snapshot().blocked_until_reconnect == (None if reply else "timeout")
+        cache = rig.cache.snapshot()
+        assert cache.blocked_until_reconnect == (None if reply else "timeout")
+        assert (cache.banks[0].states is not None) is reply
         assert rig.peer.reads == ["FQK"]
         if operation == "start":
             rig.runtime.audio.stream.transport.feed(AudioChunk(b"\xff" * 160))
