@@ -293,6 +293,79 @@ def test_remote_sink_reports_retry_exhaustion_without_secret_leakage() -> None:
     assert "<redacted>" in str(error.value)
 
 
+@pytest.mark.parametrize(("max_attempts", "multiplier"), [(1, 2.0), (3, 1e308)])
+def test_remote_sink_counts_failed_writes_against_retry_budget(
+    max_attempts: int, multiplier: float,
+) -> None:
+    started = threading.Event()
+    release = threading.Event()
+    first = RecordingConnection(
+        fail_message="write rejected", write_gate=release, write_started=started,
+    )
+    attempts = [first]
+    attempts.extend(RecordingConnection(fail_message="write rejected") for _ in range(max_attempts))
+    sentinel = RecordingConnection()
+    factory = SequenceFactory(*attempts, sentinel)
+    sink = RemotePcmSink(remote_config(reconnect_policy=ReconnectPolicy(
+        initial_delay=0.01, multiplier=multiplier, max_delay=0.01, max_attempts=max_attempts,
+    )), factory)
+    frames = [bytes((index, 0)) for index in range(1, len(attempts) + 2)]
+    sink.start()
+    try:
+        sink.submit_pcm(frames[0])
+        assert started.wait(timeout=1.0)
+        for pcm in frames[1:]:
+            sink.submit_pcm(pcm)
+        release.set()
+        wait_until(lambda: sink.snapshot().state == "failed" or bool(sentinel.writes))
+
+        snapshot = sink.snapshot()
+        assert snapshot.state == "failed"
+        assert snapshot.retry_attempt == len(attempts)
+        assert snapshot.failures == factory.calls == len(attempts)
+        assert snapshot.statistics.bytes_written == 0
+        assert snapshot.statistics.bytes_dropped == sum(map(len, frames))
+        assert snapshot.statistics.queued_bytes == 0
+        assert all(connection.closed for connection in attempts)
+        assert not sentinel.closed and sentinel.writes == []
+        with pytest.raises(AudioOutputError, match="write rejected"):
+            sink.stop()
+    finally:
+        release.set()
+        sink.stop()
+
+
+def test_remote_sink_successful_write_restores_retry_budget() -> None:
+    first = RecordingConnection(fail_message="first write rejected")
+    recovered = RecordingConnection()
+    final = RecordingConnection()
+    factory = SequenceFactory(first, recovered, final)
+    sink = RemotePcmSink(remote_config(reconnect_policy=ReconnectPolicy(
+        initial_delay=0.01, max_delay=0.01, max_attempts=1,
+    )), factory)
+    sink.start()
+    try:
+        sink.submit_pcm(b"\x01\x00")
+        wait_until(lambda: sink.snapshot().retry_attempt == 1)
+        sink.submit_pcm(b"\x02\x00")
+        wait_until(lambda: sink.statistics.bytes_written == 2)
+        assert recovered.writes == [b"\x02\x00"]
+        assert sink.snapshot().retry_attempt == 0
+
+        recovered.fail_message = "new write rejected"
+        sink.submit_pcm(b"\x03\x00")
+        wait_until(lambda: sink.snapshot().failures == 2)
+        assert sink.snapshot().retry_attempt == 1
+        sink.submit_pcm(b"\x04\x00")
+        wait_until(lambda: sink.statistics.bytes_written == 4)
+        assert final.writes == [b"\x04\x00"]
+        assert sink.snapshot().retry_attempt == 0
+        assert sink.statistics.bytes_dropped == 4
+        assert factory.calls == 3
+    finally:
+        sink.stop()
+
+
 def test_remote_sink_shutdown_interrupts_blocked_write() -> None:
     write_gate = threading.Event()
     write_started = threading.Event()

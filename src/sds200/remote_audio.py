@@ -285,7 +285,7 @@ class RemotePcmSink:
         self._reconnects = 0
         self._failures = 0
         self._retry_attempt = 0
-        self._next_retry_delay: float | None = None
+        self._retry_delay: float | None = None
         self._last_error: str | None = None
 
     @property
@@ -457,7 +457,6 @@ class RemotePcmSink:
                     with self._condition:
                         self._connection_attempts += 1
                         attempt_number = self._connection_attempts
-                        self._next_retry_delay = None
                         transition = self._transition_locked("connecting")
                     self._emit_transition(transition)
 
@@ -491,8 +490,6 @@ class RemotePcmSink:
                             self._reconnects += 1
                         self._active_connection = connection
                         self._active_secret_values = active_secret_values
-                        self._retry_attempt = 0
-                        self._next_retry_delay = None
                         transition = self._transition_locked("connected")
                     self._emit_transition(transition)
                     logger.info(
@@ -534,6 +531,8 @@ class RemotePcmSink:
 
                 with self._condition:
                     self._bytes_written += len(data)
+                    self._retry_attempt = 0
+                    self._retry_delay = None
         finally:
             if connection is not None:
                 with self._condition:
@@ -574,7 +573,7 @@ class RemotePcmSink:
                 exhausted = True
                 self._terminal_error = safe_error
                 self._stopping = True
-                self._next_retry_delay = None
+                self._retry_delay = None
                 self._drop_queued_locked()
                 transition = self._transition_locked(
                     "failed",
@@ -582,8 +581,12 @@ class RemotePcmSink:
                 )
                 self._condition.notify_all()
             else:
-                delay = policy.delay_for(retry_attempt)
-                self._next_retry_delay = delay
+                delay = (
+                    policy.initial_delay
+                    if self._retry_delay is None
+                    else min(self._retry_delay * policy.multiplier, policy.max_delay)
+                )
+                self._retry_delay = delay
                 transition = self._transition_locked(
                     "backoff",
                     observed_at=observed_at,
@@ -717,7 +720,7 @@ class RemotePcmSink:
             reconnects=self._reconnects,
             failures=self._failures,
             retry_attempt=self._retry_attempt,
-            next_retry_delay=self._next_retry_delay,
+            next_retry_delay=self._retry_delay if self._state == "backoff" else None,
             transition_sequence=self._transition_sequence,
             state_changed_at=self._state_changed_at,
             last_connected_at=self._last_connected_at,
