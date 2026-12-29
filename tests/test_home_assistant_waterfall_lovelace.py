@@ -1067,6 +1067,174 @@ def test_waterfall_card_waits_for_new_context_and_visibility_after_remount() -> 
     assert result == {"visibleFirst": expected, "contextsFirst": expected}
 
 
+@pytest.mark.parametrize("phase", ["live", "discovery"])
+def test_waterfall_connected_card_rebinds_when_sds200_panels_change(phase: str) -> None:
+    result = run_waterfall_card_javascript(
+        f"const phase = {json.dumps(phase)};\n"
+        """
+(async () => {
+  document.addEventListener = () => {};
+  document.removeEventListener = () => {};
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  let intersection;
+  global.IntersectionObserver = class {
+    constructor(callback) { intersection = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  class TestCard extends Sds200WaterfallCard {
+    attachShadow() {}
+    dispatchEvent(event) { this.contexts.set(event.context, event.callback); }
+    _build() {
+      this._status = {dataset: {}};
+      this._telemetryValues = {session: {}, rate: {}, age: {}, loss: {}, sequence: {}};
+      this._scaleLower = {};
+      this._scaleCenter = {};
+      this._scaleUpper = {};
+      this._pointerReadout = {};
+    }
+    _render() {}
+    _schedulePaint() {}
+  }
+
+  const streams = new Map();
+  const fetched = [];
+  const cancelled = [];
+  const aborted = [];
+  global.fetch = async (url, {signal}) => {
+    const source = new URL(url).pathname.split("/")[3];
+    fetched.push(source);
+    signal.addEventListener("abort", () => aborted.push(source), {once: true});
+    const body = new ReadableStream({
+      start(controller) { streams.set(source, controller); },
+      cancel() { cancelled.push(source); },
+    });
+    return new Response(body, {headers: {"Content-Type": "application/x-ndjson"}});
+  };
+
+  let resolveOld;
+  const oldLookup = new Promise(resolve => { resolveOld = resolve; });
+  const info = source => ({
+    state: "started", ingress: true, ingress_url: `/api/hassio_ingress/${source}/`,
+  });
+  const lookups = [];
+  const api = {callWS: async ({endpoint}) => {
+    if (endpoint === "/ingress/session") return {session: "synthetic_ingress_session"};
+    const slug = endpoint.split("/")[2];
+    lookups.push(slug);
+    if (slug === "old_sds200" && phase === "discovery") return oldLookup;
+    return info(slug);
+  }};
+  const panel = addon => ({component_name: "app", config: {addon}});
+  const card = new TestCard();
+  card.contexts = new Map();
+  card.connectedCallback();
+  card.contexts.get("hassApi")(api);
+  let releases = 0;
+  const release = () => { releases += 1; };
+  const updateUi = panels => card.contexts.get("hassUi")({panels}, release);
+  updateUi({scanner: panel("old_sds200")});
+  intersection([{isIntersecting: true, intersectionRatio: 1}]);
+  await settle();
+
+  function send(source, sequence, upper) {
+    const snapshot = {
+      state: "running", gwf_poll_failures: 0, waterfall_status: {
+        lower_frequency: "8540000", center_frequency: "8550000",
+        upper_frequency: upper, marker_frequency: "8550000", marker_position: "80",
+      },
+    };
+    const observed_at = "2026-12-29T14:00:00Z";
+    const write = (seq, kind, payload) => {
+      const record = {
+        protocol: "sdsctl.waterfall", version: 1, sequence: seq, observed_at, kind, payload,
+      };
+      const line = JSON.stringify(record) + String.fromCharCode(10);
+      streams.get(source).enqueue(new TextEncoder().encode(line));
+    };
+    write(sequence, "session.checkpoint", snapshot);
+    write(sequence + 1, "waterfall.gwf", {
+      session: snapshot, values: Array(240).fill("ff"), responses_dropped: 0,
+      overflows: 0, source_received_at: observed_at,
+    });
+  }
+  const observe = () => ({
+    lookups: [...lookups], fetched: [...fetched], aborted: [...aborted], cancelled: [...cancelled],
+    history: card._history.length, sequence: card._lastSequence,
+    upper: card._scaleUpper.textContent,
+    leases: sds200WaterfallIngressSession._leases,
+  });
+  if (phase === "live") {
+    send("old_sds200", 10, "8560000");
+    await settle();
+  }
+  const first = observe();
+
+  // Different panel keys and unrelated apps leave the canonical scanner panel set unchanged.
+  updateUi({
+    other: panel("core_ssh"), renamed: panel("old_sds200"), duplicate: panel("old_sds200"),
+  });
+  await settle();
+  const equivalent = observe();
+
+  // The same current UI subscription now advertises a different scanner App.
+  updateUi({scanner: panel("new_sds200"), other: panel("core_ssh")});
+  await settle();
+  const changed = observe();
+
+  // A late result from the previous lookup must not select the retired Ingress URL.
+  resolveOld(info("old_sds200"));
+  await settle();
+  const settled = observe();
+  if (streams.has("new_sds200")) {
+    send("new_sds200", 20, "9520000");
+    await settle();
+  }
+  const received = observe();
+  card.disconnectedCallback();
+  await settle();
+  console.log(JSON.stringify({
+    first, equivalent, changed, settled, received, detached: observe(), releases,
+  }));
+})().catch(error => {
+  process.stderr.write(error.stack);
+  process.exitCode = 1;
+});
+"""
+    )
+    old_live = phase == "live"
+    original_stream = ["old_sds200"] if old_live else []
+    assert result["first"] == {
+        "lookups": ["old_sds200"],
+        "fetched": original_stream,
+        "aborted": [],
+        "cancelled": [],
+        "history": int(old_live),
+        "sequence": 11 if old_live else None,
+        "upper": "8560000" if old_live else "Unavailable",
+        "leases": 1,
+    }
+    assert result["equivalent"] == result["first"]
+    after_change = {
+        "lookups": ["old_sds200", "new_sds200"],
+        "fetched": [*original_stream, "new_sds200"],
+        "aborted": original_stream,
+        "cancelled": original_stream,
+        "history": 0,
+        "sequence": None,
+        "upper": "Unavailable",
+        "leases": 1,
+    }
+    assert result["changed"] == result["settled"] == after_change
+    assert result["received"] == after_change | {"history": 1, "sequence": 21, "upper": "9520000"}
+    assert result["detached"] == after_change | {
+        "aborted": [*original_stream, "new_sds200"],
+        "cancelled": [*original_stream, "new_sds200"],
+        "leases": 0,
+    }
+    assert result["releases"] == 1
+
+
 def test_waterfall_remount_retires_delayed_home_assistant_contexts() -> None:
     result = run_waterfall_card_javascript(
         """
