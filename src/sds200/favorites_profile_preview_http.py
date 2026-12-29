@@ -824,7 +824,11 @@ class FavoritesProfilePreviewHTTP:
         except FavoritesProfileNotFoundError:
             raise _error(404, "The saved profile is unavailable.") from None
         except FavoritesWebWorkspaceConflictError:
-            raise _error(409, "The draft revision changed. Reload the draft.") from None
+            raise HTTPException(
+                status_code=409,
+                detail="The draft revision changed. Reload the draft.",
+                headers={**_HEADERS, "X-SDSCTL-Favorites-Error": "draft-revision-conflict"},
+            ) from None
         except FavoritesProfileLimitError:
             raise _error(409, "The saved-profile storage limit has been reached.") from None
         except (FavoritesWebWorkspaceError, FavoritesProfileStoreError):

@@ -1403,6 +1403,8 @@
     if (!response.ok) {
       const error = new Error((await response.json()).detail || "Favorites request failed.");
       error.status = response.status;
+      error.draftRevisionConflict = response.status === 409
+        && response.headers?.get("X-SDSCTL-Favorites-Error") === "draft-revision-conflict";
       throw error;
     }
     return response.json();
@@ -1777,9 +1779,9 @@
           ? "This draft cannot be resumed after session expiry. Sign in again, reopen the saved profile, and check its current revision before making more changes."
           : "The draft is unavailable. Check the current profile revision.");
       } else {
-        // On an interrupted response, reload before retrying a mutation.
+        // Refresh stale or uncertain draft state before allowing another mutation.
         draftUncertain = draft !== null && (draftUncertain
-          || error.status === undefined || error.status >= 500);
+          || error.draftRevisionConflict || error.status === undefined || error.status >= 500);
         focusStatus = draftUncertain ? edit["edit-status"] : failureStatus;
         text(focusStatus ?? edit["edit-status"], error.message || "The draft request failed.");
       }
