@@ -89,17 +89,21 @@ class Scanner(FakeControlScanner):
         frame = self.frame
         if frame is not None:
             self.bus.emit("psi", frame)
-        if self.producer is None:
-
-            def publish():
-                while not self.stop_event.wait(0.002):
-                    frame = self.frame
-                    if frame is not None:
-                        self.bus.emit("psi", frame)
-
-            self.producer = threading.Thread(target=publish, daemon=True)
-            self.producer.start()
+        self.start_psi_producer()
         return self.model
+
+    def start_psi_producer(self):
+        if self.producer is not None:
+            return
+
+        def publish():
+            while not self.stop_event.wait(0.002):
+                frame = self.frame
+                if frame is not None:
+                    self.bus.emit("psi", frame)
+
+        self.producer = threading.Thread(target=publish, daemon=True)
+        self.producer.start()
 
     def get_firmware(self, *, timeout):
         self._stage("VER", timeout)
@@ -223,9 +227,13 @@ def test_corrected_conventional_labels_work_through_one_shot_lifecycle(scanner, 
         '<Department/><Property/><DualWatch PRI="Off" CC="Off" WX="Priority"/>'
         "<OverWrite/></ScannerInfo>",
     )
+    # Fixture setup is separate from the selected read's deadline.
+    scanner.start_psi_producer()
     probe = attempt(kind)
     result = probe.run(scanner, operator_ready=True, timeout=0.15)
-    assert result.status == "reply_and_psi_observed" and result.failure is None
+    assert result.status == "reply_and_psi_observed" and result.failure is None, (
+        result.status, result.failure, tuple(scanner.stages)
+    )
     assert result.read_reserved and result.response_validated
     assert result.normal_psi_after_response >= 2
     assert scanner.commands == [wire] and scanner.scope_depth == scanner.hooks == 0
