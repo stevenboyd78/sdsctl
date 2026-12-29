@@ -698,6 +698,50 @@ def test_availability_remains_retained_when_state_retention_is_disabled() -> Non
     assert worker.snapshot().retained_publications == 2
 
 
+def test_psi_activity_does_not_inherit_retained_scanner_info_in_nonretaining_mode() -> None:
+    info_topic = "sdsctl/state/scanner/info"
+    availability_topic = "sdsctl/availability"
+    retained: dict[str, bytes] = {}
+
+    for retain, activity in ((True, True), (False, False)):
+        stream = FakeEventStream()
+        stream.snapshot_payload["psi_active"] = activity
+        broker = FakeBrokerConnection()
+        worker = make_worker(
+            stream,
+            lambda config, password, broker=broker: broker,
+            config=DaemonMqttConfiguration(
+                host="mqtt.example.test",
+                retain=retain,
+                home_assistant=DaemonMqttHomeAssistantConfiguration(enabled=True),
+            ),
+        )
+        worker.start()
+        try:
+            wait_until(lambda broker=broker: any(
+                item.topic.startswith("homeassistant/device/") for item in broker.publications
+            ))
+            snapshot = [item for item in broker.publications if item.topic == info_topic]
+            current = snapshot[-1]
+            assert json.loads(current.payload)["psi_active"] is activity
+            assert current.retain is retain
+            for packet in snapshot:
+                if packet.retain and packet.payload:
+                    retained[packet.topic] = packet.payload
+                elif packet.retain:
+                    retained.pop(packet.topic, None)
+            if retain:
+                assert json.loads(retained[info_topic])["psi_active"] is True
+            else:
+                assert info_topic not in retained
+                online = Published(availability_topic, b"online", 1, True)
+                clear = Published(info_topic, b"", 1, True)
+                assert snapshot == [clear, current]
+                assert broker.publications.index(clear) < broker.publications.index(online)
+        finally:
+            worker.stop()
+
+
 def test_worker_refreshes_configured_audio_outputs_before_online_and_after_commit() -> None:
     stream = FakeEventStream()
     first = FakeBrokerConnection()
@@ -772,10 +816,11 @@ def test_configured_audio_outputs_clear_previous_retention_in_nonretaining_mode(
     )
     worker.start()
     try:
-        wait_until(lambda: len(connection.publications) >= 3)
-        assert connection.publications[:3] == [
+        wait_until(lambda: len(connection.publications) >= 4)
+        assert connection.publications[:4] == [
             Published(topic, b"", 1, True),
             Published(topic, b'{"count":1}', 1, False),
+            Published("sdsctl/state/scanner/info", b"", 1, True),
             Published("sdsctl/availability", b"online", 1, True),
         ]
     finally:
@@ -787,7 +832,7 @@ def test_configured_audio_outputs_clear_previous_retention_in_nonretaining_mode(
         1,
         True,
     )
-    assert worker.snapshot().retained_publications == 3
+    assert worker.snapshot().retained_publications == 4
 
 
 def test_worker_publishes_semantic_changes_but_skips_packet_rate_psi() -> None:
@@ -1063,7 +1108,10 @@ SCANNER_INFO_TOPIC = "sdsctl/state/scanner/info"
 
 
 def scanner_info_publications(broker: FakeBrokerConnection) -> list[Published]:
-    return [item for item in broker.publications if item.topic == SCANNER_INFO_TOPIC]
+    return [
+        item for item in broker.publications
+        if item.topic == SCANNER_INFO_TOPIC and item.payload
+    ]
 
 
 def psi_values(broker: FakeBrokerConnection) -> list[bool]:
