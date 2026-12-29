@@ -810,3 +810,96 @@ def test_browser_audit_keeps_chrome_startup_separate_from_operation_timeout() ->
     assert "startupTimeoutMs: DEFAULT_STARTUP_TIMEOUT_MS" in source
     assert "pageWebSocketUrl(\n        remotePort,\n        options.startupTimeoutMs," in source
     assert "CdpClient.connect(websocketUrl, options.timeoutMs)" in source
+
+
+def test_home_assistant_lifecycle_failure_requires_fresh_rollback_status() -> None:
+    if _NODE is None:
+        pytest.skip("Node.js is unavailable")
+    completed = subprocess.run(
+        [
+            _NODE,
+            "-e",
+            r"""
+const assert = require("node:assert/strict");
+const {readFileSync} = require("node:fs");
+const {runInNewContext} = require("node:vm");
+const dashboard = readFileSync(process.argv[1], "utf8");
+const functions = [
+  "webUrl", "element", "record", "displayValue", "setText", "errorMessage",
+  "homeAssistantIntegrationPanelAvailable", "setHomeAssistantIntegrationMessage",
+  "renderHomeAssistantIntegrationRecommendation", "clearHomeAssistantIntegrationActionConfirmation",
+  "setHomeAssistantIntegrationBusy", "renderHomeAssistantIntegrationStatus",
+  "homeAssistantIntegrationRequest", "refreshHomeAssistantIntegrationStatus",
+].map(name => {
+  const start = new RegExp(`^(?:async )?function ${name}\\(`, "m").exec(dashboard);
+  assert(start, name);
+  const end = dashboard.indexOf("\n}\n", start.index);
+  assert(end > start.index, name);
+  return dashboard.slice(start.index, end + 2);
+});
+const elements = new Map();
+function getElementById(id) {
+  if (!elements.has(id)) {
+    elements.set(id, {dataset: {}, disabled: false, textContent: ""});
+  }
+  return elements.get(id);
+}
+const node = suffix => getElementById(`home-assistant-integration-${suffix}`);
+const snapshot = (version, rollback) => ({
+  artifact: {version, digest: "packaged"},
+  publication: {current_version: "0.1.4", current_digest: "installed",
+                rollback_version: rollback, rollback_digest: rollback},
+});
+const replies = [
+  [200, snapshot("0.2.0", "0.1.2")],
+  [409, {detail: "Fixture lifecycle status conflict."}],
+  [200, snapshot("0.2.1", "0.1.3")],
+];
+const refresh = runInNewContext(`
+  const webRootUrl = new URL("https://fixture.invalid/");
+  let homeAssistantIntegrationStatus = {};
+  let homeAssistantIntegrationBusy = false;
+  let homeAssistantIntegrationArmedAction = null;
+  ${functions.join("\n")}
+  refreshHomeAssistantIntegrationStatus;
+`, {
+  URL, document: {getElementById},
+  dashboardFetch: async (url, options) => {
+    assert.equal(url, "https://fixture.invalid/api/v1/home-assistant/integration");
+    assert.equal(options.method, "GET");
+    assert.equal(options.body, undefined);
+    assert(replies.length, "unexpected lifecycle request");
+    const [status, payload] = replies.shift();
+    return {status, ok: status === 200, json: async () => payload};
+  },
+});
+(async () => {
+  await refresh();
+  assert.equal(node("rollback-version").textContent, "0.1.2");
+  assert.equal(node("rollback").disabled, false);
+  assert.equal(node("discard-rollback").disabled, false);
+  await refresh();
+  assert.equal(node("message").textContent, "Fixture lifecycle status conflict.");
+  assert.equal(node("refresh").disabled, false);
+  assert.equal(node("rollback-version").textContent, "Unavailable",
+               "stale rollback survived failed GET");
+  assert.equal(node("rollback").disabled, true);
+  assert.equal(node("discard-rollback").disabled, true);
+  assert.equal(node("recommended").disabled, true);
+  await refresh();
+  assert.equal(node("rollback-version").textContent, "0.1.3");
+  assert.equal(node("rollback").disabled, false);
+  assert.equal(node("discard-rollback").disabled, false);
+  assert.equal(replies.length, 0);
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+""",
+            "src/sds200/web_assets/dashboard.js",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
