@@ -282,7 +282,7 @@
     if (!opaqueIdentifier(value.profile_id, 24)
         || typeof value.name !== "string"
         || value.name.length < 1
-        || value.name.length > 80
+        || Array.from(value.name).length > 80
         || value.name.trim() !== value.name
         || !COMPATIBILITY.has(value.compatibility)
         || !positiveInteger(value.revision)

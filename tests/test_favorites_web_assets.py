@@ -200,6 +200,7 @@ let summaries = [
   profile("profile_identifier_000002", "Base", "sds200", 2),
   profile("profile_identifier_000003", "Travel", "shared", 3),
 ];
+let historicalName = "Portable";
 let refreshResponse = null;
 let refreshError = 0;
 let previewError = 0;
@@ -227,7 +228,7 @@ global.fetch = async (url, options) => {{
     if (previewError) return {{ok: false, status: previewError}};
     return {{ok: true, status: 201, json: async () => ({{
       protocol: "sdsctl.favorites-profile-preview", version: 1,
-      ...(historical ? {{profile: profile(selected.profile_id, "Portable", "sds100",
+      ...(historical ? {{profile: profile(selected.profile_id, historicalName, "sds100",
         selected.profile_revision)}} : {{}}),
       preview: {{
         workspace_id: `workspace_preview_identifier_00000${{selected.profile_revision}}`,
@@ -570,6 +571,32 @@ async function verify() {{
   if (document.documentElement.dataset.workspaceState !== "preview-unavailable"
       || !signIn.hidden) {{
     throw new Error("ordinary preview failure changed the retry state");
+  }}
+
+  previewError = 0;
+  const supplementaryLetters = "𐐀".repeat(75);
+  const currentName = "Now: " + supplementaryLetters;
+  historicalName = "Then " + supplementaryLetters;
+  summaries = [profile("profile_identifier_000001", currentName, "sds100", 6)];
+  refresh.listeners.click();
+  await nextTurn();
+  if (document.documentElement.dataset.workspaceState !== "preview-ready"
+      || nodes["favorites-selected-name"].textContent !== currentName) {{
+    throw new Error("current profile name did not keep all 80 Unicode code points");
+  }}
+  historyRevision.value = "3";
+  openHistory();
+  await nextTurn();
+  if (document.documentElement.dataset.workspaceState !== "preview-ready"
+      || nodes["favorites-selected-name"].textContent !== historicalName) {{
+    throw new Error("historical profile name did not keep all 80 Unicode code points");
+  }}
+
+  summaries = [profile("profile_identifier_000001", currentName + "A", "sds100", 6)];
+  refresh.listeners.click();
+  await nextTurn();
+  if (document.documentElement.dataset.workspaceState !== "profiles-unavailable") {{
+    throw new Error("invalid profile name with 81 Unicode code points was accepted");
   }}
 }}
 verify().catch((error) => {{
