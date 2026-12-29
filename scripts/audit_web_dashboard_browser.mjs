@@ -162,6 +162,8 @@ Options:
   --timeout-ms N      CDP and dashboard operation timeout (default: 20000)
   --findings-json PATH
                       Write the complete deterministic matrix result as JSON
+  --matrix-workers N  Use one (default) or two isolated browsers for the theme matrix
+                      Two workers require the local demo server
   --waterfall-only    Run only the Home Assistant waterfall-card regression/lifecycle audit
   --waterfall-screenshot-dir PATH
                       Write three sanitized waterfall-card reference PNGs
@@ -182,6 +184,7 @@ export function parseArguments(argv) {
     findingsJsonPath: null,
     help: false,
     list: false,
+    matrixWorkers: 1,
     python: null,
     startupTimeoutMs: DEFAULT_STARTUP_TIMEOUT_MS,
     timeoutMs: DEFAULT_TIMEOUT_MS,
@@ -201,6 +204,7 @@ export function parseArguments(argv) {
       "--base-url",
       "--chrome",
       "--findings-json",
+      "--matrix-workers",
       "--python",
       "--startup-timeout-ms",
       "--timeout-ms",
@@ -215,6 +219,8 @@ export function parseArguments(argv) {
         options.baseUrl = value;
       } else if (argument === "--chrome") {
         options.chrome = value;
+      } else if (argument === "--matrix-workers") {
+        options.matrixWorkers = Number(value);
       } else if (argument === "--python") {
         options.python = value;
       } else if (argument === "--findings-json") {
@@ -248,6 +254,12 @@ export function parseArguments(argv) {
     parsed.hash = "";
     parsed.search = "";
     options.baseUrl = parsed.toString().replace(/\/$/, "");
+  }
+  if (options.matrixWorkers !== 1 && options.matrixWorkers !== 2) {
+    throw new Error("--matrix-workers must be 1 or 2");
+  }
+  if (options.matrixWorkers === 2 && (options.baseUrl !== null || options.waterfallOnly)) {
+    throw new Error("--matrix-workers 2 requires the complete audit with isolated local demo servers");
   }
   if (options.findingsJsonPath !== null && (options.list || options.waterfallOnly)) {
     throw new Error("--findings-json requires the complete dashboard matrix audit");
@@ -4338,7 +4350,7 @@ async function auditThemeRotation(cdp) {
   await setViewport(cdp, VIEWPORTS[0]);
 }
 
-export async function runMatrix(cdp, baseUrl, timeoutMs, pageFailures) {
+export async function runMatrix(cdp, baseUrl, timeoutMs, pageFailures, runSecondGroup = null) {
   const collector = new FailureCollector();
   await setViewport(cdp, VIEWPORTS[0]);
   await navigate(cdp, `${baseUrl}/`, timeoutMs);
@@ -4346,10 +4358,6 @@ export async function runMatrix(cdp, baseUrl, timeoutMs, pageFailures) {
   await auditThemeRotation(cdp);
   await auditMatrixRainControls(cdp, baseUrl, timeoutMs);
 
-  let caseCount = 0;
-  let hoverContrastCases = 0;
-  let lcarsNavigationTransitionCases = 0;
-  let phoneUnknownHoldCases = 0;
   let systemPaletteCases = 0;
   const systemPalettes = await evaluate(
     cdp,
@@ -4397,97 +4405,17 @@ export async function runMatrix(cdp, baseUrl, timeoutMs, pageFailures) {
     ),
   );
 
-  for (const theme of THEMES) {
-    collector.add(
-      `${theme}/theme-switch`,
-      await evaluate(
-        cdp,
-        `window.__sdsctlBrowserAudit.switchTheme(${JSON.stringify(theme)})`,
-      ),
-    );
-    await frames(cdp);
-    await auditKeyboardTabs(cdp, collector, theme);
-    await auditSequentialFocus(cdp, collector, theme);
-
-    for (const viewport of VIEWPORTS) {
-      await setViewport(cdp, viewport);
-      for (const pane of PANES) {
-        caseCount += 1;
-        await activatePane(cdp, pane);
-        const context =
-          `${theme}/${viewport.width}x${viewport.height}@${viewport.dpr}/${pane}`;
-        if (pane === "scanner") {
-          collector.add(
-            context,
-            await evaluate(
-              cdp,
-              `window.__sdsctlBrowserAudit.radioFields(${JSON.stringify(RADIO_FIELD_IDS)})`,
-            ),
-          );
-        } else if (pane === "controls") {
-          collector.add(
-            context,
-            await evaluate(cdp, "window.__sdsctlBrowserAudit.controlContext()"),
-          );
-          if (viewport.name === "phone") {
-            // Audit the unknown hold presentation while Controls is already
-            // active. Diagnostics refreshes its client inventory
-            // asynchronously and can move the sticky phone tabs, so a second
-            // Controls activation after the pane loop is both redundant and
-            // vulnerable to dispatching against changing geometry.
-            phoneUnknownHoldCases += 1;
-            collector.add(
-              `${context}/unknown-hold-state`,
-              await evaluate(cdp, "window.__sdsctlBrowserAudit.phoneUnknownHoldState()"),
-            );
-          }
-        } else if (pane === "recordings") {
-          await auditPagination(cdp, collector, context);
-        }
-        collector.add(
-          context,
-          await evaluate(
-            cdp,
-            `window.__sdsctlBrowserAudit.normal(${JSON.stringify(pane)}, ${JSON.stringify(theme)})`,
-          ),
-        );
-        await auditAccessibility(cdp, collector, context, pane);
-      }
-      hoverContrastCases += await auditWorkspaceTabHoverContrast(
-        cdp,
-        collector,
-        theme,
-        viewport,
-      );
-      console.log(
-        `Audited ${theme.padEnd(16)} ${viewport.width}x${viewport.height}` +
-          ` DPR ${viewport.dpr}: ${PANES.length} panes`,
-      );
-    }
-
-    if (theme === "lcars") {
-      for (const width of LCARS_NAVIGATION_TRANSITION_WIDTHS) {
-        const viewport = {width, height: 480, dpr: 1};
-        await setViewport(cdp, viewport);
-        await activatePane(cdp, "scanner");
-        lcarsNavigationTransitionCases += 1;
-        const context = `lcars/${width}x480@1/navigation-transition/scanner`;
-        collector.add(
-          context,
-          await evaluate(cdp, 'window.__sdsctlBrowserAudit.normal("scanner", "lcars")'),
-        );
-        await auditAccessibility(cdp, collector, context, "scanner");
-      }
-      console.log(
-        `Audited LCARS navigation transition widths: ` +
-          LCARS_NAVIGATION_TRANSITION_WIDTHS.join(", "),
-      );
-    }
-
-    await auditPhoneRecordingFonts(cdp, collector, theme);
-    await auditMediaPreferences(cdp, collector, theme);
-    await auditEnlargedText(cdp, collector, theme);
+  const themeResults = await runThemeMatrixGroups(
+    (themes, log) => auditThemeGroup(cdp, collector, themes, log),
+    runSecondGroup,
+  );
+  for (const {context, message} of themeResults.failures) {
+    collector.add(context, {failures: [message]});
   }
+  for (const failure of themeResults.pageFailures) {
+    pageFailures.push(failure);
+  }
+  if (runSecondGroup !== null) await primeThemeBoundary(cdp, THEMES.at(-1));
 
   const panoramaBoundaryCases = await auditHeroPanoramaBoundaries(cdp, collector);
   console.log(`Audited ${panoramaBoundaryCases} hero panoramic-boundary cases`);
@@ -4590,15 +4518,180 @@ export async function runMatrix(cdp, baseUrl, timeoutMs, pageFailures) {
     collector.add("browser-runtime", {failures: [failure]});
   }
   return {
-    caseCount,
+    caseCount: themeResults.caseCount,
     failures: collector.failures,
-    hoverContrastCases,
+    hoverContrastCases: themeResults.hoverContrastCases,
     ingressDiagnosticsCases,
     ingressHomeAssistantCases,
-    lcarsNavigationTransitionCases,
+    lcarsNavigationTransitionCases: themeResults.lcarsNavigationTransitionCases,
     panoramaBoundaryCases,
-    phoneUnknownHoldCases,
+    phoneUnknownHoldCases: themeResults.phoneUnknownHoldCases,
     systemPaletteCases,
+  };
+}
+
+// A group is always a contiguous span of complete themes. Keep the trusted
+// pane, font, pointer and viewport probes in their original per-theme order.
+async function auditThemeGroup(cdp, collector, themes, log) {
+  const caseKeys = [];
+  let hoverContrastCases = 0;
+  let lcarsNavigationTransitionCases = 0;
+  let phoneUnknownHoldCases = 0;
+
+  for (const theme of themes) {
+    collector.add(
+      `${theme}/theme-switch`,
+      await evaluate(
+        cdp,
+        `window.__sdsctlBrowserAudit.switchTheme(${JSON.stringify(theme)})`,
+      ),
+    );
+    await frames(cdp);
+    await auditKeyboardTabs(cdp, collector, theme);
+    await auditSequentialFocus(cdp, collector, theme);
+
+    for (const viewport of VIEWPORTS) {
+      await setViewport(cdp, viewport);
+      for (const pane of PANES) {
+        await activatePane(cdp, pane);
+        const context =
+          `${theme}/${viewport.width}x${viewport.height}@${viewport.dpr}/${pane}`;
+        caseKeys.push(context);
+        if (pane === "scanner") {
+          collector.add(
+            context,
+            await evaluate(
+              cdp,
+              `window.__sdsctlBrowserAudit.radioFields(${JSON.stringify(RADIO_FIELD_IDS)})`,
+            ),
+          );
+        } else if (pane === "controls") {
+          collector.add(
+            context,
+            await evaluate(cdp, "window.__sdsctlBrowserAudit.controlContext()"),
+          );
+          if (viewport.name === "phone") {
+            // Audit the unknown hold presentation while Controls is already
+            // active. Diagnostics refreshes its client inventory
+            // asynchronously and can move the sticky phone tabs, so a second
+            // Controls activation after the pane loop is both redundant and
+            // vulnerable to dispatching against changing geometry.
+            phoneUnknownHoldCases += 1;
+            collector.add(
+              `${context}/unknown-hold-state`,
+              await evaluate(cdp, "window.__sdsctlBrowserAudit.phoneUnknownHoldState()"),
+            );
+          }
+        } else if (pane === "recordings") {
+          await auditPagination(cdp, collector, context);
+        }
+        collector.add(
+          context,
+          await evaluate(
+            cdp,
+            `window.__sdsctlBrowserAudit.normal(${JSON.stringify(pane)}, ${JSON.stringify(theme)})`,
+          ),
+        );
+        await auditAccessibility(cdp, collector, context, pane);
+      }
+      hoverContrastCases += await auditWorkspaceTabHoverContrast(
+        cdp,
+        collector,
+        theme,
+        viewport,
+      );
+      log(
+        `Audited ${theme.padEnd(16)} ${viewport.width}x${viewport.height}` +
+          ` DPR ${viewport.dpr}: ${PANES.length} panes`,
+      );
+    }
+
+    if (theme === "lcars") {
+      for (const width of LCARS_NAVIGATION_TRANSITION_WIDTHS) {
+        const viewport = {width, height: 480, dpr: 1};
+        await setViewport(cdp, viewport);
+        await activatePane(cdp, "scanner");
+        lcarsNavigationTransitionCases += 1;
+        const context = `lcars/${width}x480@1/navigation-transition/scanner`;
+        collector.add(
+          context,
+          await evaluate(cdp, 'window.__sdsctlBrowserAudit.normal("scanner", "lcars")'),
+        );
+        await auditAccessibility(cdp, collector, context, "scanner");
+      }
+      log(
+        `Audited LCARS navigation transition widths: ` +
+          LCARS_NAVIGATION_TRANSITION_WIDTHS.join(", "),
+      );
+    }
+
+    await auditPhoneRecordingFonts(cdp, collector, theme);
+    await auditMediaPreferences(cdp, collector, theme);
+    await auditEnlargedText(cdp, collector, theme);
+  }
+
+  return {caseKeys, hoverContrastCases, lcarsNavigationTransitionCases, phoneUnknownHoldCases};
+}
+
+// The prior theme ends in compact Diagnostics with the normal media and
+// restored font. Re-create that transition boundary in the isolated session.
+async function primeThemeBoundary(cdp, theme) {
+  await setViewport(cdp, {width: 320, height: 420, dpr: 2});
+  const switched = await evaluate(
+    cdp,
+    `window.__sdsctlBrowserAudit.switchTheme(${JSON.stringify(theme)})`,
+  );
+  if (switched.failures.length > 0) {
+    throw new Error(`Could not prepare the ${theme} theme boundary: ${switched.failures.join("; ")}`);
+  }
+  await frames(cdp);
+  await activatePane(cdp, "diagnostics");
+  await evaluate(cdp, "scrollTo(0, 0); true");
+  await frames(cdp);
+}
+
+function expectedGroupCases(themes) {
+  return themes.flatMap((theme) => VIEWPORTS.flatMap((viewport) => PANES.map((pane) =>
+    `${theme}/${viewport.width}x${viewport.height}@${viewport.dpr}/${pane}`,
+  )));
+}
+
+export async function runThemeMatrixGroups(primary, secondary = null, log = console.log) {
+  const split = Math.ceil(THEMES.length / 2);
+  const groups = secondary === null ? [THEMES] : [THEMES.slice(0, split), THEMES.slice(split)];
+  let results;
+  if (secondary === null) {
+    results = [await primary(groups[0], log)];
+  } else {
+    // The coordinator keeps original log ordering even if the second browser
+    // finishes first. Wait for both so both sessions can close on failure.
+    const buffered = [];
+    const [first, second] = await Promise.allSettled([
+      Promise.resolve().then(() => primary(groups[0], log)),
+      Promise.resolve().then(() => secondary(groups[1], groups[0].at(-1), (line) => buffered.push(line))),
+    ]);
+    if (first.status === "rejected") throw first.reason;
+    for (const line of buffered) log(line);
+    if (second.status === "rejected") throw second.reason;
+    results = [first.value, second.value];
+  }
+  for (const [index, result] of results.entries()) {
+    const expected = expectedGroupCases(groups[index]);
+    if (result.caseKeys.length !== expected.length ||
+        result.caseKeys.some((key, position) => key !== expected[position])) {
+      throw new Error(`Theme matrix worker ${index + 1} did not complete its exact ordered case inventory`);
+    }
+    if (result.hoverContrastCases !== expected.length) {
+      throw new Error(`Theme matrix worker ${index + 1} did not complete all hover contrast cases`);
+    }
+  }
+  return {
+    caseCount: results.reduce((sum, group) => sum + group.caseKeys.length, 0),
+    hoverContrastCases: results.reduce((sum, group) => sum + group.hoverContrastCases, 0),
+    lcarsNavigationTransitionCases: results.reduce((sum, group) => sum + group.lcarsNavigationTransitionCases, 0),
+    phoneUnknownHoldCases: results.reduce((sum, group) => sum + group.phoneUnknownHoldCases, 0),
+    failures: results.flatMap((group) => group.failures ?? []),
+    pageFailures: results.flatMap((group) => group.pageFailures ?? []),
   };
 }
 
@@ -6396,7 +6489,7 @@ export async function captureDashboardScreenshot({
   }
 }
 
-async function run(options) {
+async function withAuditSession(options, useSession) {
   requireNode24();
   const scriptPath = fileURLToPath(import.meta.url);
   const repositoryRoot = path.dirname(path.dirname(scriptPath));
@@ -6476,6 +6569,23 @@ async function run(options) {
       pageFailures.push(description);
     });
 
+    return await useSession({cdp, baseUrl, pageFailures, chrome});
+  } finally {
+    cdp?.close();
+    await stopChild(chromeProcess);
+    await stopChild(demoServer);
+    if (temporaryRoot !== null) {
+      // Chrome helpers can finish a profile write just after the parent exits.
+      // Retry only this audit-owned mkdtemp directory, with a bounded delay.
+      await rm(temporaryRoot, {
+        force: true, recursive: true, maxRetries: 3, retryDelay: 100,
+      });
+    }
+  }
+}
+
+async function run(options) {
+  await withAuditSession(options, async ({cdp, baseUrl, pageFailures, chrome}) => {
     console.log(`Chrome: ${chrome}`);
     console.log(`Demo server: ${baseUrl}`);
     if (options.waterfallScreenshotDirectory === null) {
@@ -6496,7 +6606,17 @@ async function run(options) {
     await auditOperatorDrawer(cdp, baseUrl, options.timeoutMs, pageFailures);
     await auditDisplayKiosk(cdp, baseUrl, options.timeoutMs, pageFailures);
     await auditDisplayAudioOptIn(cdp, baseUrl, options.timeoutMs, pageFailures);
-    const result = await runMatrix(cdp, baseUrl, options.timeoutMs, pageFailures);
+    const runSecondGroup = options.matrixWorkers === 2
+      ? (themes, previousTheme, log) => withAuditSession(options, async (worker) => {
+        await setViewport(worker.cdp, VIEWPORTS[0]);
+        await navigate(worker.cdp, `${worker.baseUrl}/`, options.timeoutMs);
+        await primeThemeBoundary(worker.cdp, previousTheme);
+        const collector = new FailureCollector();
+        const group = await auditThemeGroup(worker.cdp, collector, themes, log);
+        return {...group, failures: collector.failures, pageFailures: worker.pageFailures};
+      })
+      : null;
+    const result = await runMatrix(cdp, baseUrl, options.timeoutMs, pageFailures, runSecondGroup);
     if (result.caseCount !== THEMES.length * VIEWPORTS.length * PANES.length) {
       throw new Error(`internal matrix count mismatch: ${result.caseCount}`);
     }
@@ -6585,18 +6705,7 @@ async function run(options) {
         "viewports with elapsed history, display-only pointer input, shared " +
         "authentication, and complete lease cleanup.",
     );
-  } finally {
-    cdp?.close();
-    await stopChild(chromeProcess);
-    await stopChild(demoServer);
-    if (temporaryRoot !== null) {
-      // Chrome helpers can finish a profile write just after the parent exits.
-      // Retry only this audit-owned mkdtemp directory, with a bounded delay.
-      await rm(temporaryRoot, {
-        force: true, recursive: true, maxRetries: 3, retryDelay: 100,
-      });
-    }
-  }
+  });
 }
 
 async function main() {

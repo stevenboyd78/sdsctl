@@ -277,6 +277,11 @@ def test_ci_and_release_workflows_share_the_measured_coverage_floor() -> None:
     for workflow in (".github/workflows/ci.yml", ".github/workflows/release.yml"):
         executables = _workflow_executables(_read(workflow))
         assert coverage_command in executables
+        expected_audit_command = (
+            f"{audit_command} --matrix-workers 2"
+            if workflow == ".github/workflows/ci.yml"
+            else audit_command
+        )
         expected_repeatability_command = (
             ci_repeatability_command
             if workflow == ".github/workflows/ci.yml"
@@ -284,7 +289,7 @@ def test_ci_and_release_workflows_share_the_measured_coverage_floor() -> None:
         )
         ordered_commands = (
             gallery_command,
-            audit_command,
+            expected_audit_command,
             expected_repeatability_command,
             build_command,
             sdist_gallery_command,

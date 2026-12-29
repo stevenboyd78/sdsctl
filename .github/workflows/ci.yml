@@ -219,7 +219,7 @@ jobs:
 
       - name: Real-Chrome dashboard acceptance
         if: needs.classify.outputs.shared_browser_audits == 'true'
-        run: node scripts/audit_web_dashboard_browser.mjs --startup-timeout-ms 90000 --timeout-ms 30000
+        run: node scripts/audit_web_dashboard_browser.mjs --startup-timeout-ms 90000 --timeout-ms 30000 --matrix-workers 2
 
       - name: Real-Chrome Mimic card acceptance
         if: needs.classify.outputs.shared_browser_audits == 'true'
