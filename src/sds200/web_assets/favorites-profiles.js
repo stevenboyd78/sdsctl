@@ -2050,10 +2050,9 @@
   });
   hierarchySearch?.addEventListener("input", filterHierarchy);
   refresh?.addEventListener("click", () => {
-    if (!importBusy) {
-      void loadProfiles();
-      if (edit !== null) void loadFtpSource();
-    }
+    if (profilesLoading || importBusy) return;
+    void loadProfiles();
+    if (edit !== null) void loadFtpSource();
   });
   void loadProfiles();
   if (edit !== null) void loadFtpSource();
