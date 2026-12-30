@@ -1444,6 +1444,11 @@ async function verify() {
       || !edit["review-draft"].disabled) {
     throw new Error("Expected editable search during pending Create");
   }
+  for (const department of [dispatch, weather]) {
+    if (!rowFor(department.name).querySelector(".edit-entry").disabled) {
+      throw new Error("Hierarchy Edit must be disabled during pending Create");
+    }
+  }
   if (changeSearch) setSearch("Weather");
   if (rowFor(dispatch.name).hidden !== changeSearch || rowFor(weather.name).hidden === changeSearch
       || matches.textContent !== "1 match") {
@@ -1463,6 +1468,11 @@ async function verify() {
   }
   if (edit["review-draft"].disabled || !edit["entry-form"].hidden) {
     throw new Error("Create did not finish");
+  }
+  for (const department of [dispatch, weather]) {
+    if (rowFor(department.name).querySelector(".edit-entry").disabled) {
+      throw new Error("Hierarchy Edit must be enabled after Create");
+    }
   }
   const writes = requests.filter(({options}) => options.method === "POST").map(({url}) => url);
   if (JSON.stringify(writes) !== JSON.stringify([PREVIEW, DRAFT, create])) {
