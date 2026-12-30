@@ -230,7 +230,7 @@ function requireCardConfig(config) {
     if (
       typeof value !== "string" ||
       value.trim() !== value ||
-      !value.includes(".")
+      !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(value)
     ) {
       throw new Error(
         `SDS200 card entity "${key}" must be a Home Assistant entity ID.`,
