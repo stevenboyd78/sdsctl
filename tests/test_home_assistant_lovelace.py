@@ -76,10 +76,69 @@ global.window = {{}};
     return json.loads(completed.stdout)
 
 
+def test_compact_card_rejects_malformed_entity_ids_before_reconfiguration() -> None:
+    result = run_card_javascript(
+        """
+const validate = Sds200Card.getConfigForm().assertConfig;
+const card = Object.create(Sds200Card.prototype);
+card._render = () => {};
+const saved = {
+  palette: "theme",
+  entities: {
+    channel: "sensor.channel_1",
+    unit_id: "",
+    audio_running: null,
+    scanner_connected: "binary_sensor.link",
+  },
+};
+validate(saved);
+card.setConfig(saved);
+
+const attempts = [
+  "sensor.",
+  "sensor.channel.extra",
+  "sensor.Channel",
+  "sensor.channel-name",
+  "sensor.channel with space",
+  "sensor.channel_1\\x0a",
+  "binary_sensor.channel",
+].map((channel) => {
+  const next = {...saved, entities: {...saved.entities, channel}};
+  const confirmError = (apply) => {
+    try {
+      apply(next);
+      return null;
+    } catch (error) {
+      return error.message;
+    }
+  };
+  return [confirmError(validate), confirmError((config) => card.setConfig(config))];
+});
+
+process.stdout.write(JSON.stringify({
+  attempts,
+  priorConfigIntact: card.config === saved,
+  active: card._config.entities,
+}));
+"""
+    )
+
+    malformed = 'SDS200 card entity "channel" must be a Home Assistant entity ID.'
+    domain = 'SDS200 card entity "channel" must be in the sensor domain.'
+    assert result == {
+        "attempts": [[malformed, malformed]] * 6 + [[domain, domain]],
+        "priorConfigIntact": True,
+        "active": {
+            "channel": "sensor.channel_1",
+            "scanner_connected": "binary_sensor.link",
+        },
+    }
+
+
 def test_lovelace_card_resource_url_uses_home_assistant_local_path() -> None:
     assert HOME_ASSISTANT_LOVELACE_CARD_RESOURCE_URL == (
         "/local/sds200/sds200-card.js?v="
-        "46b3fbe7b0bd869ed3b959227659027cce40a8daab8e6cd8c9ad9150f58a3ddf"
+        "62bc28e5384a0c192bacba66f423b0d412fab4b4163836b78e66d0510ea09b8e"
     )
 
 
