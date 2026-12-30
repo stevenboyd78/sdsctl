@@ -756,6 +756,34 @@ def test_prepare_launch_plan_withholds_incomplete_advanced_listeners(
     assert "native dashboard is enabled" in caplog.text
 
 
+def test_app_startup_reports_invalid_utf8_options_without_starting_services(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from sds200 import home_assistant_app_supervisor as app
+
+    path = tmp_path / "options.json"
+    contents = b'{"scanner_host":"\xff"}'
+    path.write_bytes(contents)
+
+    def refuse_runtime(*args: object, **kwargs: object) -> None:
+        pytest.fail("Malformed App options must stop before access to Supervisor or services")
+
+    def run_fixture() -> int:
+        return run_home_assistant_app(
+            options_path=path, environ={}, lovelace_card_installer=refuse_runtime
+        )
+
+    monkeypatch.setattr(app, "fetch_home_assistant_app_supervisor_info", refuse_runtime)
+    monkeypatch.setattr(app, "HomeAssistantAppSupervisor", refuse_runtime)
+    monkeypatch.setattr(app, "run_home_assistant_app", run_fixture)
+
+    assert app.main() == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert captured.err == f"error: Home Assistant App options {path} must be encoded as UTF-8.\n"
+    assert path.read_bytes() == contents
+
+
 def test_run_home_assistant_app_installs_lovelace_card_before_supervisor(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

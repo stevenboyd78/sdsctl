@@ -460,6 +460,10 @@ def load_home_assistant_app_options(
     options_path = Path(path)
     try:
         raw = options_path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise ConfigurationError(
+            f"Home Assistant App options {options_path} must be encoded as UTF-8."
+        ) from error
     except OSError as error:
         raise ConfigurationError(
             f"Could not read Home Assistant App options {options_path}: {error}"
