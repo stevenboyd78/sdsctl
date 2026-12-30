@@ -101,6 +101,11 @@ def load_daemon_remote_client_profiles(
         return DaemonRemoteClientProfiles()
     try:
         document = tomllib.loads(profile_path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as error:
+        raise ConfigurationError(
+            "Could not read remote daemon client profile configuration: "
+            "the file must be encoded as UTF-8."
+        ) from error
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise ConfigurationError(
             "Could not read remote daemon client profile configuration."

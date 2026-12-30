@@ -128,6 +128,24 @@ def test_remote_client_profile_failures_and_representations_are_redacted(
     assert str(path) not in rendered
 
 
+def test_remote_client_profile_invalid_utf8_has_a_redacted_diagnostic(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "private-profile-name.toml"
+    contents = _valid_document(tmp_path).encode("utf-8") + b"# bad byte: \xff\n"
+    path.write_bytes(contents)
+
+    with pytest.raises(ConfigurationError) as rejected:
+        load_daemon_remote_client_profiles(path)
+
+    assert str(rejected.value) == (
+        "Could not read remote daemon client profile configuration: "
+        "the file must be encoded as UTF-8."
+    )
+    assert isinstance(rejected.value.__cause__, UnicodeDecodeError)
+    assert path.read_bytes() == contents
+
+
 def test_remote_client_profiles_constructor_is_immutable_and_strict(
     tmp_path: Path,
 ) -> None:
