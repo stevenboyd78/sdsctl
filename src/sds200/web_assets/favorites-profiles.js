@@ -1491,9 +1491,11 @@
     });
   }
 
-  async function showImportedProfile(profile, form, notice) {
-    selectedProfileId = profile.profile_id;
-    compatibilityFilter.value = "all";
+  async function showImportedProfile(profile, form, notice, {selectImported = true} = {}) {
+    if (selectImported) {
+      selectedProfileId = profile.profile_id;
+      compatibilityFilter.value = "all";
+    }
     form.reset();
     const imported = `Imported ${profile.name} as revision 1.`;
     text(notice, `${imported} Refreshing profiles…`);
@@ -1622,6 +1624,8 @@
       text(message, "Select the configured SDS200 and enter a profile name.");
       return;
     }
+    const selectedAtSubmit = selectionGeneration;
+    const filterAtSubmit = compatibilityFilter.value;
     importBusy = true;
     syncDraftControls();
     text(message, "Reading Favorites from the SDS200…");
@@ -1656,7 +1660,10 @@
       if (response.status !== 201 || profile.compatibility !== "sds200" || profile.revision !== 1) {
         throw new Error("Unexpected imported profile");
       }
-      await showImportedProfile(profile, edit["ftp-import-form"], message);
+      await showImportedProfile(profile, edit["ftp-import-form"], message, {
+        selectImported: selectionGeneration === selectedAtSubmit
+          && compatibilityFilter.value === filterAtSubmit,
+      });
     } catch {
       text(message, "Could not confirm the import. Refresh profiles before retrying.");
     } finally {
