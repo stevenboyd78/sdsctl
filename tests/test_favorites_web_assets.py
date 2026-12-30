@@ -828,6 +828,112 @@ const settle = async () => { for (let index = 0; index < 8; index += 1) await ne
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize("read_fails", [True, False], ids=["local-read", "response-lost"])
+def test_copied_folder_import_reports_where_confirmation_stopped(read_fails: bool) -> None:
+    harness = _DRAFT_WORKSPACE_HARNESS + r"""
+const readFails = __READ_FAILS__;
+const IMPORT = "api/v1/favorites/profile-imports";
+const reads = [];
+global.FileReader = class {
+  readAsDataURL(file) {
+    reads.push(file.name);
+    queueMicrotask(() => {
+      if (readFails && file.name.endsWith(".hpd")) {
+        this.onerror();
+      } else {
+        this.result = "data:application/octet-stream;base64," + file.content;
+        this.onload();
+      }
+    });
+  }
+};
+global.fetch = async (url, options = {}) => {
+  requests.push({url, options});
+  if (url === IMPORT) throw new Error("response unavailable");
+  if (url === PROFILE) return {ok: true, status: 200, json: async () => ({
+    protocol: "sdsctl.favorites-profiles", version: 1, profiles: [profile],
+  })};
+  if (url === FTP) return {ok: false, status: 404};
+  if (url === PREVIEW) return {ok: true, status: 201, json: async () => ({
+    protocol: "sdsctl.favorites-profile-preview", version: 1,
+    preview: summary(true, 0, false),
+  })};
+  if (url.endsWith("/revisions/0/nodes")) return {ok: true, status: 200, json: async () => ({
+    protocol: "sdsctl.favorites-profile-preview", version: 1,
+    workspace_id: "workspace_preview_identifier_000001", revision: 0, nodes: [previewNode],
+  })};
+  throw new Error(`unexpected endpoint ${url}`);
+};
+eval(source);
+
+async function verify() {
+  await settle();
+  const form = nodes["favorites-import-form"];
+  const fileInput = nodes["favorites-import-files"];
+  const nameInput = nodes["favorites-import-name"];
+  const modelInput = nodes["favorites-import-model"];
+  const notice = nodes["favorites-import-status"];
+  const files = [
+    {name: "f_list.cfg", size: 1, content: "YQ=="},
+    {name: "f_000001.hpd", size: 1, content: "Yg=="},
+  ];
+  form.elements = [fileInput, nameInput, modelInput];
+  form.contains = (element) => form.elements.includes(element);
+  fileInput.files = files;
+  nameInput.value = "Synthetic copy";
+  modelInput.value = "sds100";
+  fileInput.focus();
+  const submitted = form.listeners.submit({preventDefault() {}});
+  if (!form.elements.every((field) => field.disabled)) throw new Error("import is not pending");
+  body.focus(); // The disabled input loses focus while the import is pending.
+  await submitted;
+  await settle();
+  if (JSON.stringify(reads) !== JSON.stringify(files.map(({name}) => name))) {
+    throw new Error("unexpected local file reads");
+  }
+  const posts = requests.filter(({url}) => url === IMPORT);
+  if (posts.length !== (readFails ? 0 : 1)
+      || requests.filter(({url}) => url === PROFILE).length !== 1) {
+    throw new Error("a failed import retried or refreshed unexpectedly");
+  }
+  if (posts.length) {
+    const submitted = JSON.parse(posts[0].options.body);
+    const uploads = files.map(({name, content}) => ({filename: name, content}));
+    if (submitted.name !== nameInput.value || submitted.compatibility !== modelInput.value
+        || JSON.stringify(submitted.files) !== JSON.stringify(uploads)) {
+      throw new Error("the original import was changed");
+    }
+  }
+  if (nodes["favorites-selected-name"].textContent !== "Portable"
+      || fileInput.files !== files || nameInput.value !== "Synthetic copy"
+      || modelInput.value !== "sds100" || form.elements.some((field) => field.disabled)
+      || document.activeElement !== notice) {
+    throw new Error("failed import lost the selected profile, form values or keyboard focus");
+  }
+  const expected = readFails
+    ? "A selected Favorites file could not be read. Choose the folder again and retry."
+    : "Could not confirm the import. Refresh profiles before retrying.";
+  if (notice.textContent !== expected) throw new Error(`import notice: ${notice.textContent}`);
+}
+verify().catch((error) => {
+  console.error(error.stack || error.message);
+  process.exitCode = 1;
+});
+"""
+    harness = harness.replace("__SOURCE__", repr(_text("favorites-profiles.js"))).replace(
+        "__READ_FAILS__", "true" if read_fails else "false",
+    )
+    result = subprocess.run(
+        ["node", "--input-type=commonjs", "--eval", harness],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
 @pytest.mark.parametrize(
     ("scenario", "failure_status"),
     [
@@ -1116,6 +1222,122 @@ verify().catch((error) => {
         check=False,
         capture_output=True,
         text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize(
+    ("list_status", "move_focus"),
+    [
+        pytest.param(401, False, id="expired-after-save"),
+        pytest.param(401, True, id="expiry-preserves-moved-focus"),
+        pytest.param(503, False, id="unavailable-after-save"),
+    ],
+)
+def test_confirmed_copied_import_guides_next_profile_read(
+    list_status: int,
+    move_focus: bool,
+) -> None:
+    harness = _DRAFT_WORKSPACE_HARNESS + r"""
+const IMPORT = "api/v1/favorites/profile-imports";
+const listStatus = __STATUS__;
+const moveFocus = __MOVE_FOCUS__;
+const imported = {...profile, profile_id: "profile_identifier_000000000002",
+  name: "Synthetic restored copy", compatibility: "sds100"};
+let saved = false;
+let releaseList;
+let faults = 0;
+global.FileReader = class {
+  readAsDataURL(file) {
+    this.result = "data:application/octet-stream;base64," + file.content;
+    queueMicrotask(() => this.onload());
+  }
+};
+global.fetch = async (url, options = {}) => {
+  requests.push({url, options});
+  if (url === IMPORT) {
+    if (saved) throw new Error("confirmed copy was submitted again");
+    saved = true;
+    return {ok: true, status: 201, json: async () => imported};
+  }
+  if (url === PROFILE) {
+    if (saved && faults === 0) {
+      faults += 1;
+      return new Promise((resolve) => { releaseList = resolve; });
+    }
+    return {ok: true, status: 200, json: async () => ({
+      protocol: "sdsctl.favorites-profiles", version: 1,
+      profiles: saved ? [profile, imported] : [profile],
+    })};
+  }
+  if (url === FTP) return {ok: false, status: 404};
+  if (url === PREVIEW) return {ok: true, status: 201, json: async () => ({
+    protocol: "sdsctl.favorites-profile-preview", version: 1,
+    preview: {...summary(true, 0, false), source_label: JSON.parse(options.body).profile_id},
+  })};
+  if (url.endsWith("/revisions/0/nodes")) return {ok: true, status: 200, json: async () => ({
+    protocol: "sdsctl.favorites-profile-preview", version: 1,
+    workspace_id: "workspace_preview_identifier_000001", revision: 0, nodes: [previewNode],
+  })};
+  throw new Error(`unexpected endpoint ${url}`);
+};
+eval(source);
+
+async function verify() {
+  await settle();
+  const form = nodes["favorites-import-form"];
+  const input = nodes["favorites-import-files"];
+  const notice = nodes["favorites-import-status"];
+  const signIn = nodes["favorites-sign-in"];
+  const refresh = nodes["favorites-profiles-refresh"];
+  const movedTo = new FakeSelect();
+  nodes["favorites-appearance-select"] = movedTo;
+  input.files = [{name: "f_list.cfg", size: 1, content: "YQ=="}];
+  nodes["favorites-import-name"].value = imported.name;
+  nodes["favorites-import-model"].value = imported.compatibility;
+  form.elements = [input];
+  form.contains = (node) => node === input;
+  input.focus();
+  const submitted = form.listeners.submit({preventDefault() {}});
+  await settle();
+  if (!saved || !releaseList || !input.disabled) throw new Error("automatic refresh was not held");
+  (moveFocus ? movedTo : body).focus();
+  releaseList({ok: false, status: listStatus});
+  await submitted;
+  const expired = listStatus === 401;
+  const expected = `Imported ${imported.name} as revision 1. `
+    + (expired ? "Sign in again to view it." : "Refresh profiles to locate it.");
+  if (notice.textContent !== expected) throw new Error(`import notice: ${notice.textContent}`);
+  const recoveryFocus = expired ? signIn : notice;
+  const expectedFocus = moveFocus ? movedTo : recoveryFocus;
+  if (signIn.hidden === expired || document.activeElement !== expectedFocus) {
+    throw new Error("sign-in or keyboard recovery did not match the read result");
+  }
+  refresh.listeners.click();
+  await settle();
+  if (nodes["favorites-selected-name"].textContent !== imported.name
+      || nodes["favorites-selected-revision"].textContent !== "Revision 1"
+      || !signIn.hidden || requests.filter(({url}) => url === IMPORT).length !== 1) {
+    throw new Error("successful manual refresh did not open the one confirmed copy");
+  }
+}
+verify().catch((error) => {
+  console.error(error.stack || error.message);
+  process.exitCode = 1;
+});
+"""
+    harness = (
+        harness.replace("__SOURCE__", repr(_text("favorites-profiles.js")))
+        .replace("__STATUS__", str(list_status))
+        .replace("__MOVE_FOCUS__", "true" if move_focus else "false")
+    )
+    result = subprocess.run(
+        ["node", "--input-type=commonjs", "--eval", harness],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
     )
     assert result.returncode == 0, result.stderr
 

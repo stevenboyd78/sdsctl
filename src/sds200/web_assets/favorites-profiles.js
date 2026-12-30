@@ -1486,6 +1486,10 @@
     const imported = `Imported ${profile.name} as revision 1.`;
     text(notice, `${imported} Refreshing profiles…`);
     const refreshed = await loadProfiles();
+    if (root.dataset.workspaceState === "profiles-login-required") {
+      text(notice, `${imported} Sign in again to view it.`);
+      return false;
+    }
     const located = refreshed && profiles.some(({profile_id}) => profile_id === profile.profile_id);
     text(notice, located ? imported : `${imported} Refresh profiles to locate it.`);
     return located;
@@ -1511,11 +1515,13 @@
     syncDraftControls();
     text(edit["import-status"], "Creating the saved profile…");
     let focusStatus = false;
+    let filesRead = false;
     try {
       const uploads = [];
       for (const file of files) {
         uploads.push({filename: file.name, content: await readImportFile(file)});
       }
+      filesRead = true;
       const response = await fetch(IMPORT_ENDPOINT, {
         method: "POST",
         cache: "no-store",
@@ -1541,15 +1547,18 @@
       focusStatus = !located;
     } catch {
       focusStatus = true;
-      text(edit["import-status"], "Could not confirm the import. Refresh profiles before retrying.");
+      text(edit["import-status"], filesRead
+        ? "Could not confirm the import. Refresh profiles before retrying."
+        : "A selected Favorites file could not be read. Choose the folder again and retry.");
     } finally {
       importBusy = false;
       syncDraftControls();
       if (focusStatus && submittedWithFocus
           && document.hasFocus() && document.activeElement === document.body) {
-        const notice = edit["import-status"];
-        notice.focus({preventScroll: true});
-        notice.scrollIntoView({block: "center"});
+        const target = root.dataset.workspaceState === "profiles-login-required"
+          ? signIn : edit["import-status"];
+        target?.focus({preventScroll: true});
+        target?.scrollIntoView({block: "center"});
       }
     }
   }
