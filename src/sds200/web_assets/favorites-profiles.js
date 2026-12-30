@@ -1413,6 +1413,7 @@
   async function downloadRevision() {
     if (activeProfile === null || downloadBusy || draft !== null || draftBusy) return;
     const profile = activeProfile;
+    const downloadGeneration = selectionGeneration;
     const downloadButton = edit["export-revision"];
     const restoreFocus = document.activeElement === downloadButton;
     const {profile_id, revision, compatibility, name} = profile;
@@ -1456,6 +1457,10 @@
       text(edit["export-status"], `Download started for ${name}, revision ${revision}.`);
     } catch (error) {
       if (error.status === 401) {
+        if (selectionGeneration !== downloadGeneration) {
+          text(edit["export-status"], `Could not download ${name}, revision ${revision}.`);
+          return;
+        }
         requireProfileSignIn();
         signIn?.focus({preventScroll: true});
       }
@@ -1463,7 +1468,8 @@
     } finally {
       downloadBusy = false;
       syncDraftControls();
-      if (restoreFocus && activeProfile === profile && !downloadButton.disabled
+      if (restoreFocus && selectionGeneration === downloadGeneration
+          && activeProfile === profile && !downloadButton.disabled
           && document.hasFocus() && document.activeElement === document.body) {
         downloadButton.focus({preventScroll: true});
       }
