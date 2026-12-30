@@ -637,6 +637,7 @@
 
       let disclosure = null;
       let caret = null;
+      let editButton = null;
       if (parentIds.has(node.node_id)) {
         disclosure = document.createElement("button");
         disclosure.type = "button";
@@ -656,6 +657,7 @@
         const action = hasEntryOperations ? "Edit" : "Rename";
         button.type = "button";
         button.className = "edit-entry";
+        button.disabled = draftBusy || draftUncertain;
         button.textContent = action;
         const parent = byId.get(node.parent_node_id);
         const system = DEPARTMENT_KINDS.has(node.kind) ? parent
@@ -706,10 +708,11 @@
             edit["entry-name"].select();
           }
         });
+        editButton = button;
         item.append(button);
       }
       content.append(item);
-      return {node, item, name, disclosure, caret, searchableName: label.toLowerCase()};
+      return {node, item, name, disclosure, caret, editButton, searchableName: label.toLowerCase()};
     });
     const noMatches = hierarchyMessage("No matching names");
     content.append(noMatches);
@@ -1278,6 +1281,9 @@
     if (edit === null) return;
     const hasDraft = draft !== null;
     const locked = draftBusy || hasDraft;
+    for (const {editButton} of hierarchyPreview?.rows ?? []) {
+      if (editButton !== null) editButton.disabled = draftBusy || draftUncertain;
+    }
     if (historyForm !== null) {
       historyRevision.disabled = locked;
       historyForm.querySelector("button").disabled = locked;
@@ -1413,6 +1419,7 @@
   async function downloadRevision() {
     if (activeProfile === null || downloadBusy || draft !== null || draftBusy) return;
     const profile = activeProfile;
+    const downloadGeneration = selectionGeneration;
     const downloadButton = edit["export-revision"];
     const restoreFocus = document.activeElement === downloadButton;
     const {profile_id, revision, compatibility, name} = profile;
@@ -1456,6 +1463,10 @@
       text(edit["export-status"], `Download started for ${name}, revision ${revision}.`);
     } catch (error) {
       if (error.status === 401) {
+        if (selectionGeneration !== downloadGeneration) {
+          text(edit["export-status"], `Could not download ${name}, revision ${revision}.`);
+          return;
+        }
         requireProfileSignIn();
         signIn?.focus({preventScroll: true});
       }
@@ -1463,7 +1474,8 @@
     } finally {
       downloadBusy = false;
       syncDraftControls();
-      if (restoreFocus && activeProfile === profile && !downloadButton.disabled
+      if (restoreFocus && selectionGeneration === downloadGeneration
+          && activeProfile === profile && !downloadButton.disabled
           && document.hasFocus() && document.activeElement === document.body) {
         downloadButton.focus({preventScroll: true});
       }
@@ -1479,9 +1491,11 @@
     });
   }
 
-  async function showImportedProfile(profile, form, notice) {
-    selectedProfileId = profile.profile_id;
-    compatibilityFilter.value = "all";
+  async function showImportedProfile(profile, form, notice, {selectImported = true} = {}) {
+    if (selectImported) {
+      selectedProfileId = profile.profile_id;
+      compatibilityFilter.value = "all";
+    }
     form.reset();
     const imported = `Imported ${profile.name} as revision 1.`;
     text(notice, `${imported} Refreshing profiles…`);
@@ -1610,6 +1624,8 @@
       text(message, "Select the configured SDS200 and enter a profile name.");
       return;
     }
+    const selectedAtSubmit = selectionGeneration;
+    const filterAtSubmit = compatibilityFilter.value;
     importBusy = true;
     syncDraftControls();
     text(message, "Reading Favorites from the SDS200…");
@@ -1644,7 +1660,10 @@
       if (response.status !== 201 || profile.compatibility !== "sds200" || profile.revision !== 1) {
         throw new Error("Unexpected imported profile");
       }
-      await showImportedProfile(profile, edit["ftp-import-form"], message);
+      await showImportedProfile(profile, edit["ftp-import-form"], message, {
+        selectImported: selectionGeneration === selectedAtSubmit
+          && compatibilityFilter.value === filterAtSubmit,
+      });
     } catch {
       text(message, "Could not confirm the import. Refresh profiles before retrying.");
     } finally {
@@ -2044,10 +2063,9 @@
   });
   hierarchySearch?.addEventListener("input", filterHierarchy);
   refresh?.addEventListener("click", () => {
-    if (!importBusy) {
-      void loadProfiles();
-      if (edit !== null) void loadFtpSource();
-    }
+    if (profilesLoading || importBusy) return;
+    void loadProfiles();
+    if (edit !== null) void loadFtpSource();
   });
   void loadProfiles();
   if (edit !== null) void loadFtpSource();

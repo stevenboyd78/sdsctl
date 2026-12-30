@@ -1227,6 +1227,94 @@ verify().catch((error) => {
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize("view_change", ["history", "filter", "none"])
+def test_configured_import_respects_view_selection_during_read(view_change: str) -> None:
+    harness = _DRAFT_WORKSPACE_HARNESS + r"""
+const viewChange = __VIEW_CHANGE__;
+const old = {...profile, name: "Original", compatibility: "sds100", revision: 2, revision_count: 2};
+const added = {...profile, name: "New copy", profile_id: "profile_identifier_000000000002"};
+const imports = "api/v1/favorites/ftp-profile-imports";
+const good = (payload, status = 200) => ({ok: true, status, json: async () => payload});
+const protocol = "sdsctl.favorites-profile-preview";
+const save = "house-sds200";
+let finishImport;
+let imported = false;
+global.fetch = async (url, options = {}) => {
+  requests.push({url, options});
+  if (url === PROFILE) return good({
+    protocol: "sdsctl.favorites-profiles", version: 1, profiles: imported ? [old, added] : [old],
+  });
+  if (url === FTP) return good({sources: [{label: save, compatibility: "sds200"}]});
+  if (url === imports) return new Promise(resolve => {
+    finishImport = () => { imported = true; resolve(good(added, 201)); };
+  });
+  if (url === PREVIEW || url === PREVIEW + "/history") {
+    const {profile_id, profile_revision} = JSON.parse(options.body);
+    const preview = {
+      ...summary(true, 0, false), source_label: profile_id, source_revision: profile_revision,
+    };
+    const history = url.endsWith("/history")
+      ? {profile: {...old, revision: 1, revision_count: 1}} : {};
+    return good({protocol, version: 1, preview, ...history}, 201);
+  }
+  if (url.endsWith("/revisions/0/nodes")) return good({
+    protocol, version: 1, workspace_id: summary(true, 0, false).workspace_id,
+    revision: 0, nodes: [previewNode],
+  });
+  throw new Error(`unexpected endpoint ${url}`);
+};
+eval(source);
+
+async function verify() {
+  await settle();
+  const model = nodes["favorites-compatibility-filter"];
+  const status = nodes["favorites-ftp-import-status"];
+  nodes["favorites-ftp-import-name"].value = added.name;
+  const importAction = nodes["favorites-ftp-import-form"].listeners.submit({preventDefault() {}});
+  await settle();
+  if (!finishImport || model.disabled) throw new Error("Expected browsing during the read");
+  if (viewChange !== "none") {
+    model.value = "sds100";
+    model.listeners.change();
+  }
+  if (viewChange === "history") {
+    nodes["favorites-history-revision"].value = "1";
+    nodes["favorites-history-form"].listeners.submit({preventDefault() {}});
+    await settle();
+  }
+  finishImport();
+  await importAction;
+  await settle();
+  const expected = {
+    history: ["Original", "Revision 1", "sds100"],
+    filter: ["Original", "Revision 2", "sds100"],
+    none: ["New copy", "Revision 1", "all"],
+  };
+  const final = [nodes["favorites-selected-name"].textContent,
+    nodes["favorites-selected-revision"].textContent, model.value];
+  if (JSON.stringify(final) !== JSON.stringify(expected[viewChange])) {
+    const actual = JSON.stringify(final);
+    throw new Error(`Configured import replaced the newer Favorites view: ${actual}`);
+  }
+  if (status.textContent !== "Imported New copy as revision 1."
+      || requests.filter(({url}) => url === imports).length !== 1) {
+    throw new Error("Expected one successful, confirmed scanner import");
+  }
+}
+verify().catch(error => { console.error(error.stack || error.message); process.exitCode = 1; });
+"""
+    harness = harness.replace("__SOURCE__", repr(_text("favorites-profiles.js")))
+    harness = harness.replace("__VIEW_CHANGE__", repr(view_change))
+    result = subprocess.run(
+        ["node", "--input-type=commonjs", "--eval", harness],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
 @pytest.mark.parametrize(
     ("list_status", "move_focus"),
     [
@@ -1444,6 +1532,11 @@ async function verify() {
       || !edit["review-draft"].disabled) {
     throw new Error("Expected editable search during pending Create");
   }
+  for (const department of [dispatch, weather]) {
+    if (!rowFor(department.name).querySelector(".edit-entry").disabled) {
+      throw new Error("Hierarchy Edit must be disabled during pending Create");
+    }
+  }
   if (changeSearch) setSearch("Weather");
   if (rowFor(dispatch.name).hidden !== changeSearch || rowFor(weather.name).hidden === changeSearch
       || matches.textContent !== "1 match") {
@@ -1463,6 +1556,11 @@ async function verify() {
   }
   if (edit["review-draft"].disabled || !edit["entry-form"].hidden) {
     throw new Error("Create did not finish");
+  }
+  for (const department of [dispatch, weather]) {
+    if (rowFor(department.name).querySelector(".edit-entry").disabled) {
+      throw new Error("Hierarchy Edit must be enabled after Create");
+    }
   }
   const writes = requests.filter(({options}) => options.method === "POST").map(({url}) => url);
   if (JSON.stringify(writes) !== JSON.stringify([PREVIEW, DRAFT, create])) {
