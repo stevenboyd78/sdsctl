@@ -637,6 +637,7 @@
 
       let disclosure = null;
       let caret = null;
+      let editButton = null;
       if (parentIds.has(node.node_id)) {
         disclosure = document.createElement("button");
         disclosure.type = "button";
@@ -656,6 +657,7 @@
         const action = hasEntryOperations ? "Edit" : "Rename";
         button.type = "button";
         button.className = "edit-entry";
+        button.disabled = draftBusy || draftUncertain;
         button.textContent = action;
         const parent = byId.get(node.parent_node_id);
         const system = DEPARTMENT_KINDS.has(node.kind) ? parent
@@ -706,10 +708,11 @@
             edit["entry-name"].select();
           }
         });
+        editButton = button;
         item.append(button);
       }
       content.append(item);
-      return {node, item, name, disclosure, caret, searchableName: label.toLowerCase()};
+      return {node, item, name, disclosure, caret, editButton, searchableName: label.toLowerCase()};
     });
     const noMatches = hierarchyMessage("No matching names");
     content.append(noMatches);
@@ -1278,6 +1281,9 @@
     if (edit === null) return;
     const hasDraft = draft !== null;
     const locked = draftBusy || hasDraft;
+    for (const {editButton} of hierarchyPreview?.rows ?? []) {
+      if (editButton !== null) editButton.disabled = draftBusy || draftUncertain;
+    }
     if (historyForm !== null) {
       historyRevision.disabled = locked;
       historyForm.querySelector("button").disabled = locked;
