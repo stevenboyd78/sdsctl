@@ -1511,11 +1511,13 @@
     syncDraftControls();
     text(edit["import-status"], "Creating the saved profile…");
     let focusStatus = false;
+    let filesRead = false;
     try {
       const uploads = [];
       for (const file of files) {
         uploads.push({filename: file.name, content: await readImportFile(file)});
       }
+      filesRead = true;
       const response = await fetch(IMPORT_ENDPOINT, {
         method: "POST",
         cache: "no-store",
@@ -1541,7 +1543,9 @@
       focusStatus = !located;
     } catch {
       focusStatus = true;
-      text(edit["import-status"], "Could not confirm the import. Refresh profiles before retrying.");
+      text(edit["import-status"], filesRead
+        ? "Could not confirm the import. Refresh profiles before retrying."
+        : "A selected Favorites file could not be read. Choose the folder again and retry.");
     } finally {
       importBusy = false;
       syncDraftControls();
