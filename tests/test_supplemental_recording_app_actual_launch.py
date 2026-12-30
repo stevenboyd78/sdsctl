@@ -21,6 +21,7 @@ from . import test_supplemental_recording_app_actual_ready as actual
 from . import test_supplemental_recording_app_begin as begins
 from . import test_supplemental_recording_app_execution as execution
 from . import test_supplemental_recording_app_finalized as finalized
+from ._supplemental_fixture_clock import read_fixture_clock
 
 bwrap, staged, mapped = actual.bwrap, actual.staged, actual.mapped
 layout, image_umask, supervised = actual.layout, actual.image_umask, actual.supervised
@@ -201,7 +202,7 @@ def test_actual_ready_cannot_begin_when_original_observer_acknowledgment_is_lost
 
 @pytest.mark.parametrize("original_launch", [True, "lost_completed", "finalized"], indirect=True)
 def test_original_app_authorization_reaches_actual_recording_without_inferred_recovery(
-    original_launch, mapped, request
+    original_launch, mapped, request, monkeypatch
 ):
     s, io = original_launch
     path = s.plan.root / "recording-ledger"
@@ -244,7 +245,12 @@ def test_original_app_authorization_reaches_actual_recording_without_inferred_re
             assert ledger.state.closed and ledger.state.acknowledgment is not None
             if mode == "finalized":
                 reader = finalized.m.AppAuthorizedFinalized(start, observer)
-                exited = reader.collect_exit()
+                clock = begins.begin.worker_exit.reconcile.plans.clock
+                raw_read = clock.read
+                # Take a fresh strict sample after shared-runner descheduling.
+                with monkeypatch.context() as patch:
+                    patch.setattr(clock, "read", lambda: read_fixture_clock(clock, read=raw_read))
+                    exited = reader.collect_exit()
                 receipt = observer.poll()
                 assert receipt.returncode == 0 and not receipt.init_exited
                 io.run.ready.close()
