@@ -90,7 +90,7 @@ def test_original_accepted_startup_borrows_clock_and_journal_through_actual_nati
     monkeypatch.setattr(owner, "poll", no_renewal)
     monkeypatch.setattr(owner, "accepted_input", no_renewal)
     actual.test_original_app_authorization_reaches_actual_recording_without_inferred_recovery(
-        original_launch, mapped, request
+        original_launch, mapped, request, monkeypatch=monkeypatch
     )
     assert original == (owner.original, owner.clock, owner.offer, service.session, s.journal)
     assert service.session.journal is s.journal

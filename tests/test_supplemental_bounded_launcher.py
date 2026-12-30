@@ -9,7 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from sds200 import cli, daemon_display_frames, daemon_quick_keys, scanner_clock
+from sds200 import cli, daemon_display_frames, daemon_quick_keys, network, scanner_clock
+from sds200 import radio as radio_module
 from sds200.daemon_display_profile import DaemonDisplayProfile
 from sds200.daemon_quick_keys import DaemonQuickKeyCache
 from sds200.daemon_runtime import DaemonRuntime, DaemonRuntimeState
@@ -38,12 +39,20 @@ POLICY = dict(continuity=True, timing=True, transition_wait=True, bounded_writes
 def trial(udp, monkeypatch):
     scanner = SDS200.from_transport(udp[0])
     clock = SimpleNamespace(now=10.0)
-    window = launcher.ReadWindow(Runtime(scanner), FIRMWARE, clock=lambda: clock.now, **POLICY)
+
+    def now():
+        return clock.now
+
+    # The fake write supplies its reply synchronously. Share the fixture clock
+    # with the native I/O deadlines so runner scheduling cannot consume it.
+    monkeypatch.setattr(network, "monotonic", now)
+    monkeypatch.setattr(radio_module, "monotonic", now)
+    window = launcher.ReadWindow(Runtime(scanner), FIRMWARE, clock=now, **POLICY)
     cache = DaemonQuickKeyCache(
         scanner,
         ENDPOINT,
         scanner.endpoint,
-        clock=lambda: clock.now,
+        clock=now,
         include_clock=True,
         allow_scoped_reads=False,
         bounded_writes=True,
