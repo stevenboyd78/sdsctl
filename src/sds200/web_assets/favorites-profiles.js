@@ -1486,6 +1486,10 @@
     const imported = `Imported ${profile.name} as revision 1.`;
     text(notice, `${imported} Refreshing profiles…`);
     const refreshed = await loadProfiles();
+    if (root.dataset.workspaceState === "profiles-login-required") {
+      text(notice, `${imported} Sign in again to view it.`);
+      return false;
+    }
     const located = refreshed && profiles.some(({profile_id}) => profile_id === profile.profile_id);
     text(notice, located ? imported : `${imported} Refresh profiles to locate it.`);
     return located;
@@ -1551,9 +1555,10 @@
       syncDraftControls();
       if (focusStatus && submittedWithFocus
           && document.hasFocus() && document.activeElement === document.body) {
-        const notice = edit["import-status"];
-        notice.focus({preventScroll: true});
-        notice.scrollIntoView({block: "center"});
+        const target = root.dataset.workspaceState === "profiles-login-required"
+          ? signIn : edit["import-status"];
+        target?.focus({preventScroll: true});
+        target?.scrollIntoView({block: "center"});
       }
     }
   }
