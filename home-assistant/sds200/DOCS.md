@@ -295,8 +295,14 @@ Scanner model and firmware are included in device metadata when available.
 
 The App does not enable `host_network`.
 
-The dashboard port is not published directly to the LAN; Home Assistant Ingress
-is the browser access boundary. Only UDP `50000` is published for SDS200 RTP.
+In the default setup, **Open Web UI** uses authenticated Home Assistant Ingress
+at your usual Home Assistant address. The Ingress port stays inside the App.
+The App publishes only UDP `50000` by default for SDS200 RTP audio.
+
+For a direct dashboard from a private-LAN browser or kiosk, use the optional
+**Advanced native HTTPS dashboard**. It requires its own TCP Network mapping,
+a TLS identity, and a dashboard password. See the
+[advanced access setup](../../docs/home-assistant-advanced-access.md#enable-a-service-safely).
 
 The daemon API, event, PCMU, recording-file, and waterfall services remain
 private Unix-domain sockets inside the App container.
