@@ -1342,6 +1342,138 @@ verify().catch(error => { console.error(error.stack || error.message); process.e
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize("discovery", ["cached", "pending-headers", "pending-body"])
+def test_configured_source_retires_when_profile_preview_requires_sign_in(discovery: str) -> None:
+    harness = _DRAFT_WORKSPACE_HARNESS + r"""
+const discovery = __DISCOVERY__;
+const first = {...profile, name: "Scanner A"};
+const second = {...profile, name: "Scanner B", profile_id: "profile_identifier_000000000002"};
+const current = {...second, revision: 2, revision_count: 2};
+const protocol = "sdsctl.favorites-profile-preview";
+const good = (payload, status = 200) => ({ok: true, status, json: async () => payload});
+const configured = label => ({sources: [{label, compatibility: "sds200"}]});
+const form = nodes["favorites-ftp-import-form"];
+const sourcePicker = nodes["favorites-ftp-import-source"];
+form.elements = [sourcePicker, nodes["favorites-ftp-import-name"]];
+const list = nodes["favorites-profile-select"];
+const refresh = nodes["favorites-profiles-refresh"];
+const signIn = nodes["favorites-sign-in"];
+const tools = nodes["favorites-ftp-import-tools"];
+let authenticated = true;
+let recovered = false;
+let completeOldRead;
+let oldSignal;
+let sourceReads = 0;
+let unexpected;
+global.fetch = async (url, options = {}) => {
+  requests.push({url, options});
+  if (url === PROFILE) return good({
+    protocol: "sdsctl.favorites-profiles", version: 1,
+    profiles: recovered ? [current, first] : [first, second],
+  });
+  if (url === FTP) {
+    sourceReads += 1;
+    if (sourceReads === 2) return good(configured("current-sds200"));
+    oldSignal = options.signal;
+    if (discovery === "pending-headers") return new Promise(resolve => {
+      completeOldRead = () => resolve(good(configured("retired-sds200")));
+    });
+    if (discovery === "pending-body") return {
+      ok: true,
+      json: () => new Promise(resolve => {
+        completeOldRead = () => resolve(configured("retired-sds200"));
+      }),
+    };
+    return good(configured("retired-sds200"));
+  }
+  if (url === PREVIEW) {
+    if (!authenticated) return {ok: false, status: 401};
+    const {profile_id, profile_revision} = JSON.parse(options.body);
+    return good({protocol, version: 1, preview: {
+      ...summary(true, 0, false), source_label: profile_id, source_revision: profile_revision,
+    }}, 201);
+  }
+  if (url === `${PREVIEW}/${summary(true, 0, false).workspace_id}/revisions/0/nodes`) {
+    return good({
+      protocol, version: 1, workspace_id: summary(true, 0, false).workspace_id,
+      revision: 0, nodes: [previewNode],
+    });
+  }
+  unexpected = url;
+  throw new Error(`Unexpected Favorites route ${url}`);
+};
+eval(source);
+
+async function verify() {
+  await settle();
+  if (nodes["favorites-selected-name"].textContent !== first.name
+      || sourceReads !== 1
+      || (discovery === "cached" ? tools.hidden || sourcePicker.value !== "retired-sds200"
+        : !tools.hidden || typeof completeOldRead !== "function")) {
+    throw new Error("Synthetic source and profile did not reach the expected starting state");
+  }
+
+  // Another tab changes the shared session before this tab opens Scanner B.
+  authenticated = false;
+  list.value = "1";
+  list.listeners.change();
+  await settle();
+  const state = document.documentElement.dataset.workspaceState;
+  if (state !== "profiles-login-required" || signIn.hidden) {
+    throw new Error("Expected the authoritative profile preview to require sign-in");
+  }
+  if (!tools.hidden || sourcePicker.options.length !== 0
+      || form.elements.some(element => !element.disabled)) {
+    throw new Error("Profile expiry retained the retired configured source");
+  }
+
+  authenticated = true;
+  recovered = true;
+  refresh.listeners.click();
+  await settle();
+  if (sourceReads !== 2 || tools.hidden || sourcePicker.value !== "current-sds200") {
+    throw new Error("The retired discovery blocked a fresh configured-source read");
+  }
+  if (completeOldRead) {
+    if (!oldSignal?.aborted) throw new Error("Obsolete source discovery was not cancelled");
+    completeOldRead();
+    await settle();
+  }
+  if (tools.hidden || sourcePicker.value !== "current-sds200" || sourcePicker.options.length !== 1
+      || sourcePicker.options[0].value !== "current-sds200"
+      || form.elements.some(element => element.disabled)) {
+    throw new Error("An obsolete discovery replaced the freshly authorized configured source");
+  }
+  const previews = requests.filter(({url}) => url === PREVIEW)
+    .map(({options}) => JSON.parse(options.body));
+  const expectedPreviews = [
+    {profile_id: first.profile_id, profile_revision: 1},
+    {profile_id: second.profile_id, profile_revision: 1},
+    {profile_id: current.profile_id, profile_revision: 2},
+  ];
+  if (!signIn.hidden || list.value !== "0"
+      || nodes["favorites-selected-name"].textContent !== current.name
+      || nodes["favorites-selected-revision"].textContent !== "Revision 2"
+      || JSON.stringify(previews) !== JSON.stringify(expectedPreviews)
+      || requests.filter(({url}) => url === PROFILE).length !== 2 || unexpected) {
+    throw new Error("Reauthentication did not open the selected profile’s current revision");
+  }
+}
+verify().catch(error => { console.error(error.stack || error.message); process.exitCode = 1; });
+"""
+    harness = harness.replace("__SOURCE__", repr(_text("favorites-profiles.js"))).replace(
+        "__DISCOVERY__", repr(discovery),
+    )
+    result = subprocess.run(
+        ["node", "--input-type=commonjs", "--eval", harness],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
 @pytest.mark.parametrize(
     ("list_status", "move_focus"),
     [

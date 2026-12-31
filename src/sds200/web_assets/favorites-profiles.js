@@ -235,7 +235,7 @@
   let downloadBusy = false;
   let importBusy = false;
   let ftpSource = null;
-  let ftpSourceLoading = false;
+  let ftpSourceRequest = null;
   let ftpComparison = null;
   let draft = null;
   let serviceTypes = Object.freeze({});
@@ -896,6 +896,10 @@
     const focused = document.activeElement;
     const restoreFocus = restoreHistoryFocus && focused && focused !== document.body
       && revisionHistory?.contains(focused);
+    ftpSourceRequest?.abort();
+    ftpSourceRequest = null;
+    ftpSource = null;
+    edit?.["ftp-import-source"].replaceChildren();
     profiles = Object.freeze([]);
     visibleProfiles = [];
     if (compatibilityFilter instanceof HTMLSelectElement) compatibilityFilter.disabled = true;
@@ -1302,7 +1306,7 @@
     syncFtpComparison();
     edit["ftp-import-tools"].hidden = hasDraft || ftpSource === null;
     for (const element of edit["ftp-import-form"].elements) {
-      element.disabled = locked || importBusy || profilesLoading || ftpSourceLoading
+      element.disabled = locked || importBusy || profilesLoading || ftpSourceRequest !== null
         || ftpSource === null || Boolean(ftpComparison?.pending);
     }
     edit["undo-draft"].hidden = !draft?.undo_count;
@@ -1578,8 +1582,9 @@
   }
 
   async function loadFtpSource() {
-    if (ftpSourceLoading || importBusy || draft !== null || draftBusy) return;
-    ftpSourceLoading = true;
+    if (ftpSourceRequest !== null || importBusy || draft !== null || draftBusy) return;
+    const controller = new AbortController();
+    ftpSourceRequest = controller;
     ftpSource = null;
     const picker = edit["ftp-import-source"];
     picker.replaceChildren();
@@ -1589,10 +1594,12 @@
         cache: "no-store",
         credentials: "same-origin",
         redirect: "error",
+        signal: controller.signal,
         headers: {Accept: "application/json", "X-SDSCTL-Favorites-Preview": "1"},
       });
-      if (!response.ok) return;
+      if (ftpSourceRequest !== controller || !response.ok) return;
       const payload = await response.json();
+      if (ftpSourceRequest !== controller) return;
       if (!payload || typeof payload !== "object" || !exactKeys(payload, ["sources"])
           || !Array.isArray(payload.sources) || payload.sources.length !== 1) return;
       const [source] = payload.sources;
@@ -1608,14 +1615,16 @@
     } catch {
       // Discovery is optional. The copied-folder import stays available.
     } finally {
-      ftpSourceLoading = false;
-      syncDraftControls();
+      if (ftpSourceRequest === controller) {
+        ftpSourceRequest = null;
+        syncDraftControls();
+      }
     }
   }
 
   async function importFtpProfile(event) {
     event.preventDefault();
-    if (ftpSource === null || ftpSourceLoading || importBusy || profilesLoading
+    if (ftpSource === null || ftpSourceRequest !== null || importBusy || profilesLoading
         || draft !== null || draftBusy || ftpComparison?.pending) return;
     const label = edit["ftp-import-source"].value;
     const name = edit["ftp-import-name"].value.trim();
