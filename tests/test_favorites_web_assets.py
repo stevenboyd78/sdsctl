@@ -946,6 +946,9 @@ verify().catch((error) => {
         pytest.param("export", 401, id="export-session-expired"),
         pytest.param("export", 503, id="export-service-unavailable"),
         pytest.param("compare", 200, id="compare-restores-focus"),
+        pytest.param("compare", 401, id="compare-session-expired"),
+        pytest.param("compare-moved", 401, id="compare-expiry-preserves-moved-focus"),
+        pytest.param("compare", 403, id="compare-forbidden-keeps-preview"),
         pytest.param("compare", 503, id="compare-error-restores-focus"),
         pytest.param("compare-moved", 200, id="compare-preserves-moved-focus"),
     ],
@@ -1044,7 +1047,8 @@ async function verifyComparison() {
   button.listeners.click();
   if (!button.disabled || !resolveComparison) throw new Error("comparison was not pending");
   body.focus(); // The browser blurs the disabled button while the request runs.
-  const movedTo = nodes["favorites-hierarchy-search"];
+  const movedTo = nodes[failureStatus === 401
+    ? "favorites-profiles-refresh" : "favorites-hierarchy-search"];
   if (scenario === "compare-moved") movedTo.focus();
 
   const ok = failureStatus === 200;
@@ -1066,10 +1070,33 @@ async function verifyComparison() {
     throw new Error("comparison lost the selected saved revision");
   }
 
+  const signIn = nodes["favorites-sign-in"];
+  if (failureStatus === 401) {
+    if (document.documentElement.dataset.workspaceState !== "profiles-login-required"
+        || nodes["favorites-selection-state"].textContent !== "Sign in required"
+        || nodes["favorites-selected-name"].textContent !== "Profile summary"
+        || nodes["favorites-metric-revision"].textContent !== "—"
+        || !button.disabled || !nodes["favorites-ftp-compare-tools"].hidden
+        || signIn.hidden || message.textContent !== "") {
+      throw new Error("expired comparison did not use the existing sign-in state");
+    }
+    const target = scenario === "compare-moved" ? movedTo : signIn;
+    if (document.activeElement !== target) {
+      throw new Error("expired comparison did not preserve expected keyboard focus");
+    }
+    if (requests.filter(({url}) => url === PROFILE).length !== 1) {
+      throw new Error("expired comparison unexpectedly reloaded the profile list");
+    }
+    return;
+  }
   const expectedMessage = ok ? "Revision 1 exactly matches desk-sds200."
+    : failureStatus === 403 ? "Sign in as an operator to compare Favorites."
     : "The Favorites reader is temporarily unavailable.";
   if (button.disabled || message.textContent !== expectedMessage) {
     throw new Error("comparison did not report the result or re-enable the action");
+  }
+  if (document.documentElement.dataset.workspaceState !== "preview-ready" || !signIn.hidden) {
+    throw new Error("ordinary comparison outcome changed profile recovery");
   }
   const expectedFocus = scenario === "compare-moved" ? movedTo : button;
   if (document.activeElement !== expectedFocus) {
