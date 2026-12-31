@@ -177,6 +177,18 @@
       <div id="favorites-export-tools" class="export-tools" hidden>
         <button id="favorites-export-revision" type="button" disabled>Download saved revision ZIP</button>
         <p id="favorites-export-status" role="status"></p>
+        <div id="favorites-usb-transfer-tools" hidden>
+          <button id="favorites-usb-transfer" type="button"
+            aria-describedby="favorites-usb-transfer-pair favorites-usb-transfer-help" disabled>
+            Download SDS100 USB transfer ZIP
+          </button>
+          <p id="favorites-usb-transfer-pair"></p>
+          <p id="favorites-usb-transfer-help">
+            For one supported conventional channel rename. On the computer with the SDS100,
+            use <code>sdsctl favorites preview-transfer</code> to review the ZIP against the target.
+          </p>
+          <p id="favorites-usb-transfer-status" role="status"></p>
+        </div>
       </div>
 
       <div id="favorites-ftp-compare-tools" class="export-tools" hidden>

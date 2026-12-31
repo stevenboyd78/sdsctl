@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 
@@ -737,6 +738,7 @@ const baseIds = [
 const editNames = [
   "edit-tools", "open-draft", "undo-draft", "reload-draft", "edit-status",
   "export-tools", "export-revision", "export-status",
+  "usb-transfer-tools", "usb-transfer", "usb-transfer-pair", "usb-transfer-status",
   "import-tools", "import-form", "import-files", "import-name", "import-model",
   "import-help", "import-status",
   "ftp-import-tools", "ftp-import-form", "ftp-import-source", "ftp-import-name",
@@ -825,6 +827,180 @@ const requests = [];
 const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
 const settle = async () => { for (let index = 0; index < 8; index += 1) await nextTurn(); };
 """
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize("scenario", (
+    "complete", "damaged", "missing_digest", "wrong_attachment", "forbidden", "expired",
+    "obsolete_complete", "obsolete_expired", "initial", "sds200", "shared", "earlier",
+    "preview_only", "no_crypto",
+))
+def test_operator_usb_transfer_download_is_bound_to_the_exact_current_sds100_pair(
+    scenario: str,
+) -> None:
+    source = _text("favorites-profiles.js")
+    shell = _text("favorites-workspace.html")
+    assert 'id="favorites-usb-transfer-tools" hidden' in shell
+    assert "sdsctl favorites preview-transfer" in shell
+    script = _DRAFT_WORKSPACE_HARNESS + r"""
+const assert = require("node:assert/strict");
+const {createHash} = require("node:crypto");
+const scenario = __SCENARIO__;
+const TRANSFER = "api/v1/favorites/profile-transfer-exports";
+profile.compatibility = ["sds200", "shared"].includes(scenario) ? scenario : "sds100";
+profile.revision = profile.revision_count = scenario === "initial" ? 1 : 4;
+if (scenario === "preview_only") body.dataset.profileEditing = "false";
+const archive = new Blob([Buffer.from("PK\x03\x04synthetic bounded transfer")]);
+const attachments = [];
+let resolveDownload = null;
+const crypto = {subtle: {
+  async digest(name, bytes) {
+    assert.equal(name, "SHA-256");
+    return Uint8Array.from(createHash("sha256").update(Buffer.from(bytes)).digest()).buffer;
+  },
+  }};
+Object.defineProperty(globalThis, "crypto", {value: scenario === "no_crypto" ? undefined : crypto});
+URL.createObjectURL = (blob) => {
+  assert.equal(blob, archive);
+  return "blob:transfer-test";
+};
+URL.revokeObjectURL = () => {};
+const createElement = document.createElement;
+document.createElement = (tag) => {
+  const element = createElement(tag);
+  if (tag === "a") element.click = () => attachments.push(element.download);
+  return element;
+};
+global.fetch = async (url, options = {}) => {
+  requests.push({url, options});
+  if (url === PROFILE) return {ok: true, status: 200, json: async () => ({
+    protocol: "sdsctl.favorites-profiles", version: 1, profiles: [profile],
+  })};
+  if (url === FTP) return {ok: false, status: 404};
+  if (url === TRANSFER) return new Promise((resolve) => { resolveDownload = resolve; });
+  if (url === PREVIEW) {
+    const selected = JSON.parse(options.body).profile_revision;
+    const preview = {...summary(true, 0, false), source_revision: selected};
+    return {ok: true, status: 201, json: async () => ({
+      protocol: "sdsctl.favorites-profile-preview", version: 1, preview,
+    })};
+  }
+  if (url.endsWith("/revisions/0/nodes")) return {ok: true, status: 200, json: async () => ({
+    protocol: "sdsctl.favorites-profile-preview", version: 1,
+    workspace_id: "workspace_preview_identifier_000001", revision: 0, nodes: [previewNode],
+  })};
+  throw new Error(`Unexpected route: ${url}`);
+};
+eval(source);
+
+async function openEarlier() {
+  nodes["favorites-history-revision"].value = "3";
+  nodes["favorites-history-form"].listeners.submit({preventDefault() {}});
+  await settle();
+  assert.equal(document.documentElement.dataset.revisionView, "history");
+}
+async function verify() {
+  await settle();
+  const button = nodes["favorites-usb-transfer"];
+  const group = nodes["favorites-usb-transfer-tools"];
+  const status = nodes["favorites-usb-transfer-status"];
+  const signIn = nodes["favorites-sign-in"];
+  assert.equal(document.documentElement.dataset.workspaceState, "preview-ready");
+  if (scenario === "preview_only") {
+    assert.equal(typeof button.listeners.click, "undefined");
+    assert.equal(resolveDownload, null);
+    return;
+  }
+  assert.equal(typeof button.listeners.click, "function");
+  if (scenario === "earlier") await openEarlier();
+  if (["earlier", "sds200", "shared", "initial"].includes(scenario)) {
+    assert.equal(group.hidden, true);
+    assert.equal(button.disabled, true);
+    button.listeners.click();
+    assert.equal(resolveDownload, null);
+    return;
+  }
+
+  assert.equal(group.hidden, false);
+  assert.equal(button.disabled, false);
+  assert.equal(
+    nodes["favorites-usb-transfer-pair"].textContent, "Revision 3 to current revision 4.",
+  );
+  button.focus();
+  button.listeners.click();
+  if (scenario === "no_crypto") {
+    assert.match(status.textContent, /HTTPS/);
+    assert.equal(resolveDownload, null);
+    return;
+  }
+  assert.equal(button.disabled, true);
+  button.listeners.click();
+  const initialRequest = requests.filter(({url}) => url === TRANSFER);
+  assert.equal(initialRequest.length, 1);
+  const traffic = initialRequest[0].options;
+  assert.deepEqual(JSON.parse(traffic.body), {
+    profile_id: profile.profile_id, baseline_revision: 3, intended_revision: 4,
+  });
+  assert.equal(traffic.method, "POST");
+  assert.equal(traffic.credentials, "same-origin");
+  assert.equal(traffic.redirect, "error");
+  assert.equal(traffic.cache, "no-store");
+  assert.equal(traffic.headers["X-SDSCTL-Favorites-Preview"], "1");
+  body.focus(); // Disabling the action can blur its original button.
+  if (scenario.startsWith("obsolete_")) await openEarlier();
+  const responseDigest = scenario === "damaged" ? "1".repeat(64) :
+    createHash("sha256").update(Buffer.from(await archive.arrayBuffer())).digest("hex");
+  const statusCode = scenario.endsWith("expired") ? 401 : scenario === "forbidden" ? 403 : 200;
+  resolveDownload({
+    status: statusCode, ok: statusCode === 200,
+    json: async () => ({detail: "Operator transfer access expired."}),
+    headers: new Headers({
+      "Content-Type": "application/zip",
+      "Content-Disposition": scenario === "wrong_attachment"
+        ? 'attachment; filename="favorites-sds100-r2-to-r3.zip"'
+        : 'attachment; filename="favorites-sds100-r3-to-r4.zip"',
+      ...(scenario === "missing_digest"
+        ? {} : {"X-SDSCTL-Favorites-Transfer-SHA256": responseDigest}),
+    }),
+    blob: async () => archive,
+  });
+  await settle();
+  if (scenario === "complete") {
+    assert.deepEqual(attachments, [`favorites-sds100-r3-to-r4-${profile.profile_id}.zip`]);
+    assert.match(status.textContent, /Preview it against the target/);
+    assert.equal(document.activeElement, button);
+    return;
+  }
+  assert.deepEqual(attachments, []);
+  if (scenario.startsWith("obsolete_")) {
+    assert.equal(group.hidden, true);
+    assert.equal(document.documentElement.dataset.revisionView, "history");
+    assert.equal(signIn.hidden, true);
+  } else if (scenario === "expired") {
+    assert.equal(document.documentElement.dataset.workspaceState, "profiles-login-required");
+    assert.equal(document.activeElement, signIn);
+  } else if (scenario === "forbidden") {
+    assert.equal(document.documentElement.dataset.workspaceState, "preview-ready");
+    assert.equal(status.textContent, "Operator transfer access expired.");
+    assert.equal(document.activeElement, button);
+  } else {
+    assert.match(status.textContent, scenario === "damaged" ? /incomplete or damaged/ : /invalid/);
+    assert.equal(button.disabled, false);
+    assert.equal(document.activeElement, button);
+  }
+}
+verify().catch((error) => { console.error(error); process.exitCode = 1; });
+"""
+    script = script.replace("__SOURCE__", json.dumps(source)).replace(
+        "__SCENARIO__", json.dumps(scenario),
+    )
+    result = subprocess.run(
+        ["node", "--input-type=commonjs", "--eval", script],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
