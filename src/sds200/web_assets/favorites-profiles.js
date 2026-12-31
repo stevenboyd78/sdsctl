@@ -1701,9 +1701,16 @@
         }),
       });
       if (ftpComparison !== comparison) return;
+      if (response.status === 401) {
+        const focus = document.activeElement;
+        requireProfileSignIn();
+        if (restoreFocus && document.hasFocus() && (focus === document.body || focus === button)) {
+          signIn?.focus();
+        }
+        return;
+      }
       if (!response.ok) {
         const failures = {
-          401: "Sign in as an operator to compare Favorites.",
           403: "Sign in as an operator to compare Favorites.",
           404: "The saved revision or configured SDS200 is unavailable.",
           422: "The comparison needs a complete saved revision and scanner copy.",
