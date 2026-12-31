@@ -638,6 +638,7 @@ class Sds200WaterfallCard extends HTMLElement {
     this._intersecting = false;
     this._api = null;
     this._ui = null;
+    this._panelSlugsKey = "";
     this._uiUnsubscribe = null;
     this._mount = 0;
     this._intersectionObserver = null;
@@ -730,8 +731,14 @@ class Sds200WaterfallCard extends HTMLElement {
           }
           this._uiUnsubscribe = unsubscribe;
         }
+        const panelSlugsKey = sds200PanelSlugs(ui).join(",");
+        const restart = panelSlugsKey !== this._panelSlugsKey;
+        this._panelSlugsKey = panelSlugsKey;
+        if (restart) {
+          this._retryIndex = 0;
+        }
         this._schedulePaint();
-        this._reconcileDemand();
+        this._reconcileDemand({restart});
       },
       {subscribe: true},
     );
@@ -760,6 +767,7 @@ class Sds200WaterfallCard extends HTMLElement {
     this._uiUnsubscribe = null;
     this._api = null;
     this._ui = null;
+    this._panelSlugsKey = "";
     this._intersecting = false;
     if (this._frameAgeTimer !== null) {
       window.clearInterval(this._frameAgeTimer);
@@ -1304,12 +1312,11 @@ class Sds200WaterfallCard extends HTMLElement {
     );
   }
 
-  _reconcileDemand() {
+  _reconcileDemand({restart = false} = {}) {
     if (this._demanded()) {
       if (
-        !this._streaming &&
-        this._controller === null &&
-        this._retryTimer === null
+        restart ||
+        (!this._streaming && this._controller === null && this._retryTimer === null)
       ) {
         void this._startStream();
       }
