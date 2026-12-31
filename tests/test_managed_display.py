@@ -279,6 +279,39 @@ def test_display_preflight_reports_only_stable_failure_class(
     assert "private runtime detail" not in captured.err
 
 
+def test_display_preflight_classifies_invalid_utf8_profiles_as_configuration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    paths = cli.resolve_configuration_paths(
+        environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc"
+    )
+    profile = paths.daemon_remote_client_profiles_file
+    contents = b'version = 1\n# private fixture \xff\n'
+    profile.parent.mkdir(parents=True)
+    profile.write_bytes(contents)
+    monkeypatch.setattr(
+        cli,
+        "inspect_managed_display_terminal",
+        lambda path: ManagedDisplayTerminal(100, 30, "compact-split"),
+    )
+    monkeypatch.setattr(
+        cli, "DaemonApiClient", lambda *args, **kwargs: pytest.fail("unexpected connection")
+    )
+
+    assert cli.main(
+        ["display-client-preflight", "--remote-profile", "private-profile"],
+        configuration_paths=paths,
+        environ={},
+    ) == MANAGED_DISPLAY_CONFIGURATION_EXIT
+
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert captured.err == "error: managed display configuration preflight failed.\n"
+    assert profile.read_bytes() == contents
+
+
 def test_display_preflight_validates_one_selected_local_audio_device(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
