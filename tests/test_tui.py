@@ -207,7 +207,9 @@ def test_tui_connection_panel_renders_optional_remote_target() -> None:
 @pytest.mark.parametrize("size", [(100, 30), (160, 45)])
 @pytest.mark.parametrize("palette", [DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME])
 @pytest.mark.parametrize("audio", [False, True])
-def test_daemon_version_remains_visible_on_both_pi_layouts(tmp_path, size, palette, audio):
+def test_daemon_version_remains_visible_on_both_pi_layouts(
+    tmp_path, monkeypatch, size, palette, audio
+):
     async def exercise() -> None:
         value = ["99.1.2"]
         clock = [100.0]
@@ -229,6 +231,16 @@ def test_daemon_version_remains_visible_on_both_pi_layouts(tmp_path, size, palet
             palette=palette,
             clock=lambda: clock[0],
         )
+
+        set_interval = app.set_interval
+
+        def pause_link_timer(interval, callback=None, **kwargs):
+            # A periodic link tick must not repair a row left stale by resize.
+            if callback == app._refresh_daemon_link:
+                kwargs["pause"] = True
+            return set_interval(interval, callback, **kwargs)
+
+        monkeypatch.setattr(app, "set_interval", pause_link_timer)
         async with app.run_test(size=size) as pilot:
             await _settle_responsive_layout(app, pilot)
             assert "Daemon: 99.1.2" in _plain(app.query_one("#connection", Static))
@@ -280,7 +292,8 @@ def test_daemon_version_remains_visible_on_both_pi_layouts(tmp_path, size, palet
             resized = (160, 45) if size == (100, 30) else (100, 30)
             await pilot.resize_terminal(*resized)
             await _settle_responsive_layout(app, pilot)
-            resized_text = _plain(app.query_one("#connection", Static))
+            connection = app.query_one("#connection", Static)
+            resized_text = _plain(connection)
             assert "Daemon: 99.2.3rc1" in resized_text
             resized_daemon_row = next(
                 line for line in resized_text.splitlines() if line.startswith("Daemon:")
@@ -289,7 +302,10 @@ def test_daemon_version_remains_visible_on_both_pi_layouts(tmp_path, size, palet
                 assert resized_daemon_row == "Daemon: 99.2.3rc1 | Link for 00:01:00"
                 assert "sdsctl-remote-daemon" not in resized_daemon_row
             else:
+                wide_row = "Daemon: 99.2.3rc1 | sdsctl-remote-daemon | Link for 00:01:00"
+                assert connection.content_region.width >= len(wide_row)
                 assert "Daemon: 99.2.3rc1 | sdsc" in resized_daemon_row
+                assert resized_daemon_row == wide_row
             assert app.query_one("#body").max_scroll_y == 0
             # Long but valid endpoint metadata cannot create a hidden row.
             # The full token remains accessible in the runtime drawer.

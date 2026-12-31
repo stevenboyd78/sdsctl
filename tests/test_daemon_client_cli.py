@@ -502,6 +502,34 @@ def test_daemon_client_remote_profile_selects_redacted_api_transport(
         assert private not in output
 
 
+def test_daemon_client_rejects_invalid_utf8_remote_profile_before_connecting(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    paths = _write_remote_profiles(tmp_path)
+    profile = paths.daemon_remote_client_profiles_file
+    contents = profile.read_bytes() + b"# bad byte: \xff\n"
+    profile.write_bytes(contents)
+    FakeDaemonApiClient.instances.clear()
+    monkeypatch.setattr(cli, "DaemonApiClient", FakeDaemonApiClient)
+
+    assert cli.main(
+        ["daemon-client", "--remote-profile", "pi-display", "status"],
+        configuration_paths=paths,
+        environ={},
+    ) == 2
+
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert captured.err == (
+        "error: Could not read remote daemon client profile configuration: "
+        "the file must be encoded as UTF-8.\n"
+    )
+    assert FakeDaemonApiClient.instances == []
+    assert profile.read_bytes() == contents
+
+
 def test_daemon_client_remote_profile_rejects_local_socket_override(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

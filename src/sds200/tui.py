@@ -223,6 +223,22 @@ def _titled_panel(
     return widget
 
 
+class _DaemonConnectionPanel(Static):
+    """Reformat the daemon row after its actual content width changes."""
+
+    def __init__(self, refresh_connection: Callable[[], None]) -> None:
+        super().__init__(id="connection", classes="panel", markup=False)
+        self.border_title = "Connection"
+        self._refresh_connection = refresh_connection
+        self._content_width = 0
+
+    def on_resize(self) -> None:
+        width = self.content_region.width
+        if width != self._content_width:
+            self._content_width = width
+            self._refresh_connection()
+
+
 _SHARED_TUI_STYLESHEET = """
     #body {
         height: 1fr;
@@ -719,7 +735,10 @@ class ScannerTuiApp(App[None]):
                     )
                 ),
             )
-            yield _titled_panel("Connection", widget_id="connection")
+            if self._daemon_version_source is None:
+                yield _titled_panel("Connection", widget_id="connection")
+            else:
+                yield _DaemonConnectionPanel(self._refresh_daemon_link)
             yield _titled_panel("Scanner", widget_id="identity")
             yield _titled_panel("System / Site", widget_id="system")
             yield _titled_panel("Channel", widget_id="channel")
