@@ -401,6 +401,11 @@
       line-height: 1.2;
     }
 
+    /* Keep the keyboard focus outline above neighboring tiles. */
+    :root[data-theme="cinematic-retro-arcade"] .radio-view-controls button:focus-visible {
+      z-index: 1;
+    }
+
     :root[data-theme="cinematic-retro-arcade"] .radio-view-controls {
       display: grid !important;
       grid-template-columns: minmax(0, 1fr) !important;

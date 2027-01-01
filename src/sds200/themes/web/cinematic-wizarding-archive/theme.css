@@ -852,6 +852,11 @@
       grid-column: auto !important;
     }
 
+    /* Keep the keyboard focus outline above neighboring tiles. */
+    :root[data-theme="cinematic-wizarding-archive"] .radio-view-controls button:focus-visible {
+      z-index: 1;
+    }
+
     :root[data-theme="cinematic-wizarding-archive"] .radio-view-controls {
       display: grid !important;
       grid-template-columns: minmax(0, 1fr) !important;
