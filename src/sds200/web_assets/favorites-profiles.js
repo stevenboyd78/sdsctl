@@ -2125,7 +2125,7 @@
       const focused = document.activeElement;
       void runDraft(async () => {
         const payload = await requestDraft(`/${operation}`, body);
-        showDraft(payload, {keepSearch: creating && hierarchySearch.value !== searchAtSubmit});
+        showDraft(payload, {keepSearch: hierarchySearch.value !== searchAtSubmit});
         text(edit["edit-status"], "Change is ready to review.");
       }, () => document.hasFocus()
         && (document.activeElement === document.body || document.activeElement === focused)
