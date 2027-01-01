@@ -15,6 +15,7 @@ from .daemon_waterfall_protocol import DAEMON_WATERFALL_DEFAULT_MAX_RECORD_BYTES
 from .exceptions import ConfigurationError
 from .logging_config import LOG_LEVEL_NAMES
 from .pcmu_protocol import PCMU_STREAM_DEFAULT_MAX_FRAME_BYTES, PCMU_STREAM_HEADER_BYTES
+from .recording_paths import RecordingPathPolicy
 from .reliability import ReconnectPolicy
 from .web_server import (
     WEB_DASHBOARD_DEFAULT_ACCESS_LOG,
@@ -96,6 +97,7 @@ APPLICATION_CONFIGURATION_FIELDS: tuple[str, ...] = (
     "web_loopback_daemon_waterfall_max_record_bytes",
     "web_loopback_daemon_recording_file_max_content_bytes",
     "tui_audio_metadata",
+    "tui_audio_template",
 )
 ENVIRONMENT_CONFIGURATION_VARIABLES: tuple[tuple[str, str], ...] = (
     ("max_xml_retries", "SDSCTL_MAX_XML_RETRIES"),
@@ -233,6 +235,7 @@ class ApplicationConfiguration:
     web_loopback_daemon_waterfall_max_record_bytes: int | None = None
     web_loopback_daemon_recording_file_max_content_bytes: int | None = None
     tui_audio_metadata: bool = False
+    tui_audio_template: str | None = None
 
     def __post_init__(self) -> None:
         _require_integer(
@@ -421,6 +424,10 @@ class ApplicationConfiguration:
         _require_integer(self.tui_audio_history_limit, label="TUI audio history limit", minimum=1)
         if not isinstance(self.tui_audio_metadata, bool):
             raise TypeError("TUI audio metadata setting must be boolean.")
+        if self.tui_audio_template is not None:
+            if not isinstance(self.tui_audio_template, str):
+                raise TypeError("TUI audio filename template must be a string.")
+            RecordingPathPolicy(template=self.tui_audio_template)
 
     @property
     def reconnect_policy(self) -> ReconnectPolicy:

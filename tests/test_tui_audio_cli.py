@@ -200,9 +200,20 @@ def test_tui_metadata_without_a_recording_destination(
         assert captured["audio_session"] is None
 
 
+@pytest.mark.parametrize(
+    ("saved_template", "explicit_template", "expected_template"),
+    [
+        (None, None, "sds200-{timestamp}.wav"),
+        ("saved-{timestamp}.WAV", None, "saved-{timestamp}.WAV"),
+        ("saved-{timestamp}.wav", "temporary-{timestamp}.wav", "temporary-{timestamp}.wav"),
+    ],
+)
 def test_tui_cli_builds_organized_audio_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    saved_template: str | None,
+    explicit_template: str | None,
+    expected_template: str,
 ) -> None:
     radio = FakeTuiRadio()
     audio_transport = FakeAudioTransport()
@@ -215,6 +226,17 @@ def test_tui_cli_builds_organized_audio_session(
         lambda *args, **kwargs: audio_transport,
     )
     monkeypatch.setattr(tui, "run_tui", lambda **kwargs: captured.update(kwargs))
+    paths = resolve_configuration_paths(
+        environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc"
+    )
+    if saved_template is not None:
+        paths.user_config_dir.mkdir(parents=True)
+        paths.user_config_file.write_text(
+            f'version = 1\n[application]\ntui_audio_template = "{saved_template}"\n',
+            encoding="utf-8",
+        )
+    destination = tmp_path / "recordings"
+    override = ["--audio-template", explicit_template] if explicit_template is not None else []
 
     result = cli.main(
         [
@@ -222,20 +244,62 @@ def test_tui_cli_builds_organized_audio_session(
             "192.0.2.25",
             "tui",
             "--audio-directory",
-            str(tmp_path),
+            str(destination),
             "--audio-organize-by",
             "scanner,date,channel",
-        ]
+            *override,
+        ],
+        configuration_paths=paths,
+        environ={},
     )
 
     assert result == 0
     session = captured["audio_session"]
     assert isinstance(session, TuiAudioSession)
+    assert session.path_policy.template == expected_template
+    assert session.path_policy.directory == destination
+    assert not destination.exists()
     assert session.path_policy.organization.components == (
         "scanner",
         "date",
         "channel",
     )
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ((), None),
+        (("--audio-output", "one.wav"), None),
+        (("--daemon-client", "--audio-directory", "recordings"), "user-{timestamp}.wav"),
+        (("--daemon-client", "--managed-display", "--audio-directory", "recordings"), None),
+        (
+            (
+                "--daemon-client", "--managed-display", "--audio-directory", "recordings",
+                "--audio-template", "managed-{timestamp}.wav",
+            ),
+            "managed-{timestamp}.wav",
+        ),
+    ],
+)
+def test_saved_recording_filename_template_respects_launch_destination(
+    tmp_path: Path, options: tuple[str, ...], expected: str | None,
+) -> None:
+    paths = resolve_configuration_paths(
+        environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc"
+    )
+    paths.system_config_dir.mkdir()
+    paths.user_config_dir.mkdir(parents=True)
+    for name, path in (("system", paths.system_config_file), ("user", paths.user_config_file)):
+        path.write_text(
+            f'version = 1\n[application]\ntui_audio_template = "{name}-{{timestamp}}.wav"\n',
+            encoding="utf-8",
+        )
+    args = cli.build_parser(suppress_configuration_defaults=True).parse_args(["tui", *options])
+
+    cli._apply_cli_configuration(args, paths=paths, environ={})
+
+    assert args.audio_template == expected
 
 
 def test_tui_audio_organization_requires_directory(

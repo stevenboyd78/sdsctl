@@ -756,7 +756,10 @@ with `--audio-buffer-ms`.
 Press `R` to start and stop recordings. Directory mode generates local-time names
 such as `sds200-20260729-025501.wav`; collisions add `-2`, `-3`, and later suffixes.
 Use `--audio-template` to replace the basename while retaining the required
-`{timestamp}` field.
+`{timestamp}` field. To reuse the template for future user-launched sessions
+with `--audio-directory`, set
+[`tui_audio_template`](configuration.md#tui-playback-buffer-and-recording-history)
+in your application configuration.
 
 Add `--audio-organize-by` with an ordered comma-separated subset of `scanner`,
 `date`, `system`, `department`, `site`, and `channel` to place new recordings in
