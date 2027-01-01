@@ -13,10 +13,11 @@ import os
 import select
 import signal
 import subprocess
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
@@ -104,7 +105,18 @@ def native_engine(
             run=None,
             begun=False,
             ledger=None,
+            relay_started=Event(),
+            completion_deadline=None,
         )
+
+        real_started = io.returned.Relay.started
+
+        def acknowledge_started(relay):
+            result = real_started(relay)
+            if relay.ledger is state.ledger:
+                state.completion_deadline = min(relay.ledger.state.finish_by, relay.plan.finish_by)
+                state.relay_started.set()
+            return result
 
         def metadata(peer, request):
             value = engine.intents.metadata(state)
@@ -152,9 +164,18 @@ def native_engine(
                         raw = io.operator.w.encode(begin)
                         state.operator.stdin.write(io.operator.w.HEADER.pack(len(raw)) + raw)
                         state.operator.stdin.flush()
-                        for _ in range(3):
-                            message = io.wire_message(state)
-                            if fault != "lost_completed" or message["phase"] == "started":
+                        for phase in ("started", "completed", "exited"):
+                            if phase == "completed":
+                                # Borrow the original finish bound after the
+                                # receiver has acknowledged the real Started frame.
+                                start_by = state.ledger.state.start_by
+                                assert state.relay_started.wait(max(0, start_by - time.monotonic()))
+                                assert state.completion_deadline is not None
+                                message = io.wire_message(state, deadline=state.completion_deadline)
+                            else:
+                                message = io.wire_message(state)
+                            assert message["phase"] == phase
+                            if fault != "lost_completed" or phase == "started":
                                 retained.sendall(
                                     engine.attached.stream.segment(
                                         engine.attached.stream.app(message)
@@ -205,10 +226,15 @@ def native_engine(
         if recording:
             handlers.append(exited)
         original_error = None
-        with engine.engine(state, monkeypatch, handlers, make_client=not controller) as (
-            client,
-            requests,
+        with (
+            monkeypatch.context() as fixture,
+            engine.engine(state, monkeypatch, handlers, make_client=not controller) as (
+                client,
+                requests,
+            ),
         ):
+            if recording:
+                fixture.setattr(io.returned.Relay, "started", acknowledge_started)
             try:
                 state.client, state.requests = client, requests
                 try:
