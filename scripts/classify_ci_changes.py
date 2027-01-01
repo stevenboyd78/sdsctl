@@ -5,8 +5,10 @@ Documentation-only changes may omit the expensive Python and browser-namespace
 matrices. Pull requests confined to the dedicated Favorites subsystem may use
 its focused component and shared-boundary matrix, with an optional root
 changelog entry. Only the dedicated editor assets can also omit the shared
-Dashboard and Mimic browser audits. Every push, unknown, mixed, empty, or
-manually dispatched scope keeps the complete validation suite.
+Dashboard and Mimic browser audits. Pull requests are compared against their
+verified CI checkout, or their unique merge base for local comparisons. Every
+push, unknown, mixed, empty, or manually dispatched
+scope keeps the complete validation suite.
 """
 
 from __future__ import annotations
@@ -161,7 +163,28 @@ def changed_paths(repo: Path, base: str, head: str) -> tuple[str, ...]:
     return tuple(os.fsdecode(raw_path) for raw_path in result.stdout.split(b"\0") if raw_path)
 
 
-def decide_scope(*, event: str, base: str, head: str, repo: Path) -> ScopeDecision:
+def pull_request_merge_base(repo: Path, base: str, head: str) -> str | None:
+    """Find the sole common ancestor suitable for a pull request comparison."""
+
+    git = ("git", "-C", str(repo))
+    shallow = subprocess.run(
+        (*git, "rev-parse", "--is-shallow-repository"), check=True, capture_output=True
+    )
+    if shallow.stdout.strip() != b"false":
+        return None
+
+    result = subprocess.run(
+        (*git, "merge-base", "--all", "--", base, head), check=True, capture_output=True
+    )
+    merge_bases = result.stdout.splitlines()
+    if len(merge_bases) != 1:
+        return None
+    return merge_bases[0].decode("ascii")
+
+
+def decide_scope(
+    *, event: str, base: str, head: str, repo: Path, tested_merge: str | None = None
+) -> ScopeDecision:
     """Resolve the event's comparison and return its conservative CI scope."""
 
     if event not in {"push", "pull_request"}:
@@ -171,7 +194,30 @@ def decide_scope(*, event: str, base: str, head: str, repo: Path) -> ScopeDecisi
     if base == ZERO_SHA:
         return ScopeDecision(True, "full", "the push has no usable before revision")
     try:
-        paths = changed_paths(repo, base, head)
+        comparison_base = base
+        comparison_head = head
+        if event == "pull_request" and tested_merge is not None:
+            # Compare the tree CI checks out against its first parent. The two
+            # topic tips would also include reversed changes from the base.
+            graph = subprocess.run(
+                ("git", "-C", str(repo), "rev-list", "--parents", "-1", "HEAD"),
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.split()
+            if graph != [tested_merge, base, head]:
+                return ScopeDecision(
+                    True, "full", "the checked-out PR merge or its ordered parents differ"
+                )
+            comparison_head = tested_merge
+        elif event == "pull_request":
+            merge_base = pull_request_merge_base(repo, base, head)
+            if merge_base is None:
+                return ScopeDecision(
+                    True, "full", "pull request ancestry could not be determined safely"
+                )
+            comparison_base = merge_base
+        paths = changed_paths(repo, comparison_base, comparison_head)
     except (OSError, subprocess.CalledProcessError):
         return ScopeDecision(
             True,
@@ -205,6 +251,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--event", required=True)
     parser.add_argument("--base", default="")
     parser.add_argument("--head", default="")
+    parser.add_argument("--tested-merge")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--github-output", type=Path)
     return parser.parse_args(argv)
@@ -217,6 +264,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         base=args.base,
         head=args.head,
         repo=args.repo,
+        tested_merge=args.tested_merge,
     )
     if args.github_output is not None:
         write_github_output(args.github_output, decision)
