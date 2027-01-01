@@ -372,3 +372,47 @@
 
 @media (prefers-reduced-motion: reduce) { :root[data-theme="cinematic-retro-arcade"] *, :root[data-theme="cinematic-retro-arcade"] *::before, :root[data-theme="cinematic-retro-arcade"] *::after { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) { :root[data-theme="cinematic-retro-arcade"] { --background: Canvas; --surface: Canvas; --surface-emphasis: Canvas; --text: CanvasText; --muted: CanvasText; --border: CanvasText; --accent: Highlight; --accent-strong: Highlight; --focus: Highlight; } :root[data-theme="cinematic-retro-arcade"] :is(.site-header, .workspace-shell, .workspace-tabs, .workspace-deck, [data-workspace-pane], .panel, .radio-view-controls, .radio-field-groups) { background: Canvas; box-shadow: none; } :root[data-theme="cinematic-retro-arcade"] .site-header::after { display: none; } }
+
+@layer sdsctl-viewport-contract {
+  @media (width < 352px) and (height < 480px) {
+    :root[data-theme="cinematic-retro-arcade"] .workspace-shell {
+      container: retro-compact / inline-size;
+    }
+  }
+
+  @container retro-compact (inline-size <= 280px) {
+    /* Keep the tabs from covering Activity when enlarged text needs more rows. */
+    :root[data-theme="cinematic-retro-arcade"] .workspace-tabs {
+      position: static !important;
+      display: grid !important;
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+
+    /* Keep the compact tab bar static while a workspace pane has keyboard focus. */
+    :root[data-theme="cinematic-retro-arcade"]
+      .workspace-shell:has(> .workspace-deck :focus-visible) > .workspace-tabs {
+      position: static !important;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] .workspace-tabs [role="tab"] {
+      grid-column: auto !important;
+      min-height: 44px !important;
+      padding-block: 0.15em !important;
+      line-height: 1.2;
+    }
+
+    /* Keep the keyboard focus outline above neighboring tiles. */
+    :root[data-theme="cinematic-retro-arcade"] .radio-view-controls button:focus-visible {
+      z-index: 1;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] .radio-view-controls {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    :root[data-theme="cinematic-retro-arcade"] .radio-view-controls [role="group"] {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+  }
+}

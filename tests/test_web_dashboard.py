@@ -824,6 +824,120 @@ def test_static_file_preview_lists_each_cinematic_theme_once() -> None:
     assert set(cinematic_ids) == expected
 
 
+def _theme_css_rules(stylesheet: str) -> dict[tuple[str, ...], set[str]]:
+    """Read rule headers and declaration text, including media and container scope."""
+    tokens = re.compile(r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|/\*.*?\*/|[{};])""", re.S)
+    stylesheet = tokens.sub(
+        lambda token: " " if token[0].startswith("/*") else token[0], stylesheet
+    )
+    scopes: list[str] = []
+    declarations: list[set[str]] = []
+    rules: dict[tuple[str, ...], set[str]] = {}
+    start = 0
+    for token in tokens.finditer(stylesheet):
+        if token[0] not in ("{", "}", ";"):
+            continue
+        text = " ".join(stylesheet[start : token.start()].split())
+        start = token.end()
+        if token[0] == "{":
+            scopes.append(text)
+            declarations.append(set())
+        elif scopes:
+            name, colon, value = text.partition(":")
+            if colon and re.fullmatch(r"[a-z-]+", name, re.I):
+                declarations[-1].add(f"{name.lower()}: {value.strip()}")
+            if token[0] == "}":
+                rule = declarations.pop()
+                if rule:
+                    rules.setdefault(tuple(scopes), set()).update(rule)
+                scopes.pop()
+    assert not scopes
+    return rules
+
+
+def _assert_bounded_theme_scrolling(theme: str, stylesheet: str) -> None:
+    """Require each theme-owned vertical scrollport to have a reviewed owner and scope."""
+    rules = _theme_css_rules(stylesheet)
+    layer = "@layer sdsctl-viewport-contract"
+    root = f':root[data-theme="{theme}"]'
+    ranger = "cinematic-national-parks"
+    noir = "cinematic-noir-detective"
+    wizarding = "cinematic-wizarding-archive"
+    activity = f"{root} #radio-activity-panel"
+    activity_rows = "grid-template-rows: auto auto auto auto minmax(min-content, 1fr) !important"
+    visible_children = "overflow: visible !important"
+    ranger_scope = (
+        layer,
+        "@media (min-width: 1280px) and (height < 720px) and (forced-colors: none)",
+    )
+    noir_scope = (
+        layer,
+        (
+            "@media (width >= 1280px) and ((height < 720px) or (aspect-ratio < 3 / 2) "
+            "or (forced-colors: active))"
+        ),
+    )
+    archive_scope = (
+        layer,
+        "@media (min-width: 1280px) and (min-height: 28rem) and (min-aspect-ratio: 3/2)",
+    )
+    library_scope = (layer, "@media (1000px <= width <= 1400px)")
+    library_container = (*library_scope, "@container wizarding-recordings (width < 44em)")
+    ranger_activity = f'{activity}[data-active-radio-group="special"]'
+    noir_activity = (
+        f'{activity}:is([data-active-radio-group="identity"], [data-active-radio-group="special"])'
+    )
+    archive_activity = (
+        f'{activity}:is([data-active-radio-group="rf"], [data-active-radio-group="special"])'
+    )
+    library = f"{root} .recording-library-panel"
+    children = " :is(.radio-field-groups, .radio-field-group)"
+    contracts = {
+        (ranger, (*ranger_scope, ranger_activity)): (
+            ((*ranger_scope, ranger_activity), activity_rows),
+            ((*ranger_scope, ranger_activity + children), visible_children),
+        ),
+        (noir, (*noir_scope, noir_activity)): (
+            ((*noir_scope, noir_activity), activity_rows),
+            ((*noir_scope, noir_activity + children), visible_children),
+        ),
+        (wizarding, (*archive_scope, archive_activity)): (
+            ((*archive_scope, "@media (height > 38rem)", archive_activity), activity_rows),
+        ),
+        (wizarding, (*library_container, library)): (
+            (
+                (*library_scope, f"{root} .workspace-deck:has(> #pane-recordings:not([hidden]))"),
+                "container: wizarding-recordings / inline-size",
+            ),
+            ((*library_container, library), "grid-template-rows: auto max-content !important"),
+            (
+                (*library_container, library + " :is(.recording-library, .recording-list)"),
+                visible_children,
+            ),
+        ),
+    }
+    for scope, declarations in rules.items():
+        for declaration in declarations:
+            property_name, value = declaration.split(": ", 1)
+            if property_name not in ("overflow", "overflow-y"):
+                continue
+            terms = re.sub(r"\s*!\s*important$", "", value.lower()).split()
+            if not terms or terms[-1] not in ("auto", "scroll"):
+                continue
+            assert (theme, scope) in contracts, (theme, scope, declaration)
+            assert declaration == "overflow-y: auto !important", (theme, scope, declaration)
+            assert {
+                item for item in declarations if item.startswith(("overflow: ", "overflow-y: "))
+            } == {
+                declaration,
+            }, (theme, scope)
+            for required_scope, required in contracts[theme, scope]:
+                name = required.split(":", 1)[0]
+                properties = (name + ": ", "overflow-y: ") if name == "overflow" else (name + ": ",)
+                related = {
+                    item for item in rules.get(required_scope, set()) if item.startswith(properties)
+                }
+                assert related == {required}, (theme, required_scope, required, related)
 def test_web_dashboard_serves_packaged_static_assets() -> None:
     def forbidden_factory() -> FakeDaemonApiClient:
         raise AssertionError("static assets must not connect to the daemon")
@@ -1040,7 +1154,7 @@ def test_web_dashboard_serves_packaged_static_assets() -> None:
         assert "@media (forced-colors: active)" in text
         assert ".dashboard-grid > .panel" not in text
         assert ".panel:nth-child" not in text
-        assert "overflow-y: auto" not in text
+        _assert_bounded_theme_scrolling(identifier, text)
         assert "height: 100dvh" not in text
 
     for decorative_text in (
