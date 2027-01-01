@@ -139,6 +139,38 @@ def test_pcm_stream_sink_surfaces_invalid_writer_progress() -> None:
     os.close(read_fd)
 
 
+@pytest.mark.parametrize("failed", [False, True], ids=["stopped", "failed"])
+def test_pcm_stream_sink_accounts_for_offers_refused_after_shutdown(failed: bool) -> None:
+    read_fd, output = pipe_stream()
+    try:
+        with output:
+            sink = PcmStreamSink(output, fd_write=lambda _fd, _data: 0)
+            sink.start()
+            if failed:
+                sink.submit_pcm(b"\x01\x00")
+                assert sink.wait(timeout=1.0)
+                with pytest.raises(AudioOutputError, match="PCM stream sink failed"):
+                    sink.submit_pcm(b"\x02\x00\x03\x00")
+                with pytest.raises(AudioOutputError, match="no forward progress"):
+                    sink.stop()
+            else:
+                sink.stop()
+                with pytest.raises(RuntimeError, match="PCM stream sink is stopping"):
+                    sink.submit_pcm(b"\x02\x00\x03\x00")
+
+            snapshot = sink.snapshot()
+            assert not snapshot.running
+            assert not snapshot.reader_closed
+            assert (snapshot.error is not None) == failed
+            assert snapshot.statistics.bytes_submitted == (6 if failed else 4)
+            assert snapshot.statistics.bytes_written == 0
+            assert snapshot.statistics.queued_bytes == 0
+            assert snapshot.statistics.bytes_dropped == snapshot.statistics.bytes_submitted
+            assert snapshot.statistics.overflows == 0
+    finally:
+        os.close(read_fd)
+
+
 def test_pcm_stream_sink_shutdown_interrupts_nonwritable_output() -> None:
     read_fd, output = pipe_stream()
 
