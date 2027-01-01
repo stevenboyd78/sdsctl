@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import errno
+import math
 import os
 import select
 import signal
@@ -66,7 +67,10 @@ class PcmStreamSink:
         if poll_interval >= stop_timeout:
             raise ValueError("PCM stream poll interval must be shorter than stop timeout.")
 
-        capacity = max(PCM_SAMPLE_WIDTH, int(_PCM_BYTES_PER_SECOND * buffer_seconds))
+        capacity_bytes = _PCM_BYTES_PER_SECOND * buffer_seconds
+        if isinstance(capacity_bytes, float) and not math.isfinite(capacity_bytes):
+            raise ValueError("PCM stream buffer must have a finite byte capacity.")
+        capacity = max(PCM_SAMPLE_WIDTH, int(capacity_bytes))
         self.output = output
         self._name = name
         self.buffer_seconds = buffer_seconds
