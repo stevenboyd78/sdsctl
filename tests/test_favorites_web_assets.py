@@ -1767,17 +1767,25 @@ verify().catch((error) => {
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
 @pytest.mark.parametrize(
-    "change_search",
+    ("operation", "pending_query"),
     [
-        pytest.param(True, id="new-query"),
-        pytest.param(False, id="unchanged-query"),
+        pytest.param("create-channel", "Weather", id="create-newer-query"),
+        pytest.param("create-channel", None, id="create-unchanged-query"),
+        pytest.param("rename", "Weather", id="rename-newer-query"),
+        pytest.param("rename", None, id="rename-unchanged-query"),
+        pytest.param("rename", "Updated", id="rename-query-matches-new-label"),
+        pytest.param("rename", "Library", id="rename-query-still-empty-with-appearance-focus"),
     ],
 )
-def test_create_channel_only_preserves_a_search_changed_while_pending(
-    change_search: bool,
+def test_draft_entry_only_preserves_a_search_changed_while_pending(
+    operation: str,
+    pending_query: str | None,
 ) -> None:
     harness = _DRAFT_WORKSPACE_HARNESS + r"""
-const changeSearch = __CHANGE_SEARCH__;
+const pendingQuery = __PENDING_QUERY__;
+const changeSearch = pendingQuery !== null;
+const operation = __OPERATION__;
+const creating = operation === "create-channel";
 const system = {
   ...previewNode,
   node_id: "node_identifier_000000000002",
@@ -1803,15 +1811,19 @@ const channel = {
   kind: "conventional_channel",
   name: "New Dispatch",
 };
+const editedName = creating ? channel.name : "Updated Dispatch Department";
 const draftPayload = (dirty) => ({
   draft: summary(false, dirty ? 1 : 0, dirty),
   nodes: [{...previewNode, list_file: "f_000001.hpd", child_count: 1}, system,
-    {...dispatch, child_count: dirty ? 1 : 0}, weather, ...(dirty ? [channel] : [])],
+    {...dispatch,
+      name: dirty && !creating ? editedName : dispatch.name,
+      child_count: dirty && creating ? 1 : 0,
+    }, weather, ...(dirty && creating ? [channel] : [])],
   channel_service_types: {"1": "Law Dispatch"},
 });
-const create = `${DRAFT}/${WORKSPACE}/create-channel`;
+const mutate = `${DRAFT}/${WORKSPACE}/${operation}`;
 const success = (payload) => ({ok: true, status: 200, json: async () => payload});
-let completeCreate;
+let completeMutation;
 global.fetch = async (url, options = {}) => {
   requests.push({url, options});
   if (url === PROFILE) {
@@ -1827,18 +1839,23 @@ global.fetch = async (url, options = {}) => {
     workspace_id: summary(true, 0, false).workspace_id, revision: 0, nodes: [previewNode],
   });
   if (url === DRAFT) return success(draftPayload(false));
-  if (url === create) {
+  if (url === mutate) {
     return new Promise((resolve) => {
-      completeCreate = () => resolve(success(draftPayload(true)));
+      completeMutation = () => resolve(success(draftPayload(true)));
     });
   }
   throw new Error(`unexpected endpoint ${url}`);
 };
 
+const appearance = new FakeSelect();
+nodes["favorites-appearance-select"] = appearance;
 eval(source);
 const hierarchy = nodes["favorites-hierarchy"];
 const search = nodes["favorites-hierarchy-search"];
 const matches = nodes["favorites-hierarchy-results"];
+const noMatchNotice = () => hierarchy.children.find(
+  (item) => item.children.includes("No matching names"),
+);
 const edit = Object.fromEntries(editNames.map((name) => [name, nodes[`favorites-${name}`]]));
 const rowFor = (name) => hierarchy.children.find((row) =>
   row.querySelector(".edit-entry")?.attributes["aria-label"]?.startsWith(`Edit ${name}`));
@@ -1855,56 +1872,90 @@ async function verify() {
   if (edit["entry-operation"].value !== "create-channel") {
     throw new Error("Create was not available");
   }
-  edit["entry-name"].value = channel.name;
-  edit["channel-value"].value = "155.125001";
-  edit["new-channel-service-type"].value = "1";
-  edit["new-channel-service-type"].listeners.change();
+  if (creating) {
+    edit["channel-value"].value = "155.125001";
+    edit["new-channel-service-type"].value = "1";
+    edit["new-channel-service-type"].listeners.change();
+  } else {
+    edit["entry-operation"].value = operation;
+    edit["entry-operation"].listeners.change();
+  }
+  edit["entry-name"].value = editedName;
   setSearch("Dispatch");
-  if (edit["entry-apply"].disabled || !rowFor(weather.name).hidden) throw new Error("Create setup");
+  if (edit["entry-apply"].disabled || !rowFor(weather.name).hidden) {
+    throw new Error("Draft entry setup");
+  }
+  edit["entry-apply"].focus();
   edit["entry-form"].listeners.submit({preventDefault() {}});
   await settle();
-  if (!completeCreate || search.disabled || !edit["entry-apply"].disabled
+  if (!completeMutation || search.disabled || !edit["entry-apply"].disabled
       || !edit["review-draft"].disabled) {
-    throw new Error("Expected editable search during pending Create");
+    throw new Error("Expected editable search during a pending draft change");
   }
   for (const department of [dispatch, weather]) {
     if (!rowFor(department.name).querySelector(".edit-entry").disabled) {
       throw new Error("Hierarchy Edit must be disabled during pending Create");
     }
   }
-  if (changeSearch) setSearch("Weather");
-  if (rowFor(dispatch.name).hidden !== changeSearch || rowFor(weather.name).hidden === changeSearch
-      || matches.textContent !== "1 match") {
-    throw new Error("Search did not filter while Create was pending");
+  const matchesRenamedLabel = pendingQuery === "Updated";
+  const queryStaysEmpty = pendingQuery === "Library";
+  const noMatchBefore = matchesRenamedLabel || queryStaysEmpty;
+  if (changeSearch) {
+    search.focus();
+    setSearch(pendingQuery);
   }
-  completeCreate();
+  if (queryStaysEmpty) appearance.focus();
+  if (rowFor(dispatch.name).hidden !== changeSearch
+      || rowFor(weather.name).hidden !== (pendingQuery !== "Weather")
+      || matches.textContent !== (noMatchBefore ? "0 matches" : "1 match")
+      || noMatchNotice().hidden === noMatchBefore) {
+    throw new Error("Search did not filter while the draft change was pending");
+  }
+  completeMutation();
   await settle();
-  const expectedSearch = changeSearch ? "Weather" : "";
+  const expectedSearch = pendingQuery ?? "";
   if (search.value !== expectedSearch) {
     throw new Error(changeSearch
-      ? "Create completion cleared a newer hierarchy search"
-      : "Create completion retained an unchanged hierarchy search");
+      ? `${operation} completion cleared a newer hierarchy search`
+      : `${operation} completion retained an unchanged hierarchy search`);
   }
-  if (rowFor(dispatch.name).hidden !== changeSearch || rowFor(weather.name).hidden
-      || matches.textContent !== (changeSearch ? "1 match" : "")) {
-    throw new Error("Create completion did not render the expected hierarchy filter");
+  const updatedDispatch = rowFor(creating ? dispatch.name : editedName);
+  if (updatedDispatch.hidden !== (pendingQuery === "Weather" || queryStaysEmpty)
+      || rowFor(weather.name).hidden !== (matchesRenamedLabel || queryStaysEmpty)
+      || matches.textContent !== (queryStaysEmpty ? "0 matches" : changeSearch ? "1 match" : "")
+      || noMatchNotice().hidden === queryStaysEmpty) {
+    throw new Error("The draft change did not render the expected hierarchy filter");
+  }
+  if (changeSearch && document.activeElement !== (queryStaysEmpty ? appearance : search)) {
+    throw new Error("The draft change moved deliberately chosen hierarchy search focus");
+  }
+  if (queryStaysEmpty) {
+    const requestCount = requests.length;
+    setSearch("");
+    if (updatedDispatch.hidden || rowFor(weather.name).hidden || !noMatchNotice().hidden
+        || matches.textContent !== "" || requests.length !== requestCount) {
+      throw new Error("Clearing the query did not reveal the renamed row without a request");
+    }
   }
   if (edit["review-draft"].disabled || !edit["entry-form"].hidden) {
-    throw new Error("Create did not finish");
+    throw new Error("The draft change did not finish");
   }
-  for (const department of [dispatch, weather]) {
-    if (rowFor(department.name).querySelector(".edit-entry").disabled) {
+  for (const row of [updatedDispatch, rowFor(weather.name)]) {
+    if (row.querySelector(".edit-entry").disabled) {
       throw new Error("Hierarchy Edit must be enabled after Create");
     }
   }
   const writes = requests.filter(({options}) => options.method === "POST").map(({url}) => url);
-  if (JSON.stringify(writes) !== JSON.stringify([PREVIEW, DRAFT, create])) {
-    throw new Error("Create unexpectedly sent another request");
+  if (JSON.stringify(writes) !== JSON.stringify([PREVIEW, DRAFT, mutate])) {
+    throw new Error("The draft change unexpectedly sent another request");
   }
-  const sent = JSON.parse(requests.find(({url}) => url === create).options.body);
-  if (sent.revision !== 0 || sent.node_id !== dispatch.node_id || sent.value !== "155.125001"
-      || sent.name !== channel.name || sent.service_type !== "1") {
-    throw new Error("Search changed the pending Create destination or payload");
+  const sent = JSON.parse(requests.find(({url}) => url === mutate).options.body);
+  if (sent.revision !== 0 || sent.node_id !== dispatch.node_id || sent.name !== editedName) {
+    throw new Error("Search changed the pending draft destination or name");
+  }
+  if (creating ? (sent.value !== "155.125001" || sent.service_type !== "1")
+      : Object.hasOwn(sent, "value") || Object.hasOwn(sent, "service_type")) {
+    throw new Error("Search changed which fields the draft request submitted");
   }
 }
 verify().catch((error) => {
@@ -1912,8 +1963,10 @@ verify().catch((error) => {
   process.exitCode = 1;
 });
 """
-    harness = harness.replace("__SOURCE__", repr(_text("favorites-profiles.js"))).replace(
-        "__CHANGE_SEARCH__", "true" if change_search else "false"
+    harness = (
+        harness.replace("__SOURCE__", repr(_text("favorites-profiles.js")))
+        .replace("__PENDING_QUERY__", repr(pending_query) if pending_query is not None else "null")
+        .replace("__OPERATION__", repr(operation))
     )
     result = subprocess.run(
         ["node", "--input-type=commonjs", "--eval", harness],
