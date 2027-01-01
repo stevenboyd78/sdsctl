@@ -393,3 +393,40 @@ def test_asterisk_moh_rejects_saved_stop_timeout_below_worker_polling(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "poll interval must be shorter than stop timeout" in captured.err
+
+
+@pytest.mark.parametrize("source", ("toml", "cli"))
+def test_asterisk_moh_rejects_pcm_capacity_overflow_before_streaming(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    source: str,
+) -> None:
+    paths = resolve_configuration_paths(
+        environ={}, home=tmp_path / "home", system_config_dir=tmp_path / "etc"
+    )
+    args = ["--host", "192.0.2.25", "asterisk-moh"]
+    config = "version = 1\n[application]\n"
+    if source == "toml":
+        config += "asterisk_moh_buffer_seconds = 1e308\n"
+    else:
+        args.extend(("--buffer-seconds", "1e308"))
+    paths.system_config_dir.mkdir()
+    paths.system_config_file.write_text(config, encoding="utf-8")
+
+    def unexpected_socket(*args: object, **kwargs: object) -> None:
+        pytest.fail("Invalid MOH buffer must stop startup before opening a socket.")
+
+    transport = FakeNetworkAudioTransport()
+    output = BytesIO()
+    monkeypatch.setattr(cli, "NetworkAudioTransport", lambda *args, **kwargs: transport)
+    monkeypatch.setattr(cli, "_stdout_binary_stream", lambda: output)
+    monkeypatch.setattr("socket.socket", unexpected_socket)
+
+    assert cli.main(args, configuration_paths=paths, environ={}) == 2
+    assert not transport.started
+    assert output.getvalue() == b""
+    assert paths.system_config_file.read_text(encoding="utf-8") == config
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "PCM stream buffer must have a finite byte capacity" in captured.err
