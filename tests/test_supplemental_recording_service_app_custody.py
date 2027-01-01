@@ -189,6 +189,7 @@ def setup(
     executions=None,
     containers=None,
     request_handler=None,
+    stable_deadline_capture=False,
 ):
     with child() as normal, child() as candidate:
         values = {
@@ -219,7 +220,20 @@ def setup(
 
         monkeypatch.setattr(m.processes, "read_identity", identity)
         with deadline_tests.original_link(prepared, monkeypatch, short=short) as link:
-            watch = m.deadlines.DeadlineWatch(link)
+            if stable_deadline_capture:
+                # The four-command fixture exercises cross-process dispatch. Keep
+                # real timers and restore the operation clock after construction.
+                source_time = m.deadlines.time
+                now = source_time.monotonic()
+                with monkeypatch.context() as capture:
+                    capture.setattr(
+                        m.deadlines,
+                        "time",
+                        deadline_tests.operation_clock(source_time, lambda: now),
+                    )
+                    watch = m.deadlines.DeadlineWatch(link)
+            else:
+                watch = m.deadlines.DeadlineWatch(link)
             try:
                 with server(
                     tmp_path,

@@ -289,7 +289,7 @@ def record(binding):
 
 
 @contextmanager
-def setup(prepared, projection, tmp_path, monkeypatch):
+def setup(prepared, projection, tmp_path, monkeypatch, *, stable_deadline_capture=False):
     _, raw = old.plan_tests.projected_plan(projection)
     previous = json.loads(prepared.plan.raw)
     raw.update({key: previous[key] for key in ("boot", "original_clock", "deadlines")})
@@ -351,6 +351,7 @@ def setup(prepared, projection, tmp_path, monkeypatch):
         executions=executions,
         containers={old.m.platform.CLI: cli},
         request_handler=mutate,
+        stable_deadline_capture=stable_deadline_capture,
     ) as case:
         custody = case.create()
         plan = custody.plan
@@ -720,7 +721,7 @@ def test_candidate_capture_failure_never_allows_retry_or_new_action(
 def test_separate_original_writer_and_observer_cover_all_four_fixed_commands(
     prepared, projection, tmp_path, monkeypatch, observed_candidate
 ):
-    with setup(prepared, projection, tmp_path, monkeypatch) as case:
+    with setup(prepared, projection, tmp_path, monkeypatch, stable_deadline_capture=True) as case:
         # Real cross-process flock exclusion: observer has never acquired it.
         with pytest.raises(BlockingIOError):
             old.m.bootstrap.Journal(case.root / "journal")
