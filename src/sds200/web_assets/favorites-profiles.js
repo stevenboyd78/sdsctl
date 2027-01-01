@@ -5,6 +5,7 @@
   const PREVIEW_ENDPOINT = "api/v1/favorites/profile-previews";
   const DRAFT_ENDPOINT = "api/v1/favorites/profile-drafts";
   const EXPORT_ENDPOINT = "api/v1/favorites/profile-exports";
+  const USB_TRANSFER_ENDPOINT = "api/v1/favorites/profile-transfer-exports";
   const IMPORT_ENDPOINT = "api/v1/favorites/profile-imports";
   const FTP_SOURCES_ENDPOINT = "api/v1/favorites/ftp-import-sources";
   const FTP_IMPORT_ENDPOINT = "api/v1/favorites/ftp-profile-imports";
@@ -211,6 +212,7 @@
   const edit = editing ? Object.fromEntries([
     "edit-tools", "open-draft", "undo-draft", "reload-draft", "edit-status",
     "export-tools", "export-revision", "export-status",
+    "usb-transfer-tools", "usb-transfer", "usb-transfer-pair", "usb-transfer-status",
     "import-tools", "import-form", "import-files", "import-name", "import-model",
     "import-picker-help", "import-status",
     "ftp-import-tools", "ftp-import-form", "ftp-import-source", "ftp-import-name", "ftp-import-status",
@@ -798,7 +800,10 @@
     const revision = historyRevision ?? profile.revision;
     configureRevisionHistory(profile, historyRevision);
     activeProfile = null;
-    if (!downloadBusy && edit !== null) text(edit["export-status"], "");
+    if (edit !== null) {
+      if (!downloadBusy) text(edit["export-status"], "");
+      text(edit["usb-transfer-status"], "");
+    }
     syncDraftControls();
     root.dataset.workspaceState = "preview-loading";
     text(sourceState, "");
@@ -1281,6 +1286,12 @@
       ? `Read-only comparison of the displayed revision with ${ftpSource}.` : "");
   }
 
+  function usbTransferAvailable() {
+    return activeProfile?.compatibility === "sds100"
+      && activeProfile.revision > 1
+      && root.dataset.revisionView !== "history";
+  }
+
   function syncDraftControls() {
     if (edit === null) return;
     const hasDraft = draft !== null;
@@ -1299,6 +1310,13 @@
       || root.dataset.revisionView === "history";
     edit["export-tools"].hidden = activeProfile === null || hasDraft;
     edit["export-revision"].disabled = downloadBusy || locked || activeProfile === null;
+    const transferAvailable = usbTransferAvailable();
+    edit["usb-transfer-tools"].hidden = !transferAvailable;
+    edit["usb-transfer"].disabled = !transferAvailable || downloadBusy || locked
+      || importBusy || profilesLoading;
+    text(edit["usb-transfer-pair"], transferAvailable
+      ? `Revision ${activeProfile.revision - 1} to current revision ${activeProfile.revision}.`
+      : "");
     edit["import-tools"].hidden = hasDraft;
     for (const element of edit["import-form"].elements) {
       element.disabled = locked || importBusy || profilesLoading;
@@ -1420,6 +1438,17 @@
     return response.json();
   }
 
+  function saveArchive(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   async function downloadRevision() {
     if (activeProfile === null || downloadBusy || draft !== null || draftBusy) return;
     const profile = activeProfile;
@@ -1456,14 +1485,7 @@
       const safeLabel = name.normalize("NFC")
         .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-/, "");
       const label = Array.from(safeLabel).slice(0, 20).join("").replace(/-$/, "") || "profile";
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `favorites-${label}-${compatibility}-r${revision}-${profile_id}.zip`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      saveArchive(await response.blob(), `favorites-${label}-${compatibility}-r${revision}-${profile_id}.zip`);
       text(edit["export-status"], `Download started for ${name}, revision ${revision}.`);
     } catch (error) {
       if (error.status === 401) {
@@ -1482,6 +1504,80 @@
           && activeProfile === profile && !downloadButton.disabled
           && document.hasFocus() && document.activeElement === document.body) {
         downloadButton.focus({preventScroll: true});
+      }
+    }
+  }
+
+  async function downloadUsbTransfer() {
+    const button = edit["usb-transfer"];
+    if (button.disabled || !usbTransferAvailable()) return;
+    const message = edit["usb-transfer-status"];
+    const crypto = globalThis.crypto?.subtle;
+    if (!crypto) {
+      text(message, "Open the editor over HTTPS in a browser that can verify the transfer ZIP.");
+      return;
+    }
+    const profile = activeProfile;
+    const generation = selectionGeneration;
+    const current = () => selectionGeneration === generation && activeProfile === profile
+      && draft === null && !draftBusy && !importBusy && !profilesLoading;
+    const restoreFocus = document.activeElement === button;
+    const {profile_id, revision: intended_revision} = profile;
+    const baseline_revision = intended_revision - 1;
+    const archiveName = `favorites-sds100-r${baseline_revision}-to-r${intended_revision}`;
+    downloadBusy = true;
+    syncDraftControls();
+    text(message, "Preparing the SDS100 USB transfer…");
+    try {
+      const response = await fetch(USB_TRANSFER_ENDPOINT, {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "error",
+        headers: {
+          Accept: "application/zip",
+          "Content-Type": "application/json",
+          "X-SDSCTL-Favorites-Preview": "1",
+        },
+        body: JSON.stringify({profile_id, baseline_revision, intended_revision}),
+      });
+      if (!current()) return;
+      if (response.status === 401) {
+        const focused = document.activeElement;
+        requireProfileSignIn();
+        if (restoreFocus && document.hasFocus() && (focused === button || focused === document.body)) {
+          signIn?.focus({preventScroll: true});
+        }
+        return;
+      }
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || "The SDS100 USB transfer failed.");
+      }
+      const expected = response.headers.get("X-SDSCTL-Favorites-Transfer-SHA256");
+      if (!/^[0-9a-f]{64}$/.test(expected ?? "")
+          || response.headers.get("Content-Type") !== "application/zip"
+          || response.headers.get("Content-Disposition") !== `attachment; filename="${archiveName}.zip"`) {
+        throw new Error("The SDS100 transfer response was invalid.");
+      }
+      const archive = await response.blob();
+      if (!current()) return;
+      const digest = await crypto.digest("SHA-256", await archive.arrayBuffer());
+      if (!current()) return;
+      const actual = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      if (!archive.size || actual !== expected) {
+        throw new Error("The SDS100 transfer ZIP is incomplete or damaged. Try the download again.");
+      }
+      saveArchive(archive, `${archiveName}-${profile_id}.zip`);
+      text(message, "Transfer download started. Preview it against the target on this computer.");
+    } catch (error) {
+      if (current()) text(message, error.message || "The SDS100 USB transfer failed.");
+    } finally {
+      downloadBusy = false;
+      syncDraftControls();
+      if (restoreFocus && current() && !button.disabled
+          && document.hasFocus() && document.activeElement === document.body) {
+        button.focus({preventScroll: true});
       }
     }
   }
@@ -1860,6 +1956,7 @@
     edit["ftp-import-form"].addEventListener("submit", importFtpProfile);
     edit["ftp-compare-revision"].addEventListener("click", () => void compareFtpRevision());
     edit["export-revision"].addEventListener("click", () => void downloadRevision());
+    edit["usb-transfer"].addEventListener("click", () => void downloadUsbTransfer());
     const listen = (id, action, focusAfter) => {
       edit[id].addEventListener("click", () => void runDraft(action, focusAfter));
     };
