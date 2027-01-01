@@ -801,3 +801,60 @@
   0%, 100% { opacity: 0.84; filter: drop-shadow(0 0 0.45rem rgb(255 176 80 / 0.5)); }
   50% { opacity: 1; filter: drop-shadow(0 0 1.4rem rgb(255 176 80 / 0.9)); }
 }
+
+@layer sdsctl-viewport-contract {
+  @media (min-width: 1280px) and (min-height: 28rem) and (min-aspect-ratio: 3/2) {
+    /* Keep RF and Special readouts reachable when the archive grows taller than its panel. */
+    :root[data-theme="cinematic-wizarding-archive"]
+      #radio-activity-panel:is([data-active-radio-group="rf"], [data-active-radio-group="special"]) {
+      overflow-y: auto !important;
+    }
+
+
+    @media (height <= 38rem) {
+      :root[data-theme="cinematic-wizarding-archive"]
+        :is(#radio-group-rf, #radio-group-special) .radio-field-list :is(dt, dd) {
+        line-height: 1.2 !important;
+      }
+    }
+
+    @media (height > 38rem) {
+      :root[data-theme="cinematic-wizarding-archive"]
+        #radio-activity-panel:is([data-active-radio-group="rf"], [data-active-radio-group="special"]) {
+        grid-template-rows: auto auto auto auto minmax(min-content, 1fr) !important;
+      }
+    }
+  }
+}
+
+@layer sdsctl-viewport-contract {
+  @media (width < 352px) and (height < 480px) {
+    :root[data-theme="cinematic-wizarding-archive"] .workspace-shell {
+      container: wizarding-compact / inline-size;
+    }
+  }
+
+  @container wizarding-compact (inline-size <= 240px) {
+    /* Keep the tabs from covering Activity when enlarged text needs more rows. */
+    :root[data-theme="cinematic-wizarding-archive"] .workspace-tabs {
+      position: static !important;
+      display: grid !important;
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+
+    /* Keep the compact tab bar static while a workspace pane has keyboard focus. */
+    :root[data-theme="cinematic-wizarding-archive"]
+      .workspace-shell:has(> .workspace-deck :focus-visible) > .workspace-tabs {
+      position: static !important;
+    }
+
+    :root[data-theme="cinematic-wizarding-archive"] .workspace-tabs [role="tab"] {
+      grid-column: auto !important;
+    }
+
+    :root[data-theme="cinematic-wizarding-archive"] .radio-view-controls {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+  }
+}

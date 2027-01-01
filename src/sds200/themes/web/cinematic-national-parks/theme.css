@@ -258,6 +258,34 @@
   }
 }
 
+
+@layer sdsctl-viewport-contract {
+  @media (736px <= width < 1280px) {
+    :root[data-theme="cinematic-national-parks"]
+      #pane-scanner:has(#radio-activity-panel[data-active-radio-group="rf"]) {
+      container-type: inline-size;
+    }
+
+    /* Give wrapped scanner names and RF readouts the same full-width track. */
+    @container (width < 32rem) {
+      :root[data-theme="cinematic-national-parks"] #radio-activity-panel[data-active-radio-group="rf"] {
+        grid-template-columns: minmax(0, 1fr) !important;
+        grid-template-rows: auto auto auto auto minmax(min-content, 1fr) !important;
+      }
+
+      :root[data-theme="cinematic-national-parks"]
+        #radio-activity-panel[data-active-radio-group="rf"] > .radio-field-groups {
+        grid-column: 1 !important;
+        grid-row: 5 !important;
+      }
+
+      :root[data-theme="cinematic-national-parks"] #radio-group-rf .radio-field-list :is(dt, dd) {
+        line-height: 1.4 !important;
+      }
+    }
+  }
+}
+
 @layer sdsctl-viewport-contract {
   @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
     :root[data-theme="cinematic-national-parks"] .workspace-shell {

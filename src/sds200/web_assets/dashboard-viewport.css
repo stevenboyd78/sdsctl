@@ -1737,6 +1737,13 @@
       grid-row: 3 / 5 !important;
     }
 
+    @media (min-width: 1280px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+      :root[data-theme="cinematic-wizarding-archive"]
+        #radio-activity-panel[data-active-radio-group="identity"] {
+        overflow-y: auto !important;
+      }
+    }
+
     #radio-activity-panel[data-active-radio-group="none"]
       > .scanner-display-context,
     #radio-activity-panel[data-active-radio-group="none"] > .radio-summary {
@@ -2007,6 +2014,11 @@
       position: sticky !important;
       z-index: 5 !important;
       top: 0 !important;
+    }
+
+    /* Keep sticky navigation from covering keyboard focus in a scrolling pane. */
+    .workspace-shell:has(> .workspace-deck :focus-visible) > .workspace-tabs {
+      position: relative !important;
     }
 
     .workspace-deck.dashboard-grid,
@@ -2443,6 +2455,15 @@
     }
   }
 
+  /* Keep Identity's detail rows reachable before the wide Activity layout. */
+  @media (min-width: 1280px) and (38rem < height < 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-wizarding-archive"]
+      #radio-activity-panel[data-active-radio-group="identity"] {
+      grid-template-rows: auto auto auto auto minmax(min-content, 1fr) !important;
+      overflow-y: auto !important;
+    }
+  }
+
   /* Mission Control's short production console cannot fit five telemetry
    * rows vertically. Keep this geometry in the protected viewport layer so
    * its normal two-column hero restoration cannot override the 4x3 bank. */
@@ -2572,6 +2593,14 @@
     }
   }
 
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-wizarding-archive"]
+      #radio-activity-panel[data-active-radio-group="hierarchy"] {
+      grid-template-rows: auto auto auto auto minmax(min-content, 1fr) !important;
+      overflow-y: auto !important;
+    }
+  }
+
   /* Theme decoration must never erase the semantic held-field treatment. */
   #radio-activity-panel [data-hold-scope][data-hold-state="held"] {
     background: var(
@@ -2588,6 +2617,14 @@
 
   #radio-activity-panel [data-hold-scope][data-hold-state="held"] dd {
     color: var(--hold-field-value, var(--text)) !important;
+  }
+
+  @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) and (forced-colors: none) {
+    :root[data-theme="cinematic-wizarding-archive"]
+      #radio-activity-panel:is([data-active-radio-group="rf"], [data-active-radio-group="identity"], [data-active-radio-group="special"]) {
+      grid-template-rows: auto auto auto auto minmax(min-content, 1fr) !important;
+      overflow-y: auto !important;
+    }
   }
 
   /*
@@ -2678,6 +2715,14 @@
       color: CanvasText !important;
       -webkit-text-fill-color: currentColor !important;
       text-shadow: none !important;
+    }
+
+    /* Keep Identity scrollable within the compact four-row layout. */
+    @media (min-width: 1280px) and (min-width: 44.01rem) and (28rem <= height <= 38rem) and (min-aspect-ratio: 3/2) {
+      :root[data-theme="cinematic-wizarding-archive"]
+        #radio-activity-panel[data-active-radio-group="identity"] {
+        overflow-y: auto !important;
+      }
     }
 
     #radio-activity-panel [data-hold-scope][data-hold-state="held"] {
@@ -2816,6 +2861,14 @@
       outline-color: Highlight !important;
     }
 
+    @media (min-width: 1280px) and (min-height: 720px) and (min-aspect-ratio: 3/2) {
+      :root[data-theme="cinematic-wizarding-archive"]
+        #radio-activity-panel[data-active-radio-group="identity"] {
+        grid-template-rows: auto auto auto auto minmax(min-content, 1fr) !important;
+        overflow-y: auto !important;
+      }
+    }
+
     .theme-stage {
       display: none !important;
     }
@@ -2823,6 +2876,15 @@
     .panel,
     .workspace-tabs [role="tab"] {
       clip-path: none !important;
+    }
+
+    /* Keep Identity readable just below the wide forced-color layout. */
+    @media (min-width: 1280px) and (38rem < height < 720px) and (min-aspect-ratio: 3/2) {
+      :root[data-theme="cinematic-wizarding-archive"]
+        #radio-activity-panel[data-active-radio-group="identity"] {
+        grid-template-rows: auto auto auto auto minmax(min-content, 1fr) !important;
+        overflow-y: auto !important;
+      }
     }
 
     .panel::before,
