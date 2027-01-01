@@ -183,8 +183,10 @@ class PcmStreamSink:
                 self._bytes_dropped += len(data)
                 return
             if self._error is not None:
+                self._bytes_dropped += len(data)
                 raise AudioOutputError(f"PCM stream sink failed: {self._error}") from self._error
             if self._stopping or self._stopped:
+                self._bytes_dropped += len(data)
                 raise RuntimeError("PCM stream sink is stopping.")
 
             dropped = 0
