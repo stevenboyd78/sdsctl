@@ -5,8 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  PANES,
+  THEMES,
+  VIEWPORTS,
   captureChildOutput,
   parseArguments,
+  runThemeMatrixGroups,
   serializeFindingsReport,
   stopChild,
   waitForHttp,
@@ -26,6 +30,102 @@ test('Chrome startup and later browser operations have independent deadlines', (
   ]);
   assert.equal(explicit.startupTimeoutMs, 75000);
   assert.equal(explicit.timeoutMs, 25000);
+});
+
+test('two matrix workers are opt-in and require independent local fixtures', () => {
+  assert.equal(parseArguments([]).matrixWorkers, 1);
+  assert.equal(parseArguments(['--matrix-workers', '2']).matrixWorkers, 2);
+  assert.equal(parseArguments(['--matrix-workers', '1']).matrixWorkers, 1);
+  for (const value of ['0', '3', '1.5', 'invalid']) {
+    assert.throws(() => parseArguments(['--matrix-workers', value]), /must be 1 or 2/);
+  }
+  for (const combined of [['--base-url', 'http://127.0.0.1:8000'], ['--waterfall-only']]) {
+    assert.throws(() => parseArguments(['--matrix-workers', '2', ...combined]), /isolated local demo servers/);
+  }
+});
+
+function themeGroupFixture(themes) {
+  const caseKeys = [];
+  for (const theme of themes) {
+    for (const {width, height, dpr} of VIEWPORTS) {
+      for (const pane of PANES) caseKeys.push(`${theme}/${width}x${height}@${dpr}/${pane}`);
+    }
+  }
+  return {caseKeys, hoverContrastCases: caseKeys.length, phoneUnknownHoldCases: themes.length,
+          lcarsNavigationTransitionCases: themes.includes('lcars') ? 3 : 0};
+}
+
+test('serial and split groups retain the same exact ordered case outcomes', async () => {
+  const received = [];
+  const findings = [{context: 'first theme', message: 'one'}, {context: 'last theme', message: 'two'}];
+  const serial = await runThemeMatrixGroups((themes) => ({
+    ...themeGroupFixture(themes), failures: findings, pageFailures: ['worker runtime'],
+  }));
+  const split = await runThemeMatrixGroups(async (themes, log) => {
+    received.push(...themeGroupFixture(themes).caseKeys);
+    log('first group');
+    return {...themeGroupFixture(themes), failures: findings.slice(0, 1)};
+  }, async (themes, previous, log) => {
+    assert.equal(previous, THEMES[13]);
+    received.push(...themeGroupFixture(themes).caseKeys);
+    log('second group');
+    return {...themeGroupFixture(themes), failures: findings.slice(1), pageFailures: ['worker runtime']};
+  }, () => {});
+  assert.deepEqual(split, serial);
+  assert.equal(split.caseCount, 700);
+  assert.equal(split.hoverContrastCases, 700);
+  assert.equal(split.lcarsNavigationTransitionCases, 3);
+  assert.equal(split.phoneUnknownHoldCases, 28);
+  assert.deepEqual(received, themeGroupFixture(THEMES).caseKeys);
+  assert.equal(new Set(received).size, 700);
+});
+
+test('an early second worker stays buffered and both workers settle on a fatal error', async () => {
+  let finishSecond;
+  const secondaryFinished = new Promise((resolve) => { finishSecond = resolve; });
+  const output = [];
+  const primaryFailure = new Error('first Chrome failed');
+  await assert.rejects(runThemeMatrixGroups(async (_themes, log) => {
+    await secondaryFinished;
+    log('first group throws');
+    throw primaryFailure;
+  }, async (themes, _prior, log) => {
+    log('second group finished');
+    finishSecond();
+    return themeGroupFixture(themes);
+  }, (line) => output.push(line)), primaryFailure);
+  assert.deepEqual(output, ['first group throws']);
+
+  const secondFailure = new Error('second Chrome failed');
+  let releaseFirst;
+  const firstReleased = new Promise((resolve) => { releaseFirst = resolve; });
+  await assert.rejects(runThemeMatrixGroups(async (themes, log) => {
+    await firstReleased;
+    log('first group finished');
+    return themeGroupFixture(themes);
+  }, async (_themes, _prior, log) => {
+    log('second group throws');
+    releaseFirst();
+    throw secondFailure;
+  }, (line) => output.push(line)), secondFailure);
+  assert.deepEqual(output, ['first group throws', 'first group finished', 'second group throws']);
+});
+
+test('reordered, missing, duplicated, crossed and incomplete-hover worker evidence fails', async () => {
+  const invalid = [
+    (row) => row.caseKeys.reverse(),
+    (row) => row.caseKeys.pop(),
+    (row) => { row.caseKeys[0] = row.caseKeys[1]; },
+    (row) => { row.caseKeys[0] = themeGroupFixture([THEMES[0]]).caseKeys[0]; },
+    (row) => { row.hoverContrastCases -= 1; },
+  ];
+  for (const modify of invalid) {
+    await assert.rejects(runThemeMatrixGroups(themeGroupFixture, (themes) => {
+      const row = themeGroupFixture(themes);
+      modify(row);
+      return row;
+    }), /worker 2 did not complete/);
+  }
 });
 
 test('complete findings JSON is deterministic and retains every failure', () => {
