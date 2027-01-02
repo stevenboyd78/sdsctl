@@ -66,6 +66,19 @@ def test_incomplete_browser_options_are_refused_before_file_access(tmp_path, val
         load_home_assistant_app_options(path)
 
 
+def test_load_home_assistant_app_options_rejects_invalid_utf8(tmp_path: Path) -> None:
+    path = tmp_path / "options.json"
+    contents = b'{"scanner_host":"\xff"}'
+    path.write_bytes(contents)
+
+    with pytest.raises(ConfigurationError) as rejected:
+        load_home_assistant_app_options(path)
+
+    assert str(rejected.value) == f"Home Assistant App options {path} must be encoded as UTF-8."
+    assert isinstance(rejected.value.__cause__, UnicodeDecodeError)
+    assert path.read_bytes() == contents
+
+
 def test_load_home_assistant_app_options_uses_strict_defaults(
     tmp_path: Path,
 ) -> None:
