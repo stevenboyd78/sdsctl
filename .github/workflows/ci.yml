@@ -289,8 +289,27 @@ jobs:
 
       - name: Install Favorites browser test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libnss3-tools
+          if ! command -v certutil >/dev/null; then
+            # Use the Ubuntu archive directly without changing the runner's configured sources.
+            source_list=$(mktemp)
+            trap 'rm -f -- "$source_list"' EXIT
+            printf '%s\n' \
+              'deb [target=Packages signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu jammy main universe' \
+              'deb [target=Packages signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu jammy-updates main universe' \
+              'deb [target=Packages signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu jammy-security main universe' \
+              > "$source_list"
+            chmod 0644 "$source_list"
+            apt_options=(
+              -o "Dir::Etc::sourcelist=$source_list"
+              -o Dir::Etc::sourceparts=-
+              -o APT::Get::List-Cleanup=false
+              -o Acquire::Retries=1
+              -o Acquire::https::Timeout=10
+            )
+            sudo timeout --kill-after=5s 75s apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update
+            sudo timeout --kill-after=5s 60s apt-get "${apt_options[@]}" install -y --no-install-recommends libnss3-tools
+          fi
+          command -v certutil
           python -m pip install -e ".[dev]"
 
       - name: Run Favorites browser acceptance
