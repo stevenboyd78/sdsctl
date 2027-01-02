@@ -838,7 +838,7 @@ class Sds200DisplayCard extends HTMLElement {
         container-type: inline-size;
       }
 
-      .viewport:focus-visible {
+      .viewport:has(.scanner-content:focus-visible) {
         outline: 2px solid var(--primary-text-color, CanvasText);
         outline-offset: -2px;
       }
@@ -1193,9 +1193,11 @@ class Sds200DisplayCard extends HTMLElement {
 
     this._card = documentObject.createElement("ha-card");
     this._card.className = "viewport";
-    this._card.tabIndex = -1;
-    this._card.setAttribute("role", "group");
     this._content = documentObject.createElement("div");
+    this._content.className = "scanner-content";
+    // A negative tabindex on the ha-card host removes its slotted controls from Tab order.
+    this._content.tabIndex = -1;
+    this._content.setAttribute("role", "group");
     this._card.append(this._content);
     this._buildScannerNames(documentObject);
     this.shadowRoot.append(style, this._card);
@@ -1247,11 +1249,11 @@ class Sds200DisplayCard extends HTMLElement {
       this._build();
     }
     this._card.dataset.fit = this._config.fit;
-    this._card.setAttribute("aria-label", this._config.title);
+    this._content.setAttribute("aria-label", this._config.title);
     this._namesButton.hidden = !this._hasScannerNames();
     if (this._namesButton.hidden && this._namesDialog.open) {
       this._namesDialog.close();
-      this._card.focus({preventScroll: true});
+      this._content.focus({preventScroll: true});
     }
     if (this.isConnected && this._namesObserver === null && typeof ResizeObserver === "function") {
       this._namesObserver = new ResizeObserver(([entry]) => {
