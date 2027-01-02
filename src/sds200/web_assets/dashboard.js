@@ -566,6 +566,34 @@ function initializeNativeMenu(logout, logoutButton) {
       first.focus();
     }
   });
+  // The window resize event can precede the dialog's new layout.
+  function keepMenuFocusVisible() {
+    const focused = document.activeElement;
+    if (!dialog.open || !(focused instanceof HTMLElement) ||
+        focused === dialog || !dialog.contains(focused)) return;
+
+    const style = window.getComputedStyle(focused);
+    const outline = style.outlineStyle === "none" ? 0 : Math.max(
+      0, Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset),
+    );
+    const viewportTop = dialog.getBoundingClientRect().top + dialog.clientTop;
+    const bounds = focused.getBoundingClientRect();
+    const top = bounds.top - outline - viewportTop;
+    const bottom = bounds.bottom + outline - (viewportTop + dialog.clientHeight);
+    if (top < 0 || bottom > 0) {
+      dialog.scrollTop += top < 0 ? Math.floor(top) : Math.ceil(Math.min(top, bottom));
+    }
+  }
+
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(keepMenuFocusVisible).observe(dialog);
+  } else {
+    window.addEventListener("resize", () => {
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(keepMenuFocusVisible);
+      });
+    });
+  }
   dialog.addEventListener("pointerdown", event => {
     backdropPointerStartedOutside = event.target === dialog && outsideDialog(event);
   });
