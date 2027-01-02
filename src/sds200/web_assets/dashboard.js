@@ -953,9 +953,16 @@ function initializeWorkspace() {
       }
 
       event.preventDefault();
-      activateWorkspacePane(tabs[nextIndex].dataset.workspaceTab, {
+      const nextTab = tabs[nextIndex];
+      activateWorkspacePane(nextTab.dataset.workspaceTab, {
         focus: true,
       });
+      if (document.activeElement === nextTab) {
+        const {top, bottom} = nextTab.getBoundingClientRect();
+        if (top < 0 || bottom > document.documentElement.clientHeight) {
+          nextTab.scrollIntoView({block: "nearest", inline: "nearest"});
+        }
+      }
     });
   }
 }
