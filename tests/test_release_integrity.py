@@ -19,8 +19,8 @@ APPROVED_ACTIONS = {
         "actions/setup-python v7.1.0",
     ),
     "actions/setup-node": (
-        "949feb2413d6458794dcd2491c4babbbce0c15c1",
-        "actions/setup-node v7.1.0",
+        "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+        "actions/setup-node v7.2.0",
     ),
     "actions/upload-artifact": (
         "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
