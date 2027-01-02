@@ -79,26 +79,22 @@ def original_link(prepared, monkeypatch, *, short=False):
         observer.close()
 
 
+def operation_clock(source_time, monotonic):
+    return SimpleNamespace(
+        CLOCK_BOOTTIME=source_time.CLOCK_BOOTTIME,
+        clock_gettime_ns=source_time.clock_gettime_ns,
+        monotonic=monotonic,
+    )
+
+
 @pytest.fixture
 def case(prepared, monkeypatch):
     with original_link(prepared, monkeypatch) as link:
-        # These cases exercise retained kernel handles, not scheduler latency.
-        # Keep the real BOOTTIME source and timerfd operations, but give each
-        # target module its own fixed logical operation clock so shared-runner
-        # descheduling cannot spend an unrelated one-second safety budget.
-        # The explicit budget regression below advances only this local clock.
+        # Keep the kernel clocks while isolating these operation budgets from scheduler delays.
         source_time = m.time
         now = source_time.monotonic()
-
-        def fixture_time():
-            return SimpleNamespace(
-                CLOCK_BOOTTIME=source_time.CLOCK_BOOTTIME,
-                clock_gettime_ns=source_time.clock_gettime_ns,
-                monotonic=lambda: now,
-            )
-
-        monkeypatch.setattr(m, "time", fixture_time())
-        monkeypatch.setattr(m.links, "time", fixture_time())
+        monkeypatch.setattr(m, "time", operation_clock(source_time, lambda: now))
+        monkeypatch.setattr(m.links, "time", operation_clock(source_time, lambda: now))
         watch = m.DeadlineWatch(link)
         try:
             yield prepared, link, watch
@@ -286,6 +282,36 @@ def test_exit_during_capture_cannot_be_reported_as_successful_capture(prepared, 
         denied(lambda: m.DeadlineWatch(link))
         assert link.deadline_capture_attempted and link.failed
         assert len(os.listdir("/proc/self/fd")) == before - 1  # Closed fixture stdin.
+
+
+def test_capture_refuses_at_its_budget_after_the_final_link_read(prepared, monkeypatch):
+    with original_link(prepared, monkeypatch) as link:
+        source_time = m.time
+        now = source_time.monotonic()
+        read_count = 0
+        observer_clock = type(link)
+        real_read = observer_clock.read
+
+        def read(current):
+            nonlocal now, read_count
+            observed = real_read(current)
+            if current is link:
+                read_count += 1
+                if read_count == 2:
+                    now += m.MAX_SECONDS
+            return observed
+
+        watch = m.DeadlineWatch.__new__(m.DeadlineWatch)
+        with monkeypatch.context() as capture:
+            capture.setattr(m, "time", operation_clock(source_time, lambda: now))
+            capture.setattr(observer_clock, "read", read)
+            denied(lambda: watch.__init__(link))
+
+        assert read_count == 2
+        assert watch._resources is None and watch.closed and watch.failed
+        with pytest.raises(OSError):
+            os.fstat(watch.timer_fd)
+        assert link.deadline_capture_attempted and not link.closed and not prepared.witness.exited()
 
 
 def test_capture_refuses_a_live_pidfd_for_a_different_process(prepared, monkeypatch):
