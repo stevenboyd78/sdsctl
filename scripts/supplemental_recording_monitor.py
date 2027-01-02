@@ -164,7 +164,7 @@ def observe(
         ).hexdigest()
         deadline = time.monotonic() + MAX_SECONDS
         found: set[str] = set()
-        changing: dict[str, tuple[int, os.stat_result]] = {}
+        changing: dict[str, tuple[int, os.stat_result, os.stat_result]] = {}
         entries = total = 0
 
         def timely() -> None:
@@ -212,7 +212,15 @@ def observe(
                         require(total <= MAX_TOTAL_BYTES)
                         fd = os.open(entry.name, READ, dir_fd=directory)
                         try:
-                            require(identity(os.fstat(fd)) == identity(info))
+                            opened = os.fstat(fd)
+                            if path == name:
+                                # The active WAV can grow between pathname and
+                                # descriptor observations of the same writer.
+                                require(identity(opened)[:5] == identity(info)[:5])
+                                require(opened.st_nlink == info.st_nlink == 1)
+                                require(info.st_size <= opened.st_size <= MAX_WAV_BYTES)
+                            else:
+                                require(identity(opened) == identity(info))
                             if path in old:
                                 wanted = old[path]
                                 require(info.st_nlink == 1 and info.st_size == wanted.size)
@@ -259,7 +267,7 @@ def observe(
                                 require(
                                     info.st_nlink == 1 if path == name else info.st_nlink in (1, 2)
                                 )
-                                changing[path] = (fd, info)
+                                changing[path] = (fd, info, opened)
                                 descriptors.append(fd)
                                 fd = -1
                         finally:
@@ -285,7 +293,7 @@ def observe(
             if publication == "linked":
                 require(identity(changing[sidecar][1]) == identity(changing[temp][1]))
             observations: dict[str, GrowingFile] = {}
-            for key, (fd, before) in changing.items():
+            for key, (fd, before, opened) in changing.items():
                 after = os.fstat(fd)
                 named = os.stat(key, dir_fd=root, follow_symlinks=False)
                 link_count = 2 if publication == "linked" and key != name else 1
@@ -293,6 +301,7 @@ def observe(
                 require(identity(before)[:5] == identity(after)[:5] == identity(named)[:5])
                 require(
                     before.st_size
+                    <= opened.st_size
                     <= after.st_size
                     <= named.st_size
                     <= (MAX_WAV_BYTES if key == name else MAX_METADATA_BYTES)
@@ -307,7 +316,7 @@ def observe(
             metadata = observations.get(sidecar) or observations.get(temp)
             metadata_sha = None
             if publication in ("linked", "published"):
-                fd, info = changing[sidecar]
+                fd, info, _ = changing[sidecar]
                 payload = os.read(fd, MAX_METADATA_BYTES + 1)
                 require(0 < len(payload) == info.st_size <= MAX_METADATA_BYTES)
                 require(identity(os.fstat(fd)) == identity(info))
