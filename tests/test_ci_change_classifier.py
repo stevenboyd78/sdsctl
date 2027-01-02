@@ -272,6 +272,102 @@ def _git(repo: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
+@pytest.fixture
+def diverged_repo(tmp_path: Path) -> tuple[Path, str, str]:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.name", "CI classifier test")
+    _git(repo, "config", "user.email", "ci-classifier@example.invalid")
+    _git(repo, "commit", "--allow-empty", "-m", "common ancestor")
+    common = _git(repo, "rev-parse", "HEAD")
+    for path in ("src/sds200/remote_audio.py", "tests/test_remote_audio.py"):
+        file = repo / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("value = 1\n", encoding="utf-8")
+    _git(repo, "add", "--all")
+    _git(repo, "commit", "-m", "main-only audio changes")
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "switch", "--detach", common)
+    return repo, base, common
+
+
+@pytest.mark.parametrize(
+    ("topic_paths", "expected_scope", "shared_audits"),
+    [
+        (
+            ("src/sds200/web_assets/favorites-profiles.js", "tests/test_favorites_web_assets.py"),
+            "favorites-web",
+            True,
+        ),
+        (("docs/favorites-web.md",), "documentation", False),
+        (("src/sds200/web_auth.py",), "full", True),
+        ((".github/workflows/ci.yml",), "full", True),
+        ((".github/codeql/codeql-config.yml",), "full", True),
+        (("unknown-surface",), "full", True),
+    ],
+)
+def test_stale_pull_request_uses_only_its_own_changed_paths(
+    diverged_repo: tuple[Path, str, str],
+    topic_paths: tuple[str, ...],
+    expected_scope: str,
+    shared_audits: bool,
+) -> None:
+    repo, base, _ = diverged_repo
+    for path in topic_paths:
+        file = repo / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("topic change\n", encoding="utf-8")
+    _git(repo, "add", "--all")
+    _git(repo, "commit", "-m", "topic changes")
+    head = _git(repo, "rev-parse", "HEAD")
+
+    pull_request = decide_scope(event="pull_request", base=base, head=head, repo=repo)
+    push = decide_scope(event="push", base=base, head=head, repo=repo)
+
+    assert pull_request.scope == expected_scope
+    assert pull_request.full_suite is (expected_scope == "full")
+    assert pull_request.shared_browser_audits is shared_audits
+    assert pull_request.changed_paths == tuple(sorted(topic_paths))
+    assert push.full_suite and push.shared_browser_audits
+    assert push.changed_paths == tuple(
+        sorted((*topic_paths, "src/sds200/remote_audio.py", "tests/test_remote_audio.py"))
+    )
+
+
+@pytest.mark.parametrize("history", ["shallow", "unrelated", "criss-cross"])
+def test_unprovable_pull_request_ancestry_requires_full_ci(
+    diverged_repo: tuple[Path, str, str], history: str
+) -> None:
+    repo, base, common = diverged_repo
+    document = repo / "README.md"
+    document.write_text("# Topic\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "documentation topic")
+    topic = _git(repo, "rev-parse", "HEAD")
+    tree = _git(repo, "rev-parse", f"{topic}^{{tree}}")
+    if history == "shallow":
+        # A nonempty shallow boundary can hide ancestry even if Git still finds a base.
+        (repo / ".git" / "shallow").write_text(f"{common}\n", encoding="ascii")
+        head = topic
+    elif history == "unrelated":
+        head = _git(repo, "commit-tree", tree, "-m", "unrelated root")
+    else:
+        base_tree = _git(repo, "rev-parse", f"{base}^{{tree}}")
+        head = _git(repo, "commit-tree", tree, "-p", topic, "-p", base, "-m", "topic merge")
+        base = _git(repo, "commit-tree", base_tree, "-p", base, "-p", topic, "-m", "base merge")
+        assert set(_git(repo, "merge-base", "--all", base, head).splitlines()) == {
+            topic,
+            _git(repo, "rev-parse", f"{base}^1"),
+        }
+
+    decision = decide_scope(event="pull_request", base=base, head=head, repo=repo)
+
+    assert decision.full_suite and decision.shared_browser_audits
+    assert decision.scope == "full"
+    assert decision.changed_paths == ()
+
+
 def test_git_diff_keeps_both_sides_of_runtime_to_documentation_rename(
     tmp_path: Path,
 ) -> None:
@@ -496,3 +592,38 @@ def test_ci_workflow_runs_the_classifier_before_any_selective_job() -> None:
     assert 'test -z "$(ip route show default)"' in favorites_audit
     assert 'test -z "$(ip -6 route show default)"' in favorites_audit
     assert "node scripts/audit_favorites_browser.mjs" in favorites_audit
+
+
+def test_checked_out_merge_includes_merge_only_runtime_delta(diverged_repo):
+    repo, base, common = diverged_repo
+    doc = repo / "README.md"
+    doc.write_text("# Topic\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "documentation-only topic")
+    head = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "switch", "--detach", base)
+    _git(repo, "merge", "--no-commit", "--no-ff", head)
+    runtime = repo / "src/sds200/remote_audio.py"
+    runtime.write_text("value = 2\n", encoding="utf-8")
+    _git(repo, "add", "src/sds200/remote_audio.py")
+    _git(repo, "commit", "-m", "tested merge with an additional runtime delta")
+    merge = _git(repo, "rev-parse", "HEAD")
+
+    tested = decide_scope(event="pull_request", base=base, head=head, repo=repo, tested_merge=merge)
+    topic_only = decide_scope(event="pull_request", base=base, head=head, repo=repo)
+    assert tested.full_suite and tested.shared_browser_audits
+    assert tested.changed_paths == ("README.md", "src/sds200/remote_audio.py")
+    assert topic_only.scope == "documentation"
+    wrong_checkout = decide_scope(
+        event="pull_request", base=base, head=head, repo=repo, tested_merge=head
+    )
+    reversed_parents = decide_scope(
+        event="pull_request", base=head, head=base, repo=repo, tested_merge=merge
+    )
+    assert wrong_checkout.full_suite and reversed_parents.full_suite
+
+    _git(repo, "switch", "--detach", common)
+    wrong_head = decide_scope(
+        event="pull_request", base=base, head=head, repo=repo, tested_merge=merge
+    )
+    assert wrong_head.full_suite

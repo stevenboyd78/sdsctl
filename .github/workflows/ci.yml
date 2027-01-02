@@ -37,11 +37,13 @@ jobs:
           CI_EVENT_NAME: ${{ github.event_name }}
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          CI_TESTED_MERGE_SHA: ${{ github.sha }}
         run: >-
           python scripts/classify_ci_changes.py
           --event "$CI_EVENT_NAME"
           --base "$CI_BASE_SHA"
           --head "$CI_HEAD_SHA"
+          --tested-merge "$CI_TESTED_MERGE_SHA"
           --github-output "$GITHUB_OUTPUT"
 
       - name: Require recognized validation scope
