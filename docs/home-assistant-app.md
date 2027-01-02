@@ -283,6 +283,9 @@ entities, nine disabled-by-default diagnostics, and seven scanner controls.
 Enable **PSI Activity** from the device's entity list to see whether scanner
 push updates are active. The diagnostic is unavailable when the daemon or
 scanner is disconnected or the daemon has no Boolean PSI activity value.
+With MQTT state retention disabled, a newly subscribed sensor waits for a
+fresh PSI activity report instead of showing a retained report from an earlier
+configuration.
 
 Device metadata includes Uniden as manufacturer plus scanner model and firmware
 when the daemon's authoritative snapshot contains them.

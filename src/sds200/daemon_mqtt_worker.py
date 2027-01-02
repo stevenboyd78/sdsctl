@@ -516,6 +516,12 @@ class DaemonMqttWorker:
                     configured_output_count = self._refresh_configured_audio_outputs(
                         connection, previous_count=None, initialize=True,
                     )
+                    if self.config.home_assistant.enabled and not self.config.retain:
+                        # A previous retaining worker may have left stale PSI activity.
+                        self._publish_publication(
+                            connection,
+                            _MqttPublication(self._scanner_info_topic, b"", True),
+                        )
                     self._publish_availability(connection, online=True)
                     availability_online = True
                     self._consume_connected(connection, configured_output_count)
