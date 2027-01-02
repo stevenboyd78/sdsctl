@@ -469,6 +469,10 @@ def test_application_configuration_accepts_managed_theme_identifier() -> None:
         ({"tui_audio_history_limit": 0}, "TUI audio history limit must be at least 1"),
         ({"tui_audio_metadata": 1}, "TUI audio metadata setting must be boolean"),
         ({"tui_audio_metadata": "true"}, "TUI audio metadata setting must be boolean"),
+        ({"tui_audio_template": 42}, "TUI audio filename template must be a string"),
+        ({"tui_audio_template": "fixed.wav"}, "must include only the"),
+        ({"tui_audio_template": "subdir/{timestamp}.wav"}, "must produce a file name"),
+        ({"tui_audio_template": "{timestamp}.mp3"}, "must produce a .wav file"),
     ],
 )
 def test_application_configuration_rejects_invalid_values(

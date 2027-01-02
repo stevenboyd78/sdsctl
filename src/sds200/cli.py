@@ -3281,6 +3281,12 @@ def _apply_cli_configuration(
                 and (args.audio_output is not None or args.audio_directory is not None)
                 and configuration.tui_audio_metadata
             )
+        if (
+            not args.managed_display
+            and args.audio_directory is not None
+            and args.audio_template is None
+        ):
+            args.audio_template = configuration.tui_audio_template
 
     if not hasattr(args, "verbose"):
         args.verbose = 0

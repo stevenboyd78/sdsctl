@@ -144,6 +144,7 @@ path without including unsupported field values.
 | `tui_psi_recover_after` | `10.0` seconds | none | `tui --psi-recover-after` |
 | `tui_psi_recovery_cooldown` | `60.0` seconds | none | `tui --psi-recovery-cooldown` |
 | `tui_audio_metadata` | `false` | none | `tui --audio-metadata`, `tui --no-audio-metadata` |
+| `tui_audio_template` | `sds200-{timestamp}.wav` | none | `tui --audio-template` |
 | `web_loopback_port` | `8000` | none | `web --listen-port` |
 | `web_loopback_access_log` | `true` | none | `web --access-log`, `web --no-access-log` |
 | `web_loopback_daemon_timeout` | 5.0 seconds if omitted | none | `web --daemon-timeout` |
@@ -314,6 +315,7 @@ version = 1
 tui_audio_buffer_ms = 250
 tui_audio_history_limit = 100
 tui_audio_metadata = false
+tui_audio_template = "sds200-{timestamp}.wav"
 ```
 
 The two optional positive integers set the playback queue in milliseconds and
@@ -329,6 +331,12 @@ Use `--audio-metadata` or `--no-audio-metadata` to override the
 saved value for one launch. Explicit `--audio-metadata` requires
 a recording destination.
 
+Set `tui_audio_template` to choose the basename for repeatable WAV recordings
+in a user-launched TUI with `--audio-directory`. It must include
+`{timestamp}`, produce a filename ending in `.wav`, and contain no directory
+components. Use `--audio-template` to override the saved value for one
+launch. The TUI still adds a suffix when a filename is already in use.
+
 Set buffer, history, and sidecar preferences for managed displays in the
 [service configuration](service-configuration.md).
 
@@ -337,7 +345,7 @@ Set buffer, history, and sidecar preferences for managed displays in the
 Safe, durable, non-secret preferences should ultimately be expressible in a
 versioned configuration document. Command-line forms remain useful as
 temporary higher-precedence overrides. The TUI startup view, timing and
-audio limits and recording sidecars, ordinary loopback listener preferences,
+audio limits, recording sidecars and filenames, ordinary loopback listener preferences,
 daemon PSI, RTSP and API timing, and Asterisk Music on Hold timing are covered
 above.
 
@@ -345,7 +353,7 @@ The remaining long-running CLI surface was inventoried for staged follow-up:
 
 | Surface | Configuration-coverage gaps to evaluate | Boundary |
 | --- | --- | --- |
-| TUI audio and recording | playback device, recording directory/template/organization, and RTSP/RTP timing | Split durable preferences from overwrite requests and machine-specific endpoints before adding fields |
+| TUI audio and recording | playback device, recording directory/organization, and RTSP/RTP timing | Split durable preferences from overwrite requests and machine-specific endpoints before adding fields |
 | Daemon runtime | RTP timing, recording directory, API client counts and request sizes, and event and audio resource limits | Extend typed daemon configuration where it preserves conservative bounds and validation |
 | Native web runtime | ordinary loopback preferences covered above | Bind/exposure, TLS, authentication, password, experimental-device, and Home Assistant/container modes remain deliberate security boundaries |
 
