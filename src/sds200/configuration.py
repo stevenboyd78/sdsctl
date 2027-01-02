@@ -32,6 +32,8 @@ DAEMON_DESTINATION_CONFIG_FILENAME = "daemon-destinations.toml"
 DAEMON_MQTT_CONFIG_FILENAME = "daemon-mqtt.toml"
 DAEMON_REMOTE_CONFIG_FILENAME = "daemon-remote.toml"
 DAEMON_REMOTE_CLIENT_PROFILES_FILENAME = "daemon-remote-clients.toml"
+DAEMON_API_DEFAULT_MAX_CLIENTS = 8
+DAEMON_API_DEFAULT_MAX_REQUEST_BYTES = 64 * 1024
 DAEMON_API_DEFAULT_CLIENT_TIMEOUT = 5.0
 DAEMON_API_DEFAULT_SHUTDOWN_TIMEOUT = 5.0
 DAEMON_RECORDING_DIRECTORY_NAME = "recordings"
@@ -489,12 +491,16 @@ class DaemonAudioTimingConfiguration:
 
 @dataclass(frozen=True, slots=True)
 class DaemonApiTimingConfiguration:
-    """Saved idle client and worker shutdown limits for the daemon API."""
+    """Saved capacity and timing settings for the daemon API."""
 
     client_timeout_seconds: float = DAEMON_API_DEFAULT_CLIENT_TIMEOUT
     shutdown_timeout_seconds: float = DAEMON_API_DEFAULT_SHUTDOWN_TIMEOUT
+    max_clients: int = DAEMON_API_DEFAULT_MAX_CLIENTS
+    max_request_bytes: int = DAEMON_API_DEFAULT_MAX_REQUEST_BYTES
 
     def __post_init__(self) -> None:
+        _require_integer(self.max_clients, label="api.max_clients", minimum=1)
+        _require_integer(self.max_request_bytes, label="api.max_request_bytes", minimum=1)
         _require_number(
             self.client_timeout_seconds,
             label="api.client_timeout_seconds",
@@ -511,7 +517,7 @@ class DaemonApiTimingConfiguration:
 
 @dataclass(frozen=True, slots=True)
 class DaemonRuntimeConfiguration:
-    """Timing preferences read from the daemon's explicitly selected file."""
+    """Runtime preferences read from the daemon's explicitly selected file."""
 
     psi: DaemonPsiConfiguration = dataclass_field(default_factory=DaemonPsiConfiguration)
     audio: DaemonAudioTimingConfiguration = dataclass_field(

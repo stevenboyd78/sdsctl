@@ -232,7 +232,7 @@ built-in defaults for port, access logging, daemon timeouts and receive limits.
 
 Pass `--runtime-config FILE` to `sdsctl daemon` to keep the scanner owner's
 PSI (periodic scanner information), network audio timing, and daemon API
-timeouts in one versioned TOML file.
+limits and timeouts in one versioned TOML file.
 For a system service, you can store the file at `/etc/sdsctl/daemon-runtime.toml`
 and use that absolute path in the service command.
 
@@ -251,6 +251,8 @@ rtsp_timeout_seconds = 5.0
 keepalive_interval_seconds = 15.0
 
 [api]
+max_clients = 8
+max_request_bytes = 65536
 client_timeout_seconds = 5.0
 shutdown_timeout_seconds = 5.0
 ```
@@ -266,16 +268,20 @@ The audio values specify positive finite seconds for RTSP operations and
 the interval between RTSP keepalive requests. They apply when the daemon
 uses network audio.
 
-API timeouts are positive finite seconds. The client timeout limits how
+The API capacity settings accept positive whole numbers. `max_clients`
+sets the maximum simultaneous API client connections. `max_request_bytes`
+limits the size of one API request in bytes. API timeouts are positive
+finite seconds. The client timeout limits how
 long an idle API connection can wait for its next request. The shutdown
 timeout limits the wait for API workers to finish and must exceed the
-maximum request duration of four seconds. Both apply to the local API and
-to the API inside a separately enabled remote daemon service.
+maximum request duration of four seconds. These settings apply to the
+local API and the API inside a separately enabled remote daemon service.
 
 Command-line flags override individual file values for one launch. Use
-`--rtsp-timeout` or `--keepalive-interval` for audio timing and
-`--api-client-timeout` or `--api-shutdown-timeout` for API timing. Use
-`--interval 750 --psi-auto-recover` to override those two PSI values.
+`--rtsp-timeout` or `--keepalive-interval` for audio timing. The API flags
+are `--api-max-clients`, `--api-max-request-bytes`, `--api-client-timeout`,
+and `--api-shutdown-timeout`. Use `--interval 750 --psi-auto-recover`
+to override those two PSI values.
 A selected file must be readable and valid before the daemon selects a
 scanner. This file configures the daemon even when a TUI or Web client
 is viewing it. An independently connected TUI uses its own configuration.

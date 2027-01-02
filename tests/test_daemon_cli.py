@@ -115,6 +115,7 @@ def test_daemon_parser_accepts_process_and_audio_options() -> None:
     parser = cli.build_parser()
     defaults = parser.parse_args(["daemon"])
     assert (defaults.api_client_timeout, defaults.api_shutdown_timeout) == (5.0, 5.0)
+    assert (defaults.api_max_clients, defaults.api_max_request_bytes) == (8, 65536)
 
     args = parser.parse_args(
         [
@@ -692,7 +693,10 @@ def test_daemon_cli_constructs_serial_runtime_without_audio_services(
             "recover_after_seconds = 20\n"
             "recovery_cooldown_seconds = 0\n"
             "[audio]\n"
-            "keepalive_interval_seconds = 17\n",
+            "keepalive_interval_seconds = 17\n"
+            "[api]\n"
+            "max_clients = 1\n"
+            "max_request_bytes = 4096\n",
             encoding="utf-8",
         )
         arguments = ["--runtime-config", str(runtime_config)]
@@ -740,6 +744,10 @@ def test_daemon_cli_constructs_serial_runtime_without_audio_services(
     api_server = services["api_server"]
     assert isinstance(api_server, cli.DaemonApiServer)
     assert isinstance(api_server.api, cli.DaemonReadOnlyApi)
+    assert (api_server.max_clients, api_server.max_request_bytes) == (
+        (1, 4096) if use_file else (8, 65536)
+    )
+    assert services.get("remote_service") is None
     hello = api_server.api.handle_payload(
         {
             "protocol": "sdsctl.daemon",
@@ -800,7 +808,23 @@ def test_daemon_cli_constructs_serial_runtime_without_audio_services(
             "keepalive_interval_seconds must be finite",
         ),
         ("version = 1\napi = true\n", "api must be a table"),
-        ("version = 1\n[api]\nmax_clients = 4\n", "unsupported api fields"),
+        ("version = 1\n[api]\nmax_response_bytes = 4096\n", "unsupported api fields"),
+        ("version = 1\n[api]\nport = 1234\n", "unsupported api fields"),
+        ("version = 1\n[api]\nmax_clients = true\n", "api.max_clients must be an integer"),
+        ("version = 1\n[api]\nmax_clients = 2.0\n", "api.max_clients must be an integer"),
+        ("version = 1\n[api]\nmax_clients = 0\n", "api.max_clients must be at least 1"),
+        (
+            "version = 1\n[api]\nmax_request_bytes = true\n",
+            "api.max_request_bytes must be an integer",
+        ),
+        (
+            'version = 1\n[api]\nmax_request_bytes = "4096"\n',
+            "api.max_request_bytes must be an integer",
+        ),
+        (
+            "version = 1\n[api]\nmax_request_bytes = -1\n",
+            "api.max_request_bytes must be at least 1",
+        ),
         (
             "version = 1\n[api]\nclient_timeout_seconds = true\n",
             "api.client_timeout_seconds must be a number",
@@ -1663,33 +1687,39 @@ def test_daemon_cli_closes_pcmu_stream_after_server_validation_failure(
 
 
 @pytest.mark.parametrize(
-    ("runtime_contents", "timing_overrides", "expected_api"),
+    ("runtime_contents", "api_overrides", "expected_api"),
     [
-        (None, [], (5.0, 5.0)),
-        ("version = 1\n[psi]\ninterval_ms = 750\n", [], (5.0, 5.0)),
+        (None, [], (5.0, 5.0, 8, 65536)),
+        ("version = 1\n[psi]\ninterval_ms = 750\n", [], (5.0, 5.0, 8, 65536)),
         (
-            "version = 1\n[api]\nclient_timeout_seconds = 7.5\nshutdown_timeout_seconds = 8\n",
+            "version = 1\n[api]\nclient_timeout_seconds = 7.5\nshutdown_timeout_seconds = 8\n"
+            "max_clients = 3\nmax_request_bytes = 4096\n",
             [],
-            (7.5, 8.0),
+            (7.5, 8.0, 3, 4096),
         ),
         (
-            "version = 1\n[api]\nclient_timeout_seconds = 7.5\nshutdown_timeout_seconds = 4\n",
-            ["--api-client-timeout", "6", "--api-shutdown-timeout", "9"],
-            (6.0, 9.0),
+            "version = 1\n[api]\nclient_timeout_seconds = 7.5\nshutdown_timeout_seconds = 4\n"
+            "max_clients = 3\nmax_request_bytes = 4096\n",
+            [
+                "--api-client-timeout", "6", "--api-shutdown-timeout", "9",
+                "--api-max-clients", "8", "--api-max-request-bytes", "65536",
+            ],
+            (6.0, 9.0, 8, 65536),
         ),
         (
-            "version = 1\n[api]\nclient_timeout_seconds = 7.5\n",
-            ["--api-shutdown-timeout", "9"],
-            (7.5, 9.0),
+            "version = 1\n[api]\nclient_timeout_seconds = 7.5\nmax_request_bytes = 4096\n",
+            ["--api-shutdown-timeout", "9", "--api-max-clients", "2"],
+            (7.5, 9.0, 2, 4096),
         ),
+        ("version = 1\n[api]\nmax_clients = 6\n", [], (5.0, 5.0, 6, 65536)),
     ],
 )
 def test_daemon_cli_enabled_remote_configuration_builds_packaged_service(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     runtime_contents: str | None,
-    timing_overrides: list[str],
-    expected_api: tuple[float, float],
+    api_overrides: list[str],
+    expected_api: tuple[float, float, int, int],
 ) -> None:
     scanner = object()
     remote_configuration = DaemonRemoteListenerConfiguration(
@@ -1768,7 +1798,7 @@ def test_daemon_cli_enabled_remote_configuration_builds_packaged_service(
             "--remote-config",
             str(explicit),
             *runtime_args,
-            *timing_overrides,
+            *api_overrides,
         ],
         configuration_paths=paths,
         environ={},
@@ -1785,8 +1815,18 @@ def test_daemon_cli_enabled_remote_configuration_builds_packaged_service(
     local_api = process_options[0]["api_server"]
     assert isinstance(local_api, cli.DaemonApiServer)
     assert options["api"] is local_api.api
-    assert (local_api.client_timeout, local_api.shutdown_timeout) == expected_api
-    assert (options["api_client_timeout"], options["api_shutdown_timeout"]) == expected_api
+    assert (
+        local_api.client_timeout,
+        local_api.shutdown_timeout,
+        local_api.max_clients,
+        local_api.max_request_bytes,
+    ) == expected_api
+    assert (
+        options["api_client_timeout"],
+        options["api_shutdown_timeout"],
+        options["api_max_clients"],
+        options["api_max_request_bytes"],
+    ) == expected_api
     assert options["event_stream"] is process_options[0]["event_server"].stream
     assert options["pcmu_stream"] is process_options[0]["pcmu_server"].stream
 

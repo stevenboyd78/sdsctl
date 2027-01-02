@@ -1099,7 +1099,10 @@ def build_parser(
     daemon.add_argument(
         "--api-max-clients",
         type=_positive_integer,
-        default=DAEMON_API_DEFAULT_MAX_CLIENTS,
+        default=_configuration_parser_default(
+            daemon_defaults.api.max_clients,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="COUNT",
         help=(
             "Maximum concurrent local API clients "
@@ -1109,7 +1112,10 @@ def build_parser(
     daemon.add_argument(
         "--api-max-request-bytes",
         type=_positive_integer,
-        default=DAEMON_API_DEFAULT_MAX_REQUEST_BYTES,
+        default=_configuration_parser_default(
+            daemon_defaults.api.max_request_bytes,
+            suppress=suppress_configuration_defaults,
+        ),
         metavar="BYTES",
         help=(
             "Maximum local API request size "
@@ -3817,11 +3823,14 @@ def _run_daemon(
 
     saved_runtime = load_daemon_runtime_configuration(args.runtime_config)
     saved_psi = saved_runtime.psi
+    saved_api = saved_runtime.api
+    api_max_clients = getattr(args, "api_max_clients", saved_api.max_clients)
+    api_max_request_bytes = getattr(args, "api_max_request_bytes", saved_api.max_request_bytes)
     api_client_timeout = getattr(
-        args, "api_client_timeout", saved_runtime.api.client_timeout_seconds
+        args, "api_client_timeout", saved_api.client_timeout_seconds
     )
     api_shutdown_timeout = getattr(
-        args, "api_shutdown_timeout", saved_runtime.api.shutdown_timeout_seconds
+        args, "api_shutdown_timeout", saved_api.shutdown_timeout_seconds
     )
     if not 0 < api_client_timeout < float("inf"):
         raise ValueError("Daemon API client timeout must be finite and greater than zero.")
@@ -3991,8 +4000,8 @@ def _run_daemon(
     api_server = DaemonApiServer(
         listener,
         daemon_api,
-        max_clients=args.api_max_clients,
-        max_request_bytes=args.api_max_request_bytes,
+        max_clients=api_max_clients,
+        max_request_bytes=api_max_request_bytes,
         max_response_bytes=args.api_max_response_bytes,
         client_timeout=api_client_timeout,
         shutdown_timeout=api_shutdown_timeout,
@@ -4110,8 +4119,8 @@ def _run_daemon(
                 event_stream=event_stream,
                 waterfall_session=waterfall_session,
                 pcmu_stream=pcmu_stream,
-                api_max_clients=args.api_max_clients,
-                api_max_request_bytes=args.api_max_request_bytes,
+                api_max_clients=api_max_clients,
+                api_max_request_bytes=api_max_request_bytes,
                 api_max_response_bytes=args.api_max_response_bytes,
                 api_client_timeout=api_client_timeout,
                 api_shutdown_timeout=api_shutdown_timeout,

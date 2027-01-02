@@ -187,6 +187,9 @@ The corresponding daemon options are:
 --api-shutdown-timeout SECONDS
 ```
 
+Save the client count, request size and both timeouts in the daemon's
+[versioned runtime TOML](configuration.md#daemon-runtime-timing-settings).
+
 The API server requires its worker shutdown deadline to be greater than the
 maximum request duration. This prevents a valid bounded control request from
 exceeding the configured worker-shutdown contract.
